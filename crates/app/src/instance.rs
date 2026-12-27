@@ -1,0 +1,56 @@
+//! Единственная копия программы. Повторный запуск показывает уже открытое окно.
+
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::ptr::{null, null_mut};
+use std::thread;
+
+use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, WAIT_OBJECT_0};
+use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForSingleObject};
+use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, MB_ICONERROR, MessageBoxW};
+use zonevpn_core::APP_NAME;
+
+pub struct Instance {
+    /// Событие «покажи окно», общее для всех копий в сеансе пользователя.
+    show: OwnedHandle,
+}
+
+impl Instance {
+    /// `None`, если программа уже запущена: её окно получит просьбу показаться.
+    pub fn acquire() -> Option<Self> {
+        let name = wide(&format!(r"Local\{APP_NAME}.Show"));
+        // SAFETY: имя завершается нулём, описателем события владеет OwnedHandle.
+        unsafe {
+            let event = CreateEventW(null(), 0, 0, name.as_ptr());
+            let already_running = GetLastError() == ERROR_ALREADY_EXISTS;
+            if event.is_null() {
+                return None;
+            }
+            let show = OwnedHandle::from_raw_handle(event);
+            if already_running {
+                AllowSetForegroundWindow(ASFW_ANY);
+                SetEvent(show.as_raw_handle());
+                return None;
+            }
+            Some(Self { show })
+        }
+    }
+
+    pub fn on_show_request(self, show_window: impl Fn() + Send + 'static) {
+        thread::spawn(move || {
+            // SAFETY: описатель события живёт, пока работает поток.
+            while unsafe { WaitForSingleObject(self.show.as_raw_handle(), INFINITE) } == WAIT_OBJECT_0 {
+                show_window();
+            }
+        });
+    }
+}
+
+/// Сообщение на случай, когда собственное окно открыть не удалось.
+pub fn show_error(text: &str) {
+    // SAFETY: строки завершаются нулём и живут, пока сообщение открыто.
+    unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide(APP_NAME).as_ptr(), MB_ICONERROR) };
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}

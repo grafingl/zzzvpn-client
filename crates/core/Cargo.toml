@@ -1,0 +1,18 @@
+[package]
+name = "zonevpn-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base64 = "0.22"
+percent-encoding = "2"
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng = "0.10"
+rustls-native-certs = "0.8"
+thiserror.workspace = true
+ureq = { version = "3", default-features = false, features = ["gzip", "rustls"] }
+webpki-root-certs = "1"
+
+[lints]
+workspace = true

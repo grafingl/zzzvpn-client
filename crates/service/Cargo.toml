@@ -1,0 +1,37 @@
+[package]
+name = "zonevpn-service"
+version.workspace = true
+edition.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+zonevpn-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+getrandom = { version = "0.3", features = ["std"] }
+sha2 = "0.10"
+ureq = { version = "3", default-features = false, features = ["json"] }
+windows-service = "0.8"
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WindowsFilteringPlatform",
+    "Win32_Networking_WinInet",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Environment",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Rpc",
+    "Win32_System_Services",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[lints]
+workspace = true

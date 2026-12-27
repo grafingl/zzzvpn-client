@@ -1,0 +1,172 @@
+//! Помощник, который служба запускает от имени пользователя.
+//!
+//! Системный прокси хранится в настройках каждого пользователя, а о смене пояса
+//! программы узнают только из его сеанса. Из самой службы это недоступно.
+
+use std::error::Error;
+use std::fs::OpenOptions;
+use std::io::{self, BufRead, BufReader, Write};
+use std::mem::zeroed;
+use std::os::windows::fs::OpenOptionsExt;
+use std::ptr::{null, null_mut};
+
+use serde::{Deserialize, Serialize};
+use windows_sys::Win32::Foundation::{GlobalFree, LPARAM};
+use windows_sys::Win32::Networking::WinInet::{
+    INTERNET_OPTION_PER_CONNECTION_OPTION, INTERNET_OPTION_REFRESH, INTERNET_OPTION_SETTINGS_CHANGED,
+    INTERNET_PER_CONN_AUTOCONFIG_URL, INTERNET_PER_CONN_FLAGS, INTERNET_PER_CONN_FLAGS_UI,
+    INTERNET_PER_CONN_OPTION_LISTW, INTERNET_PER_CONN_OPTIONW, INTERNET_PER_CONN_OPTIONW_0,
+    INTERNET_PER_CONN_PROXY_BYPASS, INTERNET_PER_CONN_PROXY_SERVER, InternetQueryOptionW, InternetSetOptionW,
+    PROXY_TYPE_DIRECT, PROXY_TYPE_PROXY,
+};
+use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE, WM_TIMECHANGE,
+};
+use zonevpn_core::ipc::PIPE_ACCESS;
+use zonevpn_core::journal::ProxySettings;
+
+use crate::win::{check, flush_registry, from_wide, wide};
+
+pub const ARGUMENT: &str = "user-agent";
+
+/// Местная сеть остаётся доступной напрямую.
+const BYPASS: &str = "localhost;127.*;10.*;172.16.*;172.17.*;172.18.*;172.19.*;172.20.*;172.21.*;172.22.*;172.23.*;\
+                      172.24.*;172.25.*;172.26.*;172.27.*;172.28.*;172.29.*;172.30.*;172.31.*;192.168.*;169.254.*;<local>";
+
+/// Раздел реестра, в котором WinINet хранит прокси.
+const INTERNET_SETTINGS: &str = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
+
+/// Сколько ждать каждое окно при рассылке уведомлений.
+const NOTIFY_TIMEOUT_MS: u32 = 500;
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Task {
+    ReadProxy,
+    WriteProxy(ProxySettings),
+    AnnounceTimezone,
+}
+
+pub fn local_proxy(port: u16) -> ProxySettings {
+    ProxySettings {
+        flags: PROXY_TYPE_DIRECT | PROXY_TYPE_PROXY,
+        server: format!("127.0.0.1:{port}"),
+        bypass: BYPASS.into(),
+        auto_config_url: String::new(),
+    }
+}
+
+/// Получает задание через канал, который создала служба, и отвечает туда же.
+pub fn run(pipe: &str) -> Result<(), Box<dyn Error>> {
+    let mut pipe = OpenOptions::new().access_mode(PIPE_ACCESS).open(pipe)?;
+    let mut task = String::new();
+    BufReader::new(&mut pipe).read_line(&mut task)?;
+    let answer = match serde_json::from_str(&task)? {
+        Task::ReadProxy => Some(read_proxy()?),
+        Task::WriteProxy(settings) => {
+            write_proxy(&settings)?;
+            None
+        }
+        Task::AnnounceTimezone => {
+            announce_timezone();
+            None
+        }
+    };
+    let mut message = serde_json::to_vec(&answer)?;
+    message.push(b'\n');
+    pipe.write_all(&message)?;
+    Ok(())
+}
+
+fn read_proxy() -> io::Result<ProxySettings> {
+    // FLAGS_UI возвращает то, что выбрал пользователь, а не текущий результат автоопределения.
+    let mut options = [
+        INTERNET_PER_CONN_FLAGS_UI,
+        INTERNET_PER_CONN_PROXY_SERVER,
+        INTERNET_PER_CONN_PROXY_BYPASS,
+        INTERNET_PER_CONN_AUTOCONFIG_URL,
+    ]
+    .map(|option| option_with(option, INTERNET_PER_CONN_OPTIONW_0 { pszValue: null_mut() }));
+    if query(&mut options).is_err() {
+        options[0].dwOption = INTERNET_PER_CONN_FLAGS;
+        query(&mut options)?;
+    }
+    // SAFETY: после успешного запроса первое значение — число, остальные — строки или null.
+    unsafe {
+        Ok(ProxySettings {
+            flags: options[0].Value.dwValue,
+            server: take_text(options[1].Value.pszValue),
+            bypass: take_text(options[2].Value.pszValue),
+            auto_config_url: take_text(options[3].Value.pszValue),
+        })
+    }
+}
+
+fn query(options: &mut [INTERNET_PER_CONN_OPTIONW]) -> io::Result<()> {
+    let mut list = list_of(options);
+    let mut size = list.dwSize;
+    // SAFETY: список и массив параметров живут до конца вызова.
+    check(unsafe {
+        InternetQueryOptionW(null(), INTERNET_OPTION_PER_CONNECTION_OPTION, (&raw mut list).cast(), &mut size)
+    })
+}
+
+fn write_proxy(settings: &ProxySettings) -> io::Result<()> {
+    let [mut server, mut bypass, mut auto_config] =
+        [&settings.server, &settings.bypass, &settings.auto_config_url].map(wide);
+    let text = |value: &mut Vec<u16>| INTERNET_PER_CONN_OPTIONW_0 { pszValue: value.as_mut_ptr() };
+    let mut options = [
+        option_with(INTERNET_PER_CONN_FLAGS, INTERNET_PER_CONN_OPTIONW_0 { dwValue: settings.flags }),
+        option_with(INTERNET_PER_CONN_PROXY_SERVER, text(&mut server)),
+        option_with(INTERNET_PER_CONN_PROXY_BYPASS, text(&mut bypass)),
+        option_with(INTERNET_PER_CONN_AUTOCONFIG_URL, text(&mut auto_config)),
+    ];
+    let mut list = list_of(&mut options);
+    // SAFETY: строки, массив параметров и список живут до конца вызовов.
+    unsafe {
+        check(InternetSetOptionW(null(), INTERNET_OPTION_PER_CONNECTION_OPTION, (&raw mut list).cast(), list.dwSize))?;
+        // Настройки уже сохранены; эти вызовы лишь просят открытые программы перечитать их.
+        InternetSetOptionW(null(), INTERNET_OPTION_SETTINGS_CHANGED, null(), 0);
+        InternetSetOptionW(null(), INTERNET_OPTION_REFRESH, null(), 0);
+    }
+    flush_registry(HKEY_CURRENT_USER, INTERNET_SETTINGS)
+}
+
+fn option_with(option: u32, value: INTERNET_PER_CONN_OPTIONW_0) -> INTERNET_PER_CONN_OPTIONW {
+    INTERNET_PER_CONN_OPTIONW { dwOption: option, Value: value }
+}
+
+fn list_of(options: &mut [INTERNET_PER_CONN_OPTIONW]) -> INTERNET_PER_CONN_OPTION_LISTW {
+    INTERNET_PER_CONN_OPTION_LISTW {
+        dwSize: size_of::<INTERNET_PER_CONN_OPTION_LISTW>() as u32,
+        pszConnection: null_mut(),
+        dwOptionCount: options.len() as u32,
+        dwOptionError: 0,
+        pOptions: options.as_mut_ptr(),
+    }
+}
+
+/// Копирует строку, выделенную WinINet, и освобождает её.
+unsafe fn take_text(text: *mut u16) -> String {
+    if text.is_null() {
+        return String::new();
+    }
+    // SAFETY: WinINet возвращает строку с нулём в конце, выделенную через GlobalAlloc.
+    unsafe {
+        let length = (0..).take_while(|&index| *text.add(index) != 0).count();
+        let copy = from_wide(std::slice::from_raw_parts(text, length));
+        GlobalFree(text.cast());
+        copy
+    }
+}
+
+/// Сообщает открытым программам, что пояс изменился: часы на панели задач обновятся сразу.
+fn announce_timezone() {
+    let section = wide("intl");
+    for (message, detail) in [(WM_SETTINGCHANGE, section.as_ptr() as LPARAM), (WM_TIMECHANGE, 0)] {
+        // SAFETY: строка живёт до конца вызова, который ждёт ответа окон.
+        unsafe {
+            SendMessageTimeoutW(HWND_BROADCAST, message, 0, detail, SMTO_ABORTIFHUNG, NOTIFY_TIMEOUT_MS, &mut zeroed());
+        }
+    }
+}
