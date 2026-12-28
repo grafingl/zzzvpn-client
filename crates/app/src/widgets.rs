@@ -107,7 +107,7 @@ impl Window {
             self.audio.play(Cue::Up);
         }
         let rect = Rect::from_center_size(r.center() + pose.delta * d.k, r.size() * pose.scale());
-        if res.has_focus() && !res.hovered() {
+        if res.has_focus() && !res.hovered() && !matches!(kind, Kind::Power) {
             d.border(r.expand(d.k * 2.), 12., 2., ORANGE);
         }
         Touch { res, pose, rect }
@@ -196,7 +196,10 @@ impl Window {
         range: (f32, f32),
     ) -> f32 {
         let (x, y, w) = row_pos;
-        let track = d.rect(x + w * 0.48, y - 15., w * 0.38, 30.);
+        let compact = self.settings.vertical;
+        let (left, length) = if compact { (0., 0.78) } else { (0.48, 0.38) };
+        let title_y = if compact { y - 22. } else { y };
+        let track = d.rect(x + w * left, y - 15., w * length, 30.);
         let id = ui.make_persistent_id(("scale", label));
         let r = ui
             .interact(track.expand2(vec2(d.k * 7., 0.)), id, Sense::click_and_drag())
@@ -215,11 +218,11 @@ impl Window {
             self.audio.play(Cue::Slide);
         }
         let t = self.world.value(id, (v - range.0) / (range.1 - range.0));
-        let a = x + w * 0.48;
-        let b = a + w * 0.38 * t;
+        let a = x + w * left;
+        let b = a + w * length * t;
         let color = if d.c.light { BLACK } else { YELLOW };
-        d.label(x, y, label, 15., d.c.text, Align2::LEFT_CENTER);
-        d.fill(d.rect(a, y - 3., w * 0.38, 6.), 3., d.c.edge);
+        d.label(x, title_y, label, 15., d.c.text, Align2::LEFT_CENTER);
+        d.fill(d.rect(a, y - 3., w * length, 6.), 3., d.c.edge);
         d.fill(d.rect(a, y - 3., (b - a).max(0.), 6.), 3., color);
         d.dot(b, y, if r.dragged() { 8. } else { 10. }, if r.hovered() || r.has_focus() { ORANGE } else { color });
         d.dot(b, y, 4., if d.c.light { YELLOW } else { BLACK });

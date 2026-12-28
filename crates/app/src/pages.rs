@@ -2,7 +2,6 @@ use crate::{
     art::{CC, Canvas, Icon, LC, RC},
     audio::Cue,
     controller::{Action, View},
-    home::fit,
     metrics::bytes,
     physics::Kind,
     theme::*,
@@ -22,7 +21,7 @@ impl Window {
     pub fn servers(&mut self, ui: &mut Ui, d: &Canvas, v: &View, quick: bool) {
         self.list(ui, d, v, quick);
     }
-    pub fn stats(&mut self, ui: &Ui, d: &Canvas, _v: &View) {
+    pub fn stats(&mut self, ui: &Ui, d: &Canvas, v: &View) {
         self.heading(
             d,
             if self.demo {
@@ -45,6 +44,15 @@ impl Window {
         }
         a.stripes(208., 215., 3, 12., if d.c.light { BLACK } else { YELLOW });
         a.title(251., 222., "Трафик", 20., d.c.text, LC);
+        if let Some(row) = v.selected() {
+            let name = if let Some(entry) = v.entry_row().filter(|_| v.double) {
+                format!("Вход   {}    /    Выход   {}", entry.name, row.name)
+            } else {
+                row.name.clone()
+            };
+            self.marquee(ui, &a, "stats-server", (373., 222., 428.), &name, 14.4, d.c.text, true, false);
+            self.ping(ui, &a, v, row, crate::checks::home_role(v, row), a.rect(836., 202., 135., 41.));
+        }
         self.graph(&a, 209., 263., 759., 184., true);
         if self.metrics.history.is_empty() {
             a.label(588., 353., "График появится после начала передачи данных", 16., d.c.muted, CC);
@@ -105,6 +113,12 @@ impl Window {
     }
     pub fn preferences(&mut self, ui: &Ui, d: &Canvas, v: &View) {
         self.heading(d, "Изменения применяются сразу и сохраняются автоматически.");
+        if self.button(ui, d, "privacy-settings", d.rect(538., 94., 213., 41.), "Приватность", false) {
+            self.open(Popup::Device)
+        }
+        if self.button(ui, d, "routing-settings", d.rect(771., 94., 232., 41.), "Маршрутизация", false) {
+            self.open(Popup::Routing)
+        }
         for (i, label) in ["Внешний вид", "Движение", "Звук", "Соединение", "При входе"].iter().enumerate()
         {
             let r = d.rect(175. + i as f32 * 168., 190., 159., 43.);
@@ -114,6 +128,7 @@ impl Window {
                 self.preview_age = 0.;
             }
         }
+        self.orientation_row(ui, d, 202., 630., 500.);
         let c = d.c;
         let x = 203.;
         let w = 499.;
@@ -224,6 +239,7 @@ impl Window {
                 {
                     self.open(Popup::Diagnostics);
                 }
+                self.route_shortcut(ui, d, v, d.rect(x + 256., 512., 244., 35.));
                 flip!(580., "Скрывать IP на главной", masked);
             }
         }
@@ -274,6 +290,14 @@ impl Window {
 }
 impl Window {
     pub fn dialog(&mut self, ui: &mut Ui, d: &Canvas, v: &View, popup: Popup, screen: Rect) {
+        if popup == Popup::Device {
+            self.device_dialog(ui, d, v, screen);
+            return;
+        }
+        if popup == Popup::Routing {
+            self.routing_dialog(ui, d, v, screen);
+            return;
+        }
         let alarm = popup == Popup::Fault;
         let progress = if self.settings.reduced { 1. } else { (self.pop_age * 4.4).min(1.) };
         let heat = if alarm && !self.settings.reduced {
@@ -281,16 +305,23 @@ impl Window {
         } else {
             0.
         };
-        d.fill(screen, 0., alpha(BLACK, (0.68 + 0.27 * heat) * progress));
+        let show_power = alarm && self.page == Page::Home;
+        let cover =
+            if show_power { Rect::from_min_max(pos2(screen.left(), d.xy(0., 336.).y), screen.max) } else { screen };
+        d.fill(cover, 0., alpha(BLACK, (0.68 + 0.27 * heat) * progress));
         let p = self.body("popup", Kind::Dialog);
         let y = if self.settings.motion() { (progress * 4.8).cos() * (1. - progress).powi(2) * 98. } else { 0. };
-        let mut a = d.shift(p.delta.x + heat * 8. * (self.pop_age * 43.).sin(), p.delta.y - y);
+        let mut a = d.shift(
+            p.delta.x + heat * 8. * (self.pop_age * 43.).sin(),
+            if show_power { p.delta.y.max(-4.) } else { p.delta.y - y },
+        );
         if alarm {
             a.c = Palette::new(false);
         }
         let d = &a;
         let c = d.c;
         let (w, h, title) = match popup {
+            Popup::Device | Popup::Routing => return,
             Popup::Protection => (632., 457., "Блокировка сети"),
             Popup::Details(_) => (590., 417., "Сведения о сервере"),
             Popup::Quick => (716., 543., "Выбор сервера"),
@@ -298,7 +329,7 @@ impl Window {
             Popup::Pick(crate::groups::Hop::Exit) => (716., 543., "2 · Выберите выход"),
             Popup::Manage(_) => (628., 526., "Управление подпиской"),
             Popup::DeleteGroup(_) => (568., 285., "Удалить подписку?"),
-            Popup::Fault => (695., 372., "ОШИБКА ПОДКЛЮЧЕНИЯ"),
+            Popup::Fault => (695., if show_power { 343. } else { 372. }, "ОШИБКА ПОДКЛЮЧЕНИЯ"),
             Popup::Import => (592., if v.can_import { 512. } else { 423. }, "Добавить сервер"),
             Popup::Diagnostics => (680., 602., "Диагностика"),
             Popup::Demo => (590., 352., "Сценарии демо"),
@@ -306,7 +337,7 @@ impl Window {
             Popup::Reset => (528., 250., "Сбросить настройки?"),
         };
         let x = 560. - w / 2.;
-        let y = 350. - h / 2.;
+        let y = if show_power { 340. } else { 350. - h / 2. };
         let r = d.rect(x, y, w, h);
         let left = x + 33.;
         let right = x + w - 33.;
@@ -336,18 +367,22 @@ impl Window {
             return;
         }
         if self.pop_age > 0.2
-            && ui.input(|i| i.pointer.primary_clicked() && i.pointer.hover_pos().is_some_and(|p| !r.contains(p)))
+            && ui.input(|i| {
+                i.pointer.primary_clicked()
+                    && i.pointer.hover_pos().is_some_and(|p| p.y > screen.top() + 62. * d.k && !r.contains(p))
+            })
         {
             self.dismiss();
             return;
         }
         match popup {
+            Popup::Device | Popup::Routing => {}
             Popup::Quick | Popup::Pick(_) => self.servers(ui, d, v, true),
             Popup::Manage(id) => self.manage_group(ui, d, v, id),
             Popup::DeleteGroup(id) => {
                 let group = v.groups.iter().find(|g| g.id == id);
                 if let Some(g) = group {
-                    fit(d, left, y + 91., w - 65., &g.name, 20., c.text);
+                    self.marquee(ui, d, "delete-group", (left, y + 91., w - 65.), &g.name, 20., c.text, true, false);
                 }
                 d.wrap(
                     left,
@@ -418,7 +453,17 @@ impl Window {
                     let meta = server.details;
                     let mut area = d.clone();
                     area.font = area.font.min(1.06);
-                    fit(&area, left, y + 94., w - 66., &server.name, 20., c.text);
+                    self.marquee(
+                        ui,
+                        &area,
+                        "info-name",
+                        (left, y + 94., w - 66.),
+                        &server.name,
+                        20.,
+                        c.text,
+                        true,
+                        false,
+                    );
                     let source = v.source(server);
                     let mut fields = vec![("Протокол", meta.protocol.to_string())];
                     if let Some(t) = meta.transport {
@@ -430,7 +475,7 @@ impl Window {
                     if let Some(port) = meta.port {
                         fields.push(("Порт", port.to_string()));
                     }
-                    fields.push(("Источник", source.chars().take(33).collect()));
+                    fields.push(("Источник", source.to_string()));
                     if server.is_selected && v.status.phase == Phase::Connected {
                         if let Some(delay) = v.status.latency_ms {
                             fields.push((
@@ -447,8 +492,39 @@ impl Window {
                     for (i, (key, val)) in fields.iter().enumerate() {
                         let yy = y + 139. + 27. * i as f32;
                         area.label(left, yy, key, 14.5, c.muted, LC);
-                        area.label(right, yy, val, 15., c.text, RC);
+                        if *key == "Источник" {
+                            self.marquee(
+                                ui,
+                                &area,
+                                "details-sub",
+                                (left + 188., yy, w - 254.),
+                                val,
+                                14.,
+                                c.text,
+                                true,
+                                false,
+                            );
+                        } else {
+                            area.label(right, yy, val, 15., c.text, RC);
+                        }
                     }
+                    let role = self.details_role(v, server);
+                    self.ping(ui, d, v, server, role, d.rect(left, row, 124., 42.));
+                    let note = self
+                        .checks
+                        .at(v, server, role)
+                        .map_or_else(|| crate::checks::context_label(v, role), |s| s.info().replace('\n', " · "));
+                    self.marquee(
+                        ui,
+                        d,
+                        "sample-info",
+                        (left + 130., row + 21., 205.),
+                        &note,
+                        12.,
+                        c.muted,
+                        true,
+                        false,
+                    );
                 } else {
                     d.label(left, y + 134., "Сервер удалён при обновлении подписки", 15., c.muted, LC);
                 }
@@ -461,7 +537,7 @@ impl Window {
                     left,
                     y + 79.,
                     w - 69.,
-                    "Вставьте ссылку на сервер или HTTPS-подписку. Для нескольких ссылок используйте отдельные строки.",
+                    "Вставьте сервер, HTTPS-подписку или профиль маршрутизации. Для нескольких серверов используйте отдельные строки.",
                     15.,
                     c.muted,
                 );
@@ -536,6 +612,8 @@ impl Window {
                     d.rect(right - 209., row, 209., 45.),
                     if busy {
                         "Проверка…"
+                    } else if zzzvpn_core::routing::looks_like(&self.input) {
+                        "Маршрутизация"
                     } else if self.import_error.is_some() {
                         "Повторить"
                     } else {
@@ -544,16 +622,7 @@ impl Window {
                     true,
                 );
                 if !busy && (clipboard || clicked || shortcut) {
-                    self.import_id = self.import_id.wrapping_add(1);
-                    let op = self.import_id;
-                    self.import_error = None;
-                    self.pending_import = Some(op);
-                    // TextEdit has already processed every text/paste event from this frame.
-                    self.send(if clipboard {
-                        Action::AddFromClipboard(self.directory.client, op)
-                    } else {
-                        Action::Add(self.input.clone(), self.directory.client, op)
-                    });
+                    self.submit_import(clipboard);
                 }
             }
             Popup::Reset => {
@@ -569,30 +638,16 @@ impl Window {
                     self.dismiss();
                 }
                 if self.button(ui, d, "reset-ok", d.rect(right - 187., row, 187., 43.), "Сбросить", true) {
-                    let stars = std::mem::take(&mut self.settings.stars);
-                    self.settings = crate::settings::Settings {
-                        stars,
-                        demo_mode: self.settings.demo_mode,
-                        demo_server: self.settings.demo_server,
-                        demo_lan: self.settings.demo_lan,
-                        demo_double: self.settings.demo_double,
-                        demo_protection: self.settings.demo_protection,
-                        demo_entry: self.settings.demo_entry,
-                        launch_at_login: self.settings.launch_at_login,
-                        connect_at_login: self.settings.connect_at_login,
-                        collapsed: std::mem::take(&mut self.settings.collapsed),
-                        compact_collapsed: std::mem::take(&mut self.settings.compact_collapsed),
-                        demo_order: std::mem::take(&mut self.settings.demo_order),
-                        ..Default::default()
-                    };
-                    self.dismiss();
-                    self.notify("Настройки восстановлены", false);
+                    self.reset_ui();
                 }
             }
             Popup::Delete(id, _) => {
+                if let Some(r) = v.rows.iter().find(|r| r.id == id) {
+                    self.marquee(ui, d, "delete-name", (left, y + 83., w - 66.), &r.name, 16., c.text, true, false);
+                }
                 d.wrap(
                     left,
-                    y + 86.,
+                    y + 109.,
                     w - 66.,
                     "Будет удалён только выбранный сервер. Если он участвует в соединении, маршрут остановится.",
                     15.,
@@ -666,6 +721,11 @@ impl Window {
                     &v.status.timezone.name
                 };
                 let demo_time = self.demo.then_some(v.status.traffic.map_or(0, |t| t.sample_ms));
+                let system_name = if v.status.clock.zone == zzzvpn_core::ipc::ZoneResult::Unverified {
+                    v.status.clock.interactive.as_ref().map_or(system_name, |a| a.name.as_str())
+                } else {
+                    system_name
+                };
                 let local = crate::clock::diagnostic_time(home_name, home, demo_time);
                 let out = crate::clock::diagnostic_time(exit_name, None, demo_time);
                 let system = crate::clock::diagnostic_time(
@@ -694,35 +754,62 @@ impl Window {
                 .into_iter()
                 .enumerate()
                 {
-                    let yy = y + 88. + i as f32 * 30.;
+                    let yy = y + 81. + i as f32 * 24.;
                     d.label(left, yy, key, 14., c.muted, LC);
                     d.label(right, yy, value, 14. / d.font.max(1.), c.text, RC);
+                }
+                self.route_shortcut(ui, d, v, d.rect(left, y + 265., w - 66., 30.));
+                let mut row_y = y + 317.;
+                for r in [v.entry_row().filter(|_| v.double), v.selected()].into_iter().flatten() {
+                    let role = crate::checks::home_role(v, r);
+                    self.marquee(ui, d, ("diagnostic", r.id), (left, row_y, 256.), &r.name, 13.4, c.text, true, false);
+                    self.ping(ui, d, v, r, role, d.rect(left + 268., row_y - 16., 121., 32.));
+                    let value = self
+                        .checks
+                        .at(v, r, role)
+                        .map_or_else(|| "Нет замера".to_owned(), |s| crate::groups::local(s.time, true));
+                    d.label(right, row_y, value, 12. / d.font, c.muted, RC);
+                    row_y += 34.;
                 }
                 let note = if self.demo {
                     "Демо · оба времени рассчитаны по тестовой дате."
                 } else {
-                    match v.status.clock.state {
-                        zzzvpn_core::ipc::ClockState::Covered => "На панели задач сохранено домашнее время.",
-                        zzzvpn_core::ipc::ClockState::AlreadyHidden => "Часы панели скрыты настройками Windows.",
-                        zzzvpn_core::ipc::ClockState::Same => "Пояс выхода совпадает с домашним.",
-                        _ => v.status.message.as_deref().unwrap_or(if self.last_error.is_empty() {
-                            "Сообщений об ошибках нет."
-                        } else {
-                            &self.last_error
-                        }),
+                    if let Some(reason) = v.status.clock.zone.reason() {
+                        reason
+                    } else {
+                        match v.status.clock.state {
+                            zzzvpn_core::ipc::ClockState::Covered => "На панели задач сохранено домашнее время.",
+                            zzzvpn_core::ipc::ClockState::AlreadyHidden => "Часы панели скрыты настройками Windows.",
+                            zzzvpn_core::ipc::ClockState::InApp => {
+                                "Пояс выхода применён. Домашнее время доступно в клиенте и трее."
+                            }
+                            zzzvpn_core::ipc::ClockState::Same => "Пояс выхода совпадает с домашним.",
+                            _ => v.status.message.as_deref().unwrap_or(if self.last_error.is_empty() {
+                                "Сообщений об ошибках нет."
+                            } else {
+                                &self.last_error
+                            }),
+                        }
                     }
                 };
                 let mut copy = d.clone();
                 copy.font = copy.font.min(1.05);
                 copy.wrap(
                     left,
-                    y + 327.,
+                    y + 375.,
                     w - 66.,
                     note,
                     14.,
                     if v.status.phase == Phase::Failed { c.warning } else { c.text },
                 );
-                copy.wrap(left,y+379.,w-66.,"При смене пояса Windows другие приложения, календарь и экран блокировки могут показывать время выхода VPN.",14.,c.muted);
+                copy.wrap(
+                    left,
+                    y + 414.,
+                    w - 66.,
+                    "Некоторые программы сохраняют собственный пояс до перезапуска.",
+                    13.5,
+                    c.muted,
+                );
                 copy.label(left, y + 455., "Восстановление сети · PowerShell администратора", 13., c.muted, LC);
                 copy.label(
                     left,
@@ -749,7 +836,7 @@ impl Window {
                 d.title(right - 51., y + 26., code, 13., RED, RC);
                 d.wrap(left, y + 122., w - 66., &self.last_error, 17., WHITE);
                 d.line((left, y + 200.), (right, y + 200.), 1., alpha(RED, 0.42));
-                if self.button(ui, d, "again", d.rect(left, y + 220., w - 66., 48.), "Повторить подключение", true)
+                if self.button(ui, d, "again", d.rect(left, y + 210., w - 66., 45.), "Повторить подключение", true)
                 {
                     self.toggle(v);
                 }
@@ -764,6 +851,8 @@ impl Window {
                     }
                 }
                 if heat > 0. {
+                    let shade = d.clip(cover);
+                    let d = &shade;
                     for i in 0..68 {
                         let h = i as f32 * 10. + (self.pop_age * 27.) % 10.;
                         d.line((0., h), (1120., h), 1.2, alpha(RED, heat * 0.19));
@@ -785,5 +874,31 @@ impl Window {
                 }
             }
         }
+    }
+}
+
+impl Window {
+    pub(crate) fn reset_ui(&mut self) {
+        let stars = std::mem::take(&mut self.settings.stars);
+        self.settings = crate::settings::Settings {
+            stars,
+            vertical: self.settings.vertical,
+            bounds: self.settings.bounds,
+            order: std::mem::take(&mut self.settings.order),
+            demo_mode: self.settings.demo_mode,
+            demo_server: self.settings.demo_server,
+            demo_lan: self.settings.demo_lan,
+            demo_double: self.settings.demo_double,
+            demo_protection: self.settings.demo_protection,
+            demo_entry: self.settings.demo_entry,
+            launch_at_login: self.settings.launch_at_login,
+            connect_at_login: self.settings.connect_at_login,
+            collapsed: std::mem::take(&mut self.settings.collapsed),
+            compact_collapsed: std::mem::take(&mut self.settings.compact_collapsed),
+            demo_order: std::mem::take(&mut self.settings.demo_order),
+            ..Default::default()
+        };
+        self.dismiss();
+        self.notify("Настройки восстановлены", false);
     }
 }

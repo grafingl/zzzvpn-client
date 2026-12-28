@@ -1,0 +1,299 @@
+//! Single per-window power-button effect. Inputs are observational: the
+//! original controls are still the only owners of activation and audio.
+mod model;
+mod paint;
+#[cfg(test)]
+mod tests;
+
+use crate::{
+    art::Canvas,
+    controller::View,
+    physics::{Forces, Pose},
+    settings::Settings,
+    widgets::Touch,
+    window::{Page, Window},
+};
+use eframe::egui::{Event, PointerButton, Pos2, Rect, Ui, Vec2};
+use model::{Kind, MASK, Motion, Simulation, cap};
+use zzzvpn_core::{config::Mode, ipc::Phase};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Selection {
+    mode: Mode,
+    entry: Option<(u64, u64)>,
+    exit: Option<(u64, u64)>,
+    double: bool,
+}
+impl Selection {
+    fn read(v: &View) -> Self {
+        Self {
+            mode: v.mode,
+            double: v.double,
+            entry: v.entry_row().map(|r| (r.id, r.version)).filter(|_| v.double),
+            exit: v.selected().map(|r| (r.id, r.version)),
+        }
+    }
+    fn direction(self, old: Self) -> f32 {
+        if self.mode != old.mode {
+            if self.mode == Mode::Tun { 1. } else { -1. }
+        } else if (self.exit, self.entry, self.double) > (old.exit, old.entry, old.double) {
+            1.
+        } else {
+            -1.
+        }
+    }
+}
+#[derive(Clone, Copy, Default)]
+struct Reaction {
+    wave: Option<Kind>,
+    side: f32,
+}
+#[derive(Default)]
+struct Signals {
+    phase: Phase,
+    last: Option<Selection>,
+    expected: Option<(Phase, f32)>,
+    queued: Reaction,
+    recent: bool,
+}
+impl Signals {
+    fn cancel(&mut self) {
+        self.queued = Reaction::default();
+        self.expected = None;
+        self.recent = false;
+    }
+    fn local(&mut self, phase: Phase) {
+        let next = if phase.is_active() { Phase::Disconnecting } else { Phase::Connecting };
+        self.expected = Some((next, 1.35));
+    }
+    fn observe(&mut self, phase: Phase, selection: Option<Selection>, new_error: bool, visible: bool) {
+        let previous = std::mem::replace(&mut self.phase, phase);
+        let side = selection.and_then(|selected| {
+            let old = self.last.replace(selected)?;
+            (old != selected && selected.exit.is_some() && (!selected.double || selected.entry.is_some()))
+                .then(|| selected.direction(old))
+        });
+        if !visible {
+            self.cancel();
+            return;
+        }
+        if let Some(dx) = side {
+            self.queued.side = dx;
+            // A route change may arrive just before the reconnect phase.
+            if phase == Phase::Connected {
+                self.expected = Some((Phase::Connecting, 1.35));
+            }
+        }
+        if phase == previous && !new_error {
+            return;
+        }
+        self.recent = true;
+        let acknowledged = self.expected.take().is_some_and(|(next, _)| phase == next);
+        self.queued.wave = match phase {
+            Phase::Connecting | Phase::Disconnecting if !acknowledged && self.queued.side == 0. => Some(Kind::Press),
+            Phase::Connected if previous != Phase::Connected => Some(Kind::Seal),
+            Phase::Failed => Some(Kind::Break),
+            _ => None,
+        };
+    }
+    fn consume(&mut self, dt: f32) -> Reaction {
+        if let Some((phase, left)) = self.expected {
+            self.expected = (left > dt).then_some((phase, left - dt));
+        }
+        std::mem::take(&mut self.queued)
+    }
+}
+
+#[derive(Default)]
+struct Frame {
+    id: Option<u64>,
+    dt: f32,
+    forces: Forces,
+    drawn: bool,
+}
+#[derive(Default)]
+pub(crate) struct PowerFx {
+    sim: Simulation,
+    frame: Frame,
+    signals: Signals,
+    command: bool,
+    held: Option<Vec2>,
+    placement: Option<(bool, f32, f32)>,
+    asleep: bool,
+}
+#[derive(Clone, Copy, Default)]
+struct Pointer {
+    pos: Option<Vec2>,
+    press: Option<Vec2>,
+    button: bool,
+    mouse_click: bool,
+    focus: bool,
+    enabled: bool,
+}
+fn actionable(v: &View) -> bool {
+    !v.stopped
+        && !v.applying
+        && v.status.phase != Phase::Disconnecting
+        && (v.auto_pending
+            || v.status.phase.is_active()
+            || v.selected().is_some() && (!v.double || v.entry_row().is_some()))
+}
+
+/// Keep hit testing and audio in the existing widget. A missing route must
+/// not make the face depress as if a connection had been accepted.
+pub(crate) fn face_pose(v: &View, hit: &Touch) -> Pose {
+    let outside = hit.res.hover_pos().is_some_and(|p| p.distance(hit.res.rect.center()) > hit.res.rect.width() * 0.525);
+    if outside || (!actionable(v) && v.status.phase != Phase::Disconnecting) { Pose::default() } else { hit.pose }
+}
+fn local(pos: Pos2, o: Pos2, k: f32) -> Vec2 {
+    (pos - o) / k
+}
+fn sample(ui: &Ui, d: &Canvas, hit: &Touch, available: bool) -> Pointer {
+    let primary = PointerButton::Primary;
+    let enabled = available && hit.res.enabled() && ui.is_enabled();
+    if !enabled {
+        return Pointer::default();
+    }
+    let clicked = hit.res.clicked_by(primary);
+    let focus = hit.res.has_focus() && !hit.res.hovered();
+    let captured = hit.res.is_pointer_button_down_on();
+    let accepted = hit.pose.pushed || captured || clicked;
+    let area = ui.clip_rect().intersect(d.p.clip_rect());
+    ui.input(|input| {
+        if !input.focused {
+            return Pointer::default();
+        }
+        let pointer = &input.pointer;
+        let valid = |p: Pos2| area.contains(p) && p.distance(hit.res.rect.center()) <= hit.res.rect.width() * 0.525;
+        let pos = pointer
+            .latest_pos()
+            .filter(|&p| valid(p) && (!pointer.any_down() || captured))
+            .map(|p| local(p, d.o, d.k))
+            .filter(|p| p.length_sq() <= 121. * 121.);
+        let down = input.events.iter().find_map(|e| match *e {
+            Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, .. } => Some(pos),
+            _ => None,
+        });
+        let press = down
+            .or_else(|| hit.pose.pushed.then(|| pointer.press_origin()).flatten())
+            .filter(|&p| accepted && valid(p) && hit.res.rect.contains(p))
+            .map(|p| local(p, d.o, d.k));
+        Pointer { pos, press, button: pointer.primary_down(), mouse_click: clicked, focus, enabled }
+    })
+}
+
+impl PowerFx {
+    pub fn observe(&mut self, v: &View, new_error: bool, visible: bool) {
+        let active = visible && !self.asleep;
+        if !active {
+            self.signals.last = None;
+        }
+        let route = (active && (v.revision != 0 || !v.rows.is_empty())).then(|| Selection::read(v));
+        self.signals.observe(v.status.phase, route, new_error, active);
+    }
+    pub fn command(&mut self) {
+        if !self.frame.drawn {
+            self.command = true;
+        }
+    }
+    pub fn show_transition(&self) -> bool {
+        self.signals.recent
+    }
+    pub fn hide(&mut self) {
+        if !self.asleep {
+            self.sim.suspend();
+            self.placement = None;
+        }
+        self.signals.cancel();
+        self.held = None;
+        self.command = false;
+        self.asleep = true;
+    }
+    pub fn begin(&mut self, id: u64, dt: f32, force: Forces, visible: bool) {
+        if self.frame.id == Some(id) {
+            return;
+        }
+        if !visible || self.frame.id.is_some() && !self.frame.drawn || !(0.0..=0.20).contains(&dt) {
+            self.hide();
+        }
+        self.frame = Frame { id: Some(id), dt: if self.asleep { 0. } else { dt }, forces: force, drawn: false };
+    }
+    pub fn paint(&self, d: &Canvas, phase: Phase) {
+        self.sim.paint(d, phase);
+    }
+    fn react(&mut self, input: Pointer, phase: Phase, force: Vec2, s: &Settings) {
+        let dt = self.frame.dt;
+        self.sim.settings(s);
+        let event = self.signals.consume(dt);
+        let activated = std::mem::take(&mut self.command);
+        if !s.motion() {
+            self.held = None;
+            self.signals.cancel();
+        }
+        if input.enabled && s.motion() {
+            if let Some(pos) = input.press {
+                let origin = cap(pos, MASK - 0.8);
+                self.held = Some(origin);
+                self.sim.pulse(Kind::Press, origin, s);
+            }
+            if activated {
+                if !input.mouse_click && input.press.is_none() {
+                    self.sim.pulse(Kind::Press, Vec2::ZERO, s);
+                }
+                self.signals.local(self.signals.phase);
+            }
+        }
+        if !input.enabled || !input.button || input.pos.is_none() {
+            self.held = None;
+        }
+        if event.side != 0. {
+            self.sim.nudge(event.side, s);
+        }
+        if let Some(kind) = event.wave {
+            let origin = if kind == Kind::Break { Vec2::angled(-0.25) * 75. } else { Vec2::ZERO };
+            if kind != Kind::Press || (!activated && input.press.is_none()) {
+                self.sim.pulse(kind, origin, s);
+            }
+        }
+        let env = Motion { pointer: input.pos, held: self.held, focus: input.focus, force };
+        self.sim.advance(dt, env, phase, s);
+    }
+
+    fn prepare(&mut self, vertical: bool, dpi: f32, k: f32, view: Rect, origin: Pos2) -> Option<Vec2> {
+        if self.frame.drawn {
+            return None;
+        }
+        self.frame.drawn = true;
+        let reset = self.asleep
+            || self.placement.is_some_and(|(tall, scale, zoom)| {
+                tall != vertical || (scale - dpi).abs() > 0.002 || (zoom / k - 1.).abs() > 0.22
+            });
+        self.asleep = false;
+        self.placement = Some((vertical, dpi, k));
+        if reset {
+            self.sim.reset_pointer();
+            self.held = None;
+            return Some(Vec2::ZERO);
+        }
+        let position = (origin - view.min) / view.size().max(Vec2::splat(1.));
+        Some(self.frame.forces.at(position) / k.max(0.65))
+    }
+}
+impl Window {
+    pub(crate) fn update_power(&mut self, ui: &Ui, d: &Canvas, hit: &Touch, v: &View, phase: Phase) {
+        if d.k <= 0. || !d.p.clip_rect().intersects(d.rect(-82., -82., 164., 164.)) {
+            self.power_fx.hide();
+            return;
+        }
+        let ctx = ui.ctx();
+        let Some(force) =
+            self.power_fx.prepare(self.settings.vertical, ctx.pixels_per_point(), d.k, ctx.viewport_rect(), d.o)
+        else {
+            return;
+        };
+        let accepts = self.popup.is_none() && self.sort_open.is_none() && self.target == Page::Home && actionable(v);
+        let input = sample(ui, d, hit, accepts);
+        self.power_fx.react(input, phase, force, &self.settings);
+        self.accents.set_power_offsets(self.power_fx.sim.offsets());
+    }
+}

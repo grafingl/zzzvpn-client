@@ -45,6 +45,18 @@ fn home_zone(saved: &SavedTimezone) -> Option<Zone> {
     zone.Bias = saved.bias;
     zone.StandardBias = saved.standard.bias;
     zone.DaylightBias = saved.daylight.bias;
+    let date = |[y, m, w, d, h, n, s, ms]: [u16; 8]| SYSTEMTIME {
+        wYear: y,
+        wMonth: m,
+        wDayOfWeek: w,
+        wDay: d,
+        wHour: h,
+        wMinute: n,
+        wSecond: s,
+        wMilliseconds: ms,
+    };
+    zone.StandardDate = date(saved.standard.starts);
+    zone.DaylightDate = date(saved.daylight.starts);
     Some(zone)
 }
 fn local(zone: &Zone, utc: &SYSTEMTIME) -> Option<SYSTEMTIME> {
@@ -95,6 +107,13 @@ pub fn diagnostic_time(name: &str, home: Option<&SavedTimezone>, demo_ms: Option
         || "—".into(),
         |t| format!("{:02}:{:02} · {:02}.{:02}   {}", t.wHour, t.wMinute, t.wDay, t.wMonth, name),
     )
+}
+
+pub fn home_label(status: &zzzvpn_core::ipc::Status, demo: bool) -> String {
+    let home = status.clock.home.as_ref();
+    let name = if demo { "W. Europe Standard Time" } else { home.map_or(status.timezone.name.as_str(), |h| &h.key) };
+    let time = diagnostic_time(name, home, demo.then_some(status.traffic.map_or(0, |t| t.sample_ms)));
+    format!("Дома  {}", time.split_whitespace().next().unwrap_or("—"))
 }
 
 struct Worker {
@@ -221,5 +240,17 @@ mod tests {
         assert_eq!(local(&standard, &utc(7, 30)).unwrap().wHour, 16);
         assert!(format(&tokyo, true).is_some());
         assert!(find("Unknown Test Zone").is_none());
+    }
+    #[test]
+    fn regional_fractional_offsets_follow_utc() {
+        let india = local(&find("India Standard Time").unwrap(), &utc(12, 30)).unwrap();
+        let nepal = local(&find("Nepal Standard Time").unwrap(), &utc(12, 30)).unwrap();
+        assert_eq!((india.wHour, india.wMinute), (21, 0));
+        assert_eq!((nepal.wHour, nepal.wMinute), (21, 15));
+        let west = find("Newfoundland Standard Time").unwrap();
+        let winter = local(&west, &utc(12, 30)).unwrap();
+        let summer = local(&west, &utc(7, 30)).unwrap();
+        assert_eq!((winter.wHour, winter.wMinute), (12, 0));
+        assert_eq!((summer.wHour, summer.wMinute), (13, 0));
     }
 }

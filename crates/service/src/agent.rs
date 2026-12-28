@@ -42,9 +42,22 @@ const NOTIFY_TIMEOUT_MS: u32 = 500;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Task {
+    Inspect(Box<crate::international::Inspect>),
+    Adjust(Vec<zzzvpn_core::device::journal::Write>),
     ReadProxy,
     WriteProxy(ProxySettings),
     AnnounceTimezone,
+    ReadZone,
+    ClockPreferences,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Reply {
+    Observed(Box<zzzvpn_core::device::journal::Observation>),
+    Proxy(ProxySettings),
+    Done,
+    Timezone(zzzvpn_core::timezone::CurrentZone),
+    Preferences(zzzvpn_core::journal::ClockPreferences),
 }
 
 pub fn local_proxy(port: u16, lan: bool) -> ProxySettings {
@@ -60,23 +73,63 @@ pub fn local_proxy(port: u16, lan: bool) -> ProxySettings {
     }
 }
 
+fn agent_pipe(path: &str) -> bool {
+    path.strip_prefix(&format!(r"\\.\pipe\{}.Agent.", zzzvpn_core::APP_NAME))
+        .is_some_and(|suffix| suffix.len() == 32 && suffix.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// Получает задание через канал, который создала служба, и отвечает туда же.
 pub fn run(pipe: &str) -> Result<(), Box<dyn Error>> {
-    let mut pipe = OpenOptions::new().access_mode(PIPE_ACCESS).open(pipe)?;
+    use std::os::windows::io::AsRawHandle;
+    use windows_service::{
+        service::ServiceAccess,
+        service_manager::{ServiceManager, ServiceManagerAccess},
+    };
+    use windows_sys::Win32::{
+        Storage::FileSystem::SECURITY_IDENTIFICATION, System::Pipes::GetNamedPipeServerProcessId,
+    };
+    if !agent_pipe(pipe) {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
+    }
+    let mut pipe =
+        OpenOptions::new().access_mode(PIPE_ACCESS).security_qos_flags(SECURITY_IDENTIFICATION).open(pipe)?;
+    let mut source = 0u32;
+    unsafe {
+        check(GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut source))?;
+    }
+    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
+    let service = manager.open_service(zzzvpn_core::APP_NAME, ServiceAccess::QUERY_STATUS)?;
+    if source == 0 || service.query_status()?.process_id != Some(source) {
+        return Err(io::Error::from(io::ErrorKind::PermissionDenied).into());
+    }
     let mut task = String::new();
-    BufReader::new(&mut pipe).read_line(&mut task)?;
+    use std::io::Read;
+    BufReader::new(&mut pipe).take(64 * 1024).read_line(&mut task)?;
+    if !task.ends_with('\n') {
+        return Err(io::Error::from(io::ErrorKind::InvalidData).into());
+    }
     let answer = match serde_json::from_str(&task)? {
-        Task::ReadProxy => Some(read_proxy()?),
+        Task::Inspect(input) => Reply::Observed(Box::new(crate::international::inspect(&input))),
+        Task::Adjust(values) => {
+            crate::international::adjust(&values)?;
+            Reply::Done
+        }
+        Task::ReadProxy => Reply::Proxy(read_proxy()?),
         Task::WriteProxy(settings) => {
             write_proxy(&settings)?;
-            None
+            Reply::Done
         }
+        Task::ClockPreferences => Reply::Preferences(clock_preferences()),
+        Task::ReadZone => Reply::Timezone(crate::timezone::current()),
         Task::AnnounceTimezone => {
             announce_timezone();
-            None
+            Reply::Timezone(crate::timezone::current())
         }
     };
     let mut message = serde_json::to_vec(&answer)?;
+    if message.len() >= 60 * 1024 {
+        return Err(io::Error::from(io::ErrorKind::InvalidData).into());
+    }
     message.push(b'\n');
     pipe.write_all(&message)?;
     Ok(())
@@ -165,7 +218,7 @@ unsafe fn take_text(text: *mut u16) -> String {
 }
 
 /// Сообщает открытым программам, что пояс изменился: часы на панели задач обновятся сразу.
-fn announce_timezone() {
+pub(crate) fn announce_timezone() {
     let section = wide("intl");
     for (message, detail) in [(WM_SETTINGCHANGE, section.as_ptr() as LPARAM), (WM_TIMECHANGE, 0)] {
         // SAFETY: строка живёт до конца вызова, который ждёт ответа окон.
@@ -182,4 +235,45 @@ fn bypass_retains_loopback_only_when_disabled() {
     assert_eq!(local.server, closed.server);
     assert!(local.bypass.contains("192.168.*") && local.bypass.contains("<local>") && local.bypass.contains("[fd*]"));
     assert_eq!(closed.bypass, "localhost;127.*;[::1]");
+}
+
+fn clock_preferences() -> zzzvpn_core::journal::ClockPreferences {
+    use windows_sys::Win32::System::Registry::{HKEY, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
+    let read = |root: HKEY, path: &str, key: &str| {
+        let mut v = 0u32;
+        // SAFETY: the target DWORD and its size remain valid for the call.
+        (unsafe {
+            RegGetValueW(
+                root,
+                wide(path).as_ptr(),
+                wide(key).as_ptr(),
+                RRF_RT_REG_DWORD,
+                null_mut(),
+                (&raw mut v).cast(),
+                &mut 4,
+            )
+        } == 0)
+            .then_some(v)
+    };
+    let policy = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer";
+    zzzvpn_core::journal::ClockPreferences {
+        user_hidden: read(HKEY_CURRENT_USER, policy, "HideClock"),
+        machine_hidden: read(HKEY_LOCAL_MACHINE, policy, "HideClock"),
+        seconds: read(
+            HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+            "ShowSecondsInSystemClock",
+        ),
+    }
+}
+
+#[test]
+fn agent_accepts_only_a_fresh_local_pipe_name() {
+    let valid = format!(r"\\.\pipe\{}.Agent.{:032x}", zzzvpn_core::APP_NAME, 5);
+    assert!(agent_pipe(&valid));
+    for other in
+        [valid.replace(r"\\.", r"\\remote"), format!("{valid}.txt"), valid.replace(".Agent.", ".Other."), String::new()]
+    {
+        assert!(!agent_pipe(&other));
+    }
 }

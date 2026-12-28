@@ -1,0 +1,42 @@
+shot library page=Главная modal=Some(Routing) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=72.9
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=5.736 t=00:00:01
+shot add page=Главная modal=Some(Routing) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=6.711 t=00:00:02
+shot catalog page=Главная modal=Some(Routing) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=7.685 t=00:00:03
+shot profileH page=Главная modal=Some(Routing) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=66.7
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=8.779 t=00:00:04
+shot activeH page=Главная modal=Some(Routing) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=1 route=true viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=10.274 t=00:00:05
+shot onhome page=Главная modal=None state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=1 route=true viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=10.821 t=00:00:06
+shot profileI page=Главная modal=Some(Routing) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=62.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=1 route=true viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=11.742 t=00:00:07
+shot activeI page=Главная modal=Some(Routing) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=2 route=true viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=13.210 t=00:00:08
+shot diag page=Главная modal=Some(Diagnostics) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=71.8
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=2 route=true viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=13.837 t=00:00:09
+shot menu page=Серверы modal=None state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=70.7
+    portrait=false scale=1 results= sort=Some(0) query_chars=0 content_chars=0 profiles=2 route=true viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=15.719 t=00:00:11
+shot filtered page=Серверы modal=None state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=2 route=true viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Slow, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=18.454 t=00:00:13
+shot bottom page=Главная modal=None state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=68.6
+    portrait=true scale=1 results= sort=None query_chars=0 content_chars=0 profiles=2 route=true viewport=[364.0 524.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Slow, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=21.777 t=00:00:17
+shot install page=Главная modal=Some(Routing) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=66.9
+    portrait=true scale=1 results= sort=None query_chars=0 content_chars=0 profiles=2 route=true viewport=[364.0 524.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Slow, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=23.899 t=00:00:19
+shot prefs page=Настройки modal=None state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+    portrait=true scale=1 results= sort=None query_chars=0 content_chars=0 profiles=2 route=true viewport=[364.0 524.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Slow, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=25.553 t=00:00:20

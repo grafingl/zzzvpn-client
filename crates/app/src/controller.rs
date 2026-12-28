@@ -18,6 +18,10 @@ use zzzvpn_core::{
     http,
     subscription::{self, Client, Feed, Metadata},
 };
+use zzzvpn_core::{
+    probe::{self, Batch, Node, Role},
+    routing::{Library, Plan, Policy, Selection},
+};
 
 use crate::service::Service;
 use crate::storage::Storage;
@@ -33,12 +37,18 @@ const SERVICE_FAILURES: u32 = 4;
 const NO_SERVERS: &str = "Сначала добавьте сервер: скопируйте ссылку и нажмите «Добавить сервер»";
 const LOADING: &str = "Загружаю подписку…";
 const NOT_LOADED: &str = "Не удалось загрузить подписку. Проверьте интернет и ссылку";
+pub const ROUTE_OFFER: &str = "Получен профиль маршрутизации. Проверьте правила перед установкой.";
 const NO_SERVERS_INSIDE: &str = "Неподдерживаемый формат подписки или нет доступных серверов";
 const NOT_SAVED: &str = "Не удалось сохранить список серверов";
 const SERVICE_MISSING: &str = "Служба программы не отвечает. Перезагрузите компьютер или установите программу заново";
 const SERVICE_CRASHED: &str = "VPN отключился из-за сбоя. Нажмите «Подключить»";
 
 pub enum Action {
+    Device(u64, Box<zzzvpn_core::device::Library>),
+    VerifyDevice(u64),
+    Measure(u64, Role, Vec<Id>),
+    CancelMeasure(u64),
+    Routing(u64, Box<Library>),
     Toggle,
     Shutdown,
     Simulate(crate::demo::Fault),
@@ -54,7 +64,6 @@ pub enum Action {
     SetProtection(bool),
     PolicyFinished(Result<(), &'static str>),
     ImportPrevious,
-    AddFromClipboard(Client, u64),
     Add(String, Client, u64),
     RemoveServer(Id),
     RemoveSubscription(Id),
@@ -112,6 +121,7 @@ pub struct Group {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
+    pub version: u64,
     pub id: Id,
     pub name: String,
     pub subscription: Option<Id>,
@@ -122,6 +132,10 @@ pub struct Row {
 /// Всё, что нужно окну для отображения.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct View {
+    pub device: Arc<zzzvpn_core::device::Library>,
+    pub device_result: Option<(u64, Result<(), String>)>,
+    pub routing: Arc<Library>,
+    pub route_result: Option<(u64, Result<(), String>)>,
     pub rows: Arc<Vec<Row>>,
     pub route_epoch: u64,
     pub revision: u64,
@@ -161,6 +175,9 @@ impl View {
 pub type SharedView = Arc<Mutex<Arc<View>>>;
 
 struct Controller {
+    adapter_limit: Option<u32>,
+    device_result: Option<(u64, Result<(), String>)>,
+    route_result: Option<(u64, Result<(), String>)>,
     sender: Sender<Action>,
     profile: Profile,
     storage: Option<Storage>,
@@ -178,16 +195,22 @@ struct Controller {
     auto: Option<Retry>,
     startup_failed: bool,
     clock: crate::clock::HomeClock,
+    clock_explained: bool,
     stopped: bool,
 }
 
 /// Запускает поток управления. `repaint` вызывается, когда меняется содержимое окна.
-pub fn start(repaint: impl Fn() + Send + 'static, auto_connect: bool) -> (Sender<Action>, SharedView) {
+pub fn start(
+    repaint: impl Fn() + Send + 'static,
+    auto_connect: bool,
+    adapter_limit: Option<u32>,
+) -> (Sender<Action>, SharedView) {
     let (sender, receiver) = channel();
     let view = SharedView::default();
     let storage = Storage::open().ok();
     let profile = storage.as_ref().and_then(|storage| storage.load().ok()).unwrap_or_default();
     let controller = Controller {
+        adapter_limit,
         sender: sender.clone(),
         profile,
         storage,
@@ -205,6 +228,9 @@ pub fn start(repaint: impl Fn() + Send + 'static, auto_connect: bool) -> (Sender
         auto: auto_connect.then(|| Retry::new(Instant::now())),
         startup_failed: false,
         clock: Default::default(),
+        clock_explained: false,
+        device_result: None,
+        route_result: None,
         stopped: false,
     };
     let shared = Arc::clone(&view);
@@ -223,7 +249,9 @@ impl Controller {
             self.autostart();
             self.refresh_due(SystemTime::now());
             self.publish(shared, repaint);
-            let delay = if matches!(self.status.phase, Phase::Connecting | Phase::Disconnecting) {
+            let delay = if matches!(self.status.phase, Phase::Connecting | Phase::Disconnecting)
+                || self.status.measurement.as_ref().is_some_and(|p| !p.finished)
+            {
                 BUSY_POLL
             } else {
                 CALM_POLL
@@ -309,7 +337,6 @@ impl Controller {
                 | Action::RemoveServer(_)
                 | Action::RemoveSubscription(_)
                 | Action::Add(..)
-                | Action::AddFromClipboard(..)
                 | Action::ImportPrevious
         ) {
             self.startup_failed = false;
@@ -328,8 +355,60 @@ impl Controller {
         }
         match action {
             Action::Shutdown | Action::Simulate(_) => {}
-            Action::SetLan(value) => self.change(|profile| profile.bypass_lan = value),
+            Action::Measure(token, role, ids) => {
+                let mut wanted: std::collections::BTreeSet<_> = ids.iter().copied().collect();
+                if let Some(fixed) = role.fixed() {
+                    wanted.insert(fixed);
+                }
+                let nodes = self
+                    .profile
+                    .entries()
+                    .iter()
+                    .filter(|e| {
+                        wanted.contains(&e.id)
+                            && serde_json::to_vec(&e.server).is_ok_and(|bytes| bytes.len() <= 16 << 10)
+                    })
+                    .map(|e| Node { id: e.id, server: e.server.clone() })
+                    .collect();
+                self.send(&Request::Measure { batch: Batch { token, role, ids, nodes } });
+            }
+            Action::CancelMeasure(token) => self.send(&Request::CancelMeasure { token }),
+            Action::Device(ticket, next) => {
+                let result = self.change_device(*next);
+                self.device_result = Some((ticket, result));
+            }
+            Action::VerifyDevice(ticket) => {
+                let result = if self.status.phase == Phase::Connected && self.profile.device.enabled {
+                    self.service_device(
+                        &Request::CheckDevice,
+                        self.profile.device.for_adapter(self.adapter_limit).map(|a| a.id),
+                    )
+                } else {
+                    Err("Проверка доступна после подключения с профилем.".into())
+                };
+                self.device_result = Some((ticket, result));
+            }
+            Action::Routing(ticket, next) => {
+                let result = self.change_routing(*next);
+                self.route_result = Some((ticket, result));
+            }
+            Action::SetLan(value) => {
+                if let Some(profile) = self.profile.routing.selected()
+                    && let Err(reason) = Plan::compile(
+                        &profile.bundle,
+                        Policy { allow_lan: value, kill_switch: self.status.protection.enabled() },
+                    )
+                {
+                    self.fail(&reason);
+                    return;
+                }
+                self.change(|profile| profile.bypass_lan = value);
+            }
             Action::SetProtection(enable) => {
+                if enable && self.profile.routing.selected().is_some_and(|p| p.bundle.model.has_direct()) {
+                    self.fail("Профиль разрешает прямой трафик. Отключите его перед включением Kill Switch.");
+                    return;
+                }
                 if self.applying {
                     return;
                 }
@@ -424,11 +503,7 @@ impl Controller {
                 self.change(|profile| profile.mode = mode);
                 self.mode_epoch = self.mode_epoch.wrapping_add(1);
             }
-            Action::AddFromClipboard(client, op) => {
-                let text = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()).unwrap_or_default();
-                self.add_clipboard_text(&text, client, op);
-            }
-            Action::Add(text, client, op) => self.add(import::recognize(&text), client, op),
+            Action::Add(text, client, op) => self.add_clipboard_text(&text, client, op),
             Action::RemoveServer(id) => self.change(|profile| profile.remove_server(id)),
             Action::RemoveSubscription(id) => {
                 if let Some(s) = self.profile.subscriptions().iter().find(|s| s.id == id) {
@@ -441,6 +516,10 @@ impl Controller {
     }
 
     fn add_clipboard_text(&mut self, text: &str, client: Client, op: u64) {
+        if zzzvpn_core::routing::looks_like(text) {
+            self.imported = Some(ImportOutcome { id: op, error: Some(ROUTE_OFFER.into()) });
+            return;
+        }
         self.add(import::recognize(text), client, op);
     }
     fn choose(&mut self, a: Id, b: Id) {
@@ -477,17 +556,150 @@ impl Controller {
         }
     }
 
+    fn service_plan(&mut self, selection: Option<Selection>) -> Result<(), String> {
+        let expected = selection.as_ref().map(Selection::stamp);
+        let status = self
+            .service
+            .request(&Request::ApplyRouting { routing: selection.map(Box::new) })
+            .map_err(|_| "Служба не ответила. Выбор профиля не сохранён.")?;
+        if let Some(reason) = status.routing_error {
+            return Err(reason);
+        }
+        if status.phase != Phase::Connected || status.active_routing != expected {
+            return Err("Подтверждение маршрутизации не совпало с запросом.".into());
+        }
+        self.status = status;
+        Ok(())
+    }
+    fn service_device(&mut self, request: &Request, expected: Option<u64>) -> Result<(), String> {
+        if self.status.device_protocol != zzzvpn_core::ipc::DEVICE_PROTOCOL {
+            return Err(
+                "Эта служба не поддерживает профили отпечатка. Обновите клиент и службу из одной сборки.".into()
+            );
+        }
+        let mut status =
+            self.service.request(request).map_err(|_| "Служба не ответила. Проверьте подключение и версию службы.")?;
+        if let Some(reason) = status.device_error.take() {
+            return Err(reason);
+        }
+        if status.phase != Phase::Connected || status.device.id != expected {
+            return Err("Служба не подтвердила профиль. Проверьте подключение.".into());
+        }
+        self.status = status;
+        Ok(())
+    }
+    fn change_device(&mut self, next: zzzvpn_core::device::Library) -> Result<(), String> {
+        next.validate()?;
+        let current = self.profile.device.for_adapter(self.adapter_limit);
+        let wanted = next.for_adapter(self.adapter_limit);
+        let switching = current != wanted;
+        if switching && (self.applying || matches!(self.status.phase, Phase::Connecting | Phase::Disconnecting)) {
+            return Err("Дождитесь завершения смены подключения.".into());
+        }
+        let live = switching && self.status.phase == Phase::Connected;
+        if live {
+            let expected = wanted.as_ref().map(|a| a.id);
+            self.service_device(&Request::SetDevice { device: wanted.map(Box::new) }, expected)?;
+        }
+        let old = std::mem::replace(&mut self.profile.device, next);
+        if !self.storage.as_ref().is_some_and(|s| s.save(&self.profile).is_ok()) {
+            self.profile.device = old;
+            if live {
+                let expected = current.as_ref().map(|a| a.id);
+                self.service_device(&Request::SetDevice { device: current.map(Box::new) }, expected).map_err(
+                    |_| "Запись и возврат не подтверждены. Проверьте действующий профиль и журнал возврата.",
+                )?;
+            }
+            return Err("Не удалось сохранить зашифрованные настройки. Прежняя библиотека сохранена.".into());
+        }
+        self.revision = self.revision.wrapping_add(1);
+        Ok(())
+    }
+
+    fn change_routing(&mut self, mut next: Library) -> Result<(), String> {
+        if self.applying || matches!(self.status.phase, Phase::Connecting | Phase::Disconnecting) {
+            return Err("Дождитесь завершения смены подключения.".into());
+        }
+        let current = self.profile.routing.selected();
+        let wanted = next.selected();
+        let switching = current != wanted;
+        if switching && let Some(s) = &wanted {
+            let plan = Plan::compile(
+                &s.bundle,
+                Policy { allow_lan: self.profile.bypass_lan, kill_switch: self.status.protection.enabled() },
+            )?;
+            if let Ok(route) = self.profile.route() {
+                plan.check_route(&route)?;
+            }
+        }
+        let live = switching && self.status.phase == Phase::Connected;
+        if live {
+            self.service_plan(wanted)?;
+        }
+        if switching {
+            next.stage(&self.profile.routing, live);
+        }
+        let previous = std::mem::replace(&mut self.profile.routing, next);
+        if !self.storage.as_ref().is_some_and(|storage| storage.save(&self.profile).is_ok()) {
+            self.profile.routing = previous;
+            if live {
+                self.service_plan(current)?;
+            }
+            return Err("Не удалось сохранить зашифрованные профили.".into());
+        }
+        self.revision = self.revision.wrapping_add(1);
+        Ok(())
+    }
     fn connect(&mut self) {
         match self.profile.route() {
             Ok(route) => {
                 let mode = self.profile.mode;
                 let bypass_lan = self.profile.bypass_lan;
-                let request = if route.is_double() {
-                    Request::ConnectRoute { mode, bypass_lan, route }
+                let routing = self.profile.routing.selected().map(Box::new);
+                if self.profile.routing.enabled.is_some() && routing.is_none() {
+                    self.fail("Установленный профиль не найден. Проверьте маршрутизацию.");
+                    return;
+                }
+                let mut size = 0usize;
+                let catalog = self
+                    .profile
+                    .entries()
+                    .iter()
+                    .take(probe::CAP)
+                    .filter_map(|e| {
+                        let len = serde_json::to_vec(&e.server).ok()?.len();
+                        if size + len > 2 << 20 || len > 16 << 10 {
+                            return None;
+                        }
+                        size += len;
+                        Some(Node { id: e.id, server: e.server.clone() })
+                    })
+                    .collect();
+                if self.profile.device.enabled {
+                    if self.status.device_protocol != zzzvpn_core::ipc::DEVICE_PROTOCOL {
+                        self.auto = None;
+                        self.fail(
+                            "Служба не подтвердила поддержку профиля. Установите клиент и службу из одной сборки.",
+                        );
+                        return;
+                    }
+                    let Some(device) =
+                        self.profile.device.for_adapter(self.adapter_limit).filter(|v| v.validate().is_ok())
+                    else {
+                        self.fail("Профиль отпечатка недоступен. Проверьте настройки приватности.");
+                        return;
+                    };
+                    self.send(&Request::ConnectDevice {
+                        mode,
+                        bypass_lan,
+                        route,
+                        routing,
+                        catalog,
+                        device: Box::new(device),
+                    });
                 } else {
-                    Request::Connect { mode, bypass_lan, server: route.exit().clone() }
-                };
-                self.send(&request);
+                    self.send(&Request::ConnectConfigured { mode, bypass_lan, route, routing, catalog });
+                }
             }
             Err(err) => {
                 if self.profile.entries().is_empty() {
@@ -566,6 +778,9 @@ impl Controller {
                     http::FetchError::TooLarge => "Слишком большой ответ провайдера",
                     http::FetchError::Unavailable => NOT_LOADED,
                 })?;
+                if existing.is_none() && zzzvpn_core::routing::looks_like(&page.body) {
+                    return Err(ROUTE_OFFER);
+                }
                 subscription::parse_feed(&page.body, &page.fields).map_err(|_| NO_SERVERS_INSIDE)
             });
             let _ = sender.send(Action::Downloaded(Download { url, existing, client, ticket, result }));
@@ -643,15 +858,54 @@ impl Controller {
         self.send(&request);
     }
 
+    fn sync_recovered_route(&mut self, route: zzzvpn_core::ipc::RecoveredRoute) -> bool {
+        if self.profile.double != route.entry.is_some() || self.profile.get(route.exit).is_none() {
+            return false;
+        }
+        if let Some(a) = route.entry {
+            if self.profile.set_pair(a, route.exit).is_err() {
+                return false;
+            }
+        } else {
+            self.profile.select(route.exit);
+        }
+        self.route_epoch = self.route_epoch.wrapping_add(1);
+        self.save();
+        self.fail("Новый сервер не ответил. Служба вернула последний рабочий маршрут и перепроверяет выход.");
+        true
+    }
     fn send(&mut self, request: &Request) {
         match self.service.request(request) {
             Ok(mut status) => {
+                if let Some(reason) = status.device_error.take() {
+                    self.fail(&reason);
+                    return;
+                }
+                if let Some(reason) = status.routing_error.take() {
+                    if matches!(request, Request::ConnectConfigured { .. } | Request::ConnectDevice { .. })
+                        && self.profile.routing.rollback()
+                    {
+                        self.auto = None;
+                        self.save();
+                    }
+                    self.fail(&reason);
+                    return;
+                }
                 if status.phase == Phase::Failed
                     && status.message.as_deref().is_some_and(|m| m.contains("Проверьте интернет"))
                     && crate::service::no_network()
                 {
                     status.message =
                         Some("Windows не видит подключения к интернету. Проверьте Wi-Fi или сетевой кабель.".into());
+                }
+                if status.phase == Phase::Connected
+                    && status.recovered_route != self.status.recovered_route
+                    && let Some(route) = status.recovered_route
+                    && !self.sync_recovered_route(route)
+                {
+                    self.send(&Request::Disconnect);
+                    self.fail("Прежний маршрут больше недоступен. Выберите сервер заново.");
+                    return;
                 }
                 if status.phase == Phase::Connected
                     && (status.active_mode != Some(self.profile.mode)
@@ -666,13 +920,35 @@ impl Controller {
                     };
                 }
                 self.service_failures = 0;
-                if status.clock.state == zzzvpn_core::ipc::ClockState::Preserved
-                    && self.status.clock.state != status.clock.state
-                    && status.phase == Phase::Connected
-                {
-                    self.fail("Домашние часы недоступны. Пояс Windows сохранён.");
+                if status.phase == Phase::Failed && status.routing_rejected && self.profile.routing.rollback() {
+                    self.auto = None;
+                    self.save();
+                    self.fail("Профиль не подтверждён. Возвращён прежний выбор. Проверьте правила перед подключением.");
+                }
+                if status.phase == Phase::Connected && self.profile.routing.confirm(status.active_routing.as_ref()) {
+                    self.save();
+                }
+                if status.phase == Phase::Connected {
+                    if status.clock.zone != self.status.clock.zone
+                        && let Some(reason) = status.clock.zone.reason()
+                    {
+                        self.fail(reason);
+                    } else if !self.clock_explained
+                        && status.clock.state == zzzvpn_core::ipc::ClockState::InApp
+                        && status.clock.zone == zzzvpn_core::ipc::ZoneResult::Applied
+                    {
+                        self.clock_explained = true;
+                        self.notice = Some(Notice {
+                            text: "Панель Windows может показывать время выхода. Домашнее время — в клиенте и трее."
+                                .into(),
+                            is_error: false,
+                        });
+                    }
                 }
                 self.status = status;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {
+                self.fail("Данные команды слишком велики. Текущий маршрут сохранён.");
             }
             Err(_) => {
                 self.status.protection = Protection::Unknown;
@@ -701,6 +977,18 @@ impl Controller {
             *titles.entry(sub.title()).or_default() += 1;
         }
         let view = View {
+            device: if previous.revision == self.revision {
+                previous.device.clone()
+            } else {
+                Arc::new(self.profile.device.clone())
+            },
+            device_result: self.device_result.clone(),
+            routing: if previous.revision == self.revision {
+                previous.routing.clone()
+            } else {
+                Arc::new(self.profile.routing.clone())
+            },
+            route_result: self.route_result.clone(),
             revision: self.revision,
             route_epoch: self.route_epoch,
             double: self.profile.double,
@@ -740,6 +1028,7 @@ impl Controller {
                         .map(|entry| Row {
                             id: entry.id,
                             name: display_name(entry.server.name()),
+                            version: probe::version(&entry.server),
                             details: entry.server.details(),
                             subscription: entry.subscription,
                             is_selected: selected == Some(entry.id),
@@ -779,7 +1068,7 @@ fn display_name(name: &str) -> String {
             || word.len() >= 32 && word.chars().all(|c| c.is_ascii_alphanumeric() || "-_+=".contains(c))
     }) || clean.contains("://")
         || ["password=", "token=", "private-key=", "secret=", "authorization:"].iter().any(|key| lower.contains(key));
-    if hidden { "Сервер".into() } else { clean.chars().take(180).collect() }
+    if hidden { "Сервер".into() } else { clean }
 }
 #[test]
 fn captions_do_not_echo_links() {
@@ -792,7 +1081,7 @@ fn captions_do_not_echo_links() {
 }
 
 /// Never retry an active route via the plain network, including on failure.
-fn subscription_port(status: &Status) -> Result<Option<u16>, &'static str> {
+pub fn subscription_port(status: &Status) -> Result<Option<u16>, &'static str> {
     match (status.phase, status.proxy_port, status.protection) {
         (Phase::Connected, Some(port), _) => Ok(Some(port)),
         (Phase::Disconnected, None, Protection::Off) => Ok(None),
@@ -836,6 +1125,7 @@ mod tests {
 fn test_controller() -> (Controller, Receiver<Action>) {
     let (sender, inbox) = channel();
     let c = Controller {
+        adapter_limit: None,
         sender,
         profile: Profile::default(),
         storage: None,
@@ -853,6 +1143,9 @@ fn test_controller() -> (Controller, Receiver<Action>) {
         auto: None,
         startup_failed: false,
         clock: Default::default(),
+        clock_explained: false,
+        device_result: None,
+        route_result: None,
         stopped: false,
     };
     (c, inbox)
@@ -920,3 +1213,54 @@ fn subscription_lifecycle_keeps_agent_metadata_and_selection() {
 #[cfg(test)]
 #[path = "subscription_test.rs"]
 mod subscription_test;
+
+#[test]
+fn routing_import_never_uses_subscription_parser_or_provider_agent() {
+    let (mut c, inbox) = test_controller();
+    for input in [
+        include_str!("../../core/tests/fixtures/routing/HAPP/DEFAULT.JSON"),
+        include_str!("../../core/tests/fixtures/routing/INCY/WHITELIST.DEEPLINK"),
+        "https://github.com/hydraponique/roscomvpn-routing",
+        "https://github.com/hydraponique/roscomvpn-routing/blob/main/HAPP/DEFAULT.JSON",
+        "happ://routing/onadd/invalid",
+    ] {
+        for kind in [Client::Happ, Client::Standard] {
+            c.handle(Action::Add(input.into(), kind, 9));
+            assert_eq!(c.imported.as_ref().and_then(|op| op.error.as_deref()), Some(ROUTE_OFFER));
+            assert!(c.profile.subscriptions().is_empty() && c.profile.entries().is_empty());
+            assert!(inbox.try_recv().is_err());
+        }
+    }
+}
+#[test]
+fn save_failure_does_not_replace_the_choice_or_touch_the_servers() {
+    use zzzvpn_core::routing::load_with;
+    let (mut c, _) = test_controller();
+    let saved = c.profile.clone();
+    let doc = r#"{"Name":"Другой профиль","RouteOrder":"block-proxy-direct","GlobalProxy":true,"DirectSites":["work.example"]}"#;
+    let item = load_with(doc, None, |_, _| panic!("local profile cannot fetch")).unwrap();
+    let mut library = Library::default();
+    library.enabled = Some(library.install(item, None).unwrap());
+    assert!(c.change_routing(library).is_err());
+    assert_eq!(c.profile, saved);
+    let name = "Выход с очень длинным названием в каталоге ".repeat(18) + "КОНЕЦ";
+    assert!(display_name(&name).ends_with("КОНЕЦ"));
+    assert_eq!(subscription::safe_title(&name).unwrap(), name);
+}
+
+#[test]
+fn old_service_or_local_failure_never_commits_a_new_device_library() {
+    let (mut c, _) = test_controller();
+    c.profile.add_servers(vec![zzzvpn_core::link::parse("trojan://synthetic@demo.invalid:443#lab").unwrap()]);
+    let before = c.profile.clone();
+    let mut list = before.device.clone();
+    list.enabled = true;
+    c.status.phase = Phase::Connected;
+    let err = c.change_device(list.clone()).unwrap_err();
+    assert!(err.contains("поддерживает"));
+    assert_eq!(c.profile, before);
+    c.status.phase = Phase::Disconnected;
+    assert!(c.change_device(list).unwrap_err().contains("сохранить"));
+    assert_eq!(c.profile, before);
+    assert_eq!(c.status.phase, Phase::Disconnected);
+}

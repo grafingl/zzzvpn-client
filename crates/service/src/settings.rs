@@ -2,12 +2,13 @@
 //!
 //! Исходное значение попадает в журнал на диске раньше, чем настройка меняется.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Write};
 use std::path::PathBuf;
 
 use windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE;
-use zzzvpn_core::journal::{Journal, SavedProxy};
+use zzzvpn_core::device::journal::Owner;
+use zzzvpn_core::journal::{Journal, SavedProxy, SavedTimezone};
 
 use crate::agent;
 use crate::session::UserSession;
@@ -17,7 +18,7 @@ use crate::{auto_timezone, timezone, win};
 const TIMEZONE_KEY: &str = r"SYSTEM\CurrentControlSet\Control\TimeZoneInformation";
 
 pub struct Settings {
-    journal: Journal,
+    pub(crate) journal: Journal,
     file: PathBuf,
 }
 
@@ -32,7 +33,7 @@ impl Settings {
         zzzvpn_core::installed::plain(&file)?;
         zzzvpn_core::installed::plain(&file.with_extension("new"))?;
         let journal = match fs::read(&file) {
-            Ok(saved) => serde_json::from_slice(&saved)?,
+            Ok(saved) => crate::sealed::decode(&saved)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => Journal::default(),
             Err(e) => return Err(e),
         };
@@ -50,40 +51,94 @@ impl Settings {
         self.journal.timezone.is_some() || self.journal.auto_timezone.is_some()
     }
 
-    pub fn set_timezone(&mut self, name: &str, home: &zzzvpn_core::journal::SavedTimezone) -> io::Result<()> {
-        if self.journal.timezone.is_none() && timezone::save()?.key != home.key {
+    pub fn zone_modified(&self, home: &SavedTimezone) -> io::Result<bool> {
+        let now = timezone::save()?;
+        if self.journal.timezone.is_none() {
+            Ok(now.key != home.key || now.dynamic_daylight_disabled != home.dynamic_daylight_disabled)
+        } else {
+            Ok(!self.journal.owns_zone(&now) || auto_timezone::enabled_start_type()?.is_some())
+        }
+    }
+
+    pub fn set_timezone(
+        &mut self,
+        actor: &Owner,
+        name: &str,
+        home: &SavedTimezone,
+    ) -> io::Result<Option<zzzvpn_core::timezone::CurrentZone>> {
+        timezone::find(name)?;
+        if self.zone_modified(home)? {
             return Err(io::Error::other("Исходный пояс изменился"));
         }
-        self.remember(Journal {
-            timezone: Some(home.clone()),
-            auto_timezone: auto_timezone::enabled_start_type()?,
-            ..Default::default()
-        })?;
-        if self.journal.auto_timezone.is_some() {
+        let session = UserSession::matching(actor, false)?;
+        let current = timezone::save()?;
+        let auto = auto_timezone::enabled_start_type()?;
+        if self.journal.zone_planned.as_deref() == Some(name)
+            && self.journal.zone_previous.is_none()
+            && current.key == name
+            && !current.dynamic_daylight_disabled
+            && auto.is_none()
+        {
+            return Ok(session.read_zone().ok());
+        }
+        let mut next = self.journal.clone();
+        let clock = if next.timezone.is_none() { session.clock_preferences().ok() } else { None };
+        next.remember(Journal { clock, timezone: Some(home.clone()), auto_timezone: auto, ..Default::default() });
+        next.zone_owner = Some(actor.clone());
+        next.zone_previous = Some(current.clone());
+        next.zone_planned = Some(name.into());
+        self.commit(next)?;
+        if timezone::save()? != current || auto_timezone::enabled_start_type()? != auto {
+            return Err(io::Error::other("Часовой пояс изменён вручную"));
+        }
+        if auto.is_some() {
             auto_timezone::disable()?;
         }
         timezone::set(name)?;
         flush_timezone()?;
-        if timezone::current().name != name || auto_timezone::enabled_start_type()?.is_some() {
+        let checked = timezone::save()?;
+        if checked.key != name || checked.dynamic_daylight_disabled || auto_timezone::enabled_start_type()?.is_some() {
             return Err(io::Error::other("Часовой пояс не подтверждён"));
         }
-        announce_timezone();
-        Ok(())
+        let mut next = self.journal.clone();
+        next.zone_previous = None;
+        self.commit(next)?;
+        Ok(announce_timezone(Some(actor)))
     }
 
-    /// Направляет программы текущего пользователя на локальный порт ядра.
-    pub fn set_proxy(&mut self, port: u16, lan: bool) -> io::Result<()> {
-        let session = UserSession::active()?;
-        self.remember(Journal {
-            proxies: vec![SavedProxy { user: session.user.clone(), settings: session.read_proxy()? }],
+    /// Keep a second write-ahead target when a switch uses a different proxy port.
+    pub fn set_proxy(&mut self, actor: &Owner, port: u16, lan: bool) -> io::Result<()> {
+        let session = UserSession::matching(actor, false)?;
+        let sid = &actor.sid;
+        let old = session.read_proxy()?;
+        if !self.journal.owns_proxy(sid, &old) {
+            return Err(io::Error::other("Настройки прокси изменены вручную."));
+        }
+        let new = agent::local_proxy(port, lan);
+        let mut next = self.journal.clone();
+        next.remember(Journal {
+            proxies: vec![SavedProxy { user: sid.clone(), settings: old.clone() }],
             ..Default::default()
-        })?;
-        session.write_proxy(&agent::local_proxy(port, lan))
+        });
+        next.proxy_previous.insert(sid.clone(), old.clone());
+        next.proxy_owners.insert(sid.clone(), new.clone());
+        self.commit(next)?;
+        if session.read_proxy()? != old {
+            return Err(io::Error::other("Настройки прокси изменены вручную."));
+        }
+        session.write_proxy(&new)?;
+        if session.read_proxy()? != new {
+            return Err(io::Error::other("Прокси не подтверждён."));
+        }
+        let mut next = self.journal.clone();
+        next.proxy_previous.remove(sid);
+        self.commit(next)
     }
 
     /// Возвращает всё, что записано в журнале. Что вернуть пока нельзя — например, прокси
     /// пользователя, который ещё не вошёл в Windows, — остаётся до следующей попытки.
     pub fn restore(&mut self) {
+        let _ = self.restore_device();
         self.restore_timezone();
         self.restore_proxies();
     }
@@ -92,22 +147,32 @@ impl Settings {
         if self.journal.timezone.is_none() && self.journal.auto_timezone.is_none() {
             return;
         }
+        let mut changed = false;
         if let Some(saved) = &self.journal.timezone
-            && timezone::restore(saved).and_then(|()| flush_timezone()).is_ok()
+            && let Ok(now) = timezone::save()
         {
-            self.journal.timezone = None;
-            announce_timezone();
+            let external = !self.journal.owns_zone(&now);
+            let restored = now.key == saved.key && now.dynamic_daylight_disabled == saved.dynamic_daylight_disabled;
+            if external || restored {
+                self.journal.forget_zone();
+            } else if timezone::restore(saved).and_then(|()| flush_timezone()).is_ok() {
+                self.journal.forget_zone();
+                changed = true;
+            }
         }
-        // Только после самого пояса: иначе Windows могла бы сменить его ещё раз.
-        if let Some(start_type) = self.journal.auto_timezone
+        if let Some(start) = self.journal.auto_timezone
             && self.journal.timezone.is_none()
-            && auto_timezone::set_start_type(start_type).and_then(|()| flush_timezone()).is_ok()
-            && auto_timezone::enabled_start_type().ok() == Some(Some(start_type))
+            && let Ok(current) = auto_timezone::enabled_start_type()
+            && (current.is_some()
+                || (auto_timezone::set_start_type(start).and_then(|()| flush_timezone()).is_ok()
+                    && auto_timezone::enabled_start_type().ok() == Some(Some(start))))
         {
             self.journal.auto_timezone = None;
         }
-        // Если записать не удалось, прежний журнал приведёт к повторному возврату тех же значений.
-        _ = self.write();
+        if changed {
+            announce_timezone(None);
+        }
+        let _ = self.write();
     }
 
     pub fn restore_proxies(&mut self) {
@@ -115,14 +180,22 @@ impl Settings {
             return;
         }
         let sessions = UserSession::all().unwrap_or_default();
-        self.journal.proxies.retain(|saved| {
-            !sessions.iter().any(|session| {
-                session.user == saved.user
-                    && session.write_proxy(&saved.settings).is_ok()
-                    && session.read_proxy().is_ok_and(|reported| reported == saved.settings)
-            })
-        });
-        _ = self.write();
+        for saved in self.journal.proxies.clone() {
+            if let Some(session) = sessions.iter().find(|s| s.user == saved.user)
+                && let Ok(current) = session.read_proxy()
+            {
+                let next = self.journal.restored_proxy(&saved, &current);
+                if current != next
+                    && !(session.read_proxy().is_ok_and(|v| v == current)
+                        && session.write_proxy(&next).is_ok()
+                        && session.read_proxy().is_ok_and(|v| v == next))
+                {
+                    continue;
+                }
+                self.journal.forget_proxy(&saved.user);
+            }
+        }
+        let _ = self.write();
     }
 
     /// An elevated recovery process is not LocalSystem. WTSQueryUserToken
@@ -136,7 +209,7 @@ impl Settings {
             Security::TOKEN_QUERY,
             System::Threading::{GetCurrentProcess, OpenProcessToken},
         };
-        if self.journal.proxies.is_empty() {
+        if self.journal.proxies.is_empty() && self.journal.device.is_none() {
             return Ok(());
         }
         let mut token = null_mut();
@@ -145,20 +218,26 @@ impl Settings {
             OwnedHandle::from_raw_handle(token)
         };
         let sid = crate::session::token_user(&token)?;
+        self.recover_local_device(&sid)?;
         if let Some(index) = self.journal.proxies.iter().position(|saved| saved.user == sid) {
-            agent::write_proxy(&self.journal.proxies[index].settings)?;
-            if agent::read_proxy()? != self.journal.proxies[index].settings {
-                return Err(io::Error::other("Windows не подтвердила параметры прокси"));
+            let current = agent::read_proxy()?;
+            let next = self.journal.restored_proxy(&self.journal.proxies[index], &current);
+            if current != next {
+                if agent::read_proxy()? != current {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                agent::write_proxy(&next)?;
+                if agent::read_proxy()? != next {
+                    return Err(io::Error::other("Windows не подтвердила параметры прокси"));
+                }
             }
-            self.journal.proxies.remove(index);
+            self.journal.forget_proxy(&sid);
             self.write()?;
         }
         Ok(())
     }
 
-    fn remember(&mut self, current: Journal) -> io::Result<()> {
-        let mut journal = self.journal.clone();
-        journal.remember(current);
+    fn commit(&mut self, journal: Journal) -> io::Result<()> {
         if journal != self.journal {
             let previous = std::mem::replace(&mut self.journal, journal);
             if let Err(error) = self.write() {
@@ -170,7 +249,7 @@ impl Settings {
     }
 
     /// Запись через временный файл: внезапное выключение не оставит журнал повреждённым.
-    fn write(&self) -> io::Result<()> {
+    pub(crate) fn write(&self) -> io::Result<()> {
         if self.journal.is_empty() {
             return match fs::remove_file(&self.file) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -178,8 +257,9 @@ impl Settings {
             };
         }
         let draft = self.file.with_extension("new");
-        let mut file = File::create(&draft)?;
-        file.write_all(&serde_json::to_vec(&self.journal)?)?;
+        let sealed = crate::sealed::encode(&self.journal)?;
+        let mut file = crate::sealed::private_file(&draft)?;
+        file.write_all(&sealed)?;
         file.sync_all()?;
         drop(file);
         fs::rename(&draft, &self.file)
@@ -190,8 +270,13 @@ fn flush_timezone() -> io::Result<()> {
     win::flush_registry(HKEY_LOCAL_MACHINE, TIMEZONE_KEY)
 }
 
-fn announce_timezone() {
+fn announce_timezone(actor: Option<&Owner>) -> Option<zzzvpn_core::timezone::CurrentZone> {
+    let mut verified = None;
     for session in UserSession::all().unwrap_or_default() {
-        _ = session.announce_timezone();
+        let read = session.announce_timezone();
+        if session.is_active && actor.is_none_or(|a| *a == session.owner()) {
+            verified = read.ok();
+        }
     }
+    verified
 }

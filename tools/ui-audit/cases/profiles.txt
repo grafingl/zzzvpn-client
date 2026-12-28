@@ -1,0 +1,99 @@
+reset
+wait 650
+pair 1 3
+toggle
+wait 2920
+move 889 388
+down
+up
+wait 495
+move 1091 688
+shot library
+move 568 136
+down
+up
+wait 495
+move 1091 688
+shot add
+move 468 380
+down
+up
+wait 495
+move 1091 688
+shot catalog
+move 433 258
+down
+up
+wait 495
+move 1091 688
+shot profileH
+move 693 461
+down
+up
+wait 1000
+move 1091 688
+shot activeH
+close
+wait 360
+shot onhome
+route 1
+wait 620
+shot profileI
+move 694 467
+down
+up
+wait 1000
+move 1091 688
+shot activeI
+diag
+wait 440
+shot diag
+close
+page 1
+wait 720
+move 675 200
+down
+up
+wait 495
+move 1091 688
+shot menu
+move 633 201
+down
+up
+wait 495
+move 1091 688
+move 592 296
+down
+up
+wait 495
+move 1091 688
+move 563 583
+down
+up
+wait 495
+move 1091 688
+shot filtered
+portrait
+wait 860
+size 364 524
+wait 540
+page 0
+wait 610
+move 180 334
+scroll -411
+wait 671
+shot bottom
+route 1
+wait 640
+move 192 329
+scroll -800
+wait 930
+shot install
+close
+page 4
+wait 550
+move 159 290
+scroll -675
+wait 614
+shot prefs
+wait 555

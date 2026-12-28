@@ -1,0 +1,54 @@
+﻿case	frame	caption	theme	layout	scale	width	height	connection	device	rows	file	sha256
+device	home	Главная до подключения	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-home.png	d33e1593f88bbd371e6a3bc14ea7f4f524e22198786184689573a63bc7738bc4
+device	library	Библиотека профилей	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-library.png	a258769e04238f927d4b77c05ef2ae6648a77cbe67be8653081bb4148c6962e1
+device	enable	Подтверждение и исключения	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-enable.png	78b0af4c79f4e2536f802c4fee82a66656b567ecd2b6e1e4dd29c24a7606fa6b
+device	settings	Переход из настроек	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-settings.png	6c62dd57c71fb0fa6a237223e4a0ab7d25fa044401b94b313e1377f0a81e6a27
+device	connected	Статус профиля на главной	Тёмная	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-connected.png	4882d759ad164706af7b9d39125b8266cbf1b6ff5464217388ad5540b91506c7
+device	active	Действующий профиль	Тёмная	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-active.png	fa7593a1a1b1156d5f17c743f3ad7e12eda484b972fd9e66d732deeef0503441
+device	check	Проверка по параметрам	Тёмная	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-check.png	8c64c3868e35b0d9e5b2f5e59540e65101f4dd13ee5b08d3ed02e4ca4a452efd
+device	light	Таблица в светлой теме	Светлая	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-light.png	5d22d2a3b341aaf6fc5ac3d5444b1e7dca0da92fd45277afe7f2a7c054c7eea4
+device	portrait	Главная в узком окне	Светлая	Узкое окно	1	448	926	Connected	Partial	36	screens/device-portrait.png	6c1136b857de1f9b9129b3fe47eb4a9c500319e9310ca4e2fcf8f52718326446
+device	tall	Профиль в узком окне	Светлая	Узкое окно	1	448	926	Connected	Partial	36	screens/device-tall.png	3da644640a30fbd296079f1327cc9bfd78b45a03287f426978fbf42bfd43238c
+device	tall-settings	Раздел приватности	Светлая	Узкое окно	1	448	926	Connected	Partial	36	screens/device-tall-settings.png	246b3b39a55d6859393b893b183bfa5282bdc323979689df138881eeed3369b3
+device-after	during	Франкфурт и Токио	Тёмная	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-after-during.png	3d5b8855362fd227cee4234a649c4eb227c4dff3a5bdc0b90a9b7339489529f1
+device-after	during-table	Показания во время сеанса	Тёмная	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-after-during-table.png	28eda3f5a77b8bae2970ba3670400f950c90dadf3b5ccfcda10c1c27c67be57e
+device-after	protocols	Сеть и автоопределение пояса	Тёмная	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-after-protocols.png	2c1ee9fcd528f652e29fb1b9b4edfb254964110a7948c40a9176064652bf1301
+device-after	web	Возможности приложений	Тёмная	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-after-web.png	101520ca12077713d76c2239aac2170e5ce240aef3adbf4f4e6c583171d608a4
+device-after	returned	Отключение VPN	Тёмная	Широкое окно	1	1120	700	Disconnected	Restored	36	screens/device-after-returned.png	9fb0e84512e153e9c9db0d0dbaba91650792e9f3cd05756465928aeede59c57f
+device-after	after-table	Возврат к исходным значениям	Тёмная	Широкое окно	1	1120	700	Disconnected	Restored	36	screens/device-after-after-table.png	0545cf3e586389fbe2a9761b98db16e36b68508af8d30be1a9b5fd8fc0ddc0aa
+device-after	narrow-table	Способ проверки и статус	Светлая	Узкое окно	1	448	926	Disconnected	Restored	36	screens/device-after-narrow-table.png	b0b2f869d45aa683f9b6f668760ab848a347f15ee766ff42fcd20aec39b83042
+device-after	narrow-current	Запрос и результат	Светлая	Узкое окно	1	448	926	Disconnected	Restored	36	screens/device-after-narrow-current.png	c4e64eb302ed16568feb7fb51dd093cb30ac7d72bf15acb4e1889b3ce8e7a21c
+device-after	narrow-before	Исходные значения	Светлая	Узкое окно	1	448	926	Disconnected	Restored	36	screens/device-after-narrow-before.png	f3e218ab196d788cf9f53556d2e5fe5aeda2d09be9ab94a100017a7d1383a600
+device-editor	via-settings	Открытие из приватности	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-editor-via-settings.png	4deedadae19c16c699800ab66d8348410a91dfcecb76bf32fd55c38b7d3dbf73
+device-editor	editor	Регион и языки	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-editor-editor.png	76e6530a25da86bcb8bd05fed04fb9774f11ed455144de0122b3b593ccd7d004
+device-editor	media	WebRTC и раскрытие данных	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-editor-media.png	cf58a546abd631ab7ecd266275e1ec30ed1e85348f27d5a3a0b1ebf12a671ad2
+device-editor	gpu	Графика	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-editor-gpu.png	0f36a1ede276f4aef37ed064e795c4f9d3ad6b0d478cc57f2e0e3fd6567065f7
+device-editor	limits	Требования к адаптеру	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-editor-limits.png	b72ef369ae1fad060af66103d82b2206c6586c99049d1e91f0f4e4dabdc72daa
+device-editor	save	Защищённый экспорт	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-editor-save.png	e895b162f50d8dc5e75f4b74e5f7b9764d068d442b7617a07092a4126af6e28b
+device-editor	load	Импорт по паролю	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-editor-load.png	1822d863217edadeed3a9defaad07a2b2e0e5797a704f890ff57af3d0ad4e06b
+device-editor	nothing	Нет изменяемых полей	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-editor-nothing.png	ccb52becbf40613458df3ac5bf071bbf19d202c7ef232c1d991d650008e6250a
+device-editor	create	Новый профиль	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-editor-create.png	df0af21b3bd3f7ece6b36d01a9a809d95555f781ad2db45cc6f4ddc52215505b
+device-editor	field	Выбор режима пояса	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-editor-field.png	b6799283b85794e398bc3de18f05ea74d0ae62f3828cb0baedf1160639f24bc4
+device-variants	compare	Переход на ручной пояс	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-variants-compare.png	65d99b16b66320da5f8731165a22559edcba177445845835f2775ee247453360
+device-variants	replace	Подтверждение замены	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-variants-replace.png	a80eb9e04bf8e3ba48fc1cb00018acd15df95f730e9402ca3762debbca029631
+device-variants	accepted	Сохранённая копия в памяти демо	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-variants-accepted.png	3fac3206392cb9dbdaa4648feee8b78ce0442c979536c1dd41526799009a50fc
+device-variants	variant	Новый вариант настроек	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-variants-variant.png	4ebe615ade68382f5a971a2f5a5b9242ea9012caea1ca5191fb6faf84e702dd9
+device-variants	regions	Выбор языков для регионов	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-variants-regions.png	6dcc222d5437def5d9e706611cf429a70d218e55c9f656b95971062e4314bc80
+device-variants	rtc	Режим WebRTC	Светлая	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-variants-rtc.png	c09bec2673eb35e8e53b7a56a3f964e1a8250a8740a54727ce4d3f9bd31fcd87
+device-life	enabled	Применение при подключении	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-life-enabled.png	e3bd289269dc6e52ded0115d77d665f863681c217c9ad07a5e220308dcdbfa12
+device-life	first	Первое подключение	Тёмная	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-life-first.png	2f0afc0799ea46e6e2c9fd7812d034d0f5dce335214a519e8a394c5dccb61ec7
+device-life	online	Состояние профиля	Тёмная	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-life-online.png	3e1b61665947bf441d7edade7ed157ea4d2d26f96a211c7684e55e69471884dd
+device-life	read	Повторное чтение	Тёмная	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-life-read.png	89ff264e64c458803e04fad166de980f3287b82861fc2de05b13ea99863e1095
+device-life	revealed	Явный показ тестового IP	Тёмная	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-life-revealed.png	58323eb258d5153891d66d8367605eedf6d4d86fad2ebda32ca3b462759e0a90
+device-life	masked	Скрытие при потере фокуса	Тёмная	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-life-masked.png	89ff264e64c458803e04fad166de980f3287b82861fc2de05b13ea99863e1095
+device-life	stop-profile	Подтверждение отключения	Тёмная	Широкое окно	1	1120	700	Connected	Partial	36	screens/device-life-stop-profile.png	75477f3e4d793d0c4e057c15b41f28dd9c0f341b2264bd358344ce4e321153f3
+device-life	stopped	Профиль выключен	Тёмная	Широкое окно	1	1120	700	Connected	Off	0	screens/device-life-stopped.png	59cbc97818751e342fb39384e9b1084ecc41daf6a640f7fda2cf08e1d05d96c5
+device-life	after	VPN по-прежнему подключён	Тёмная	Широкое окно	1	1120	700	Connected	Off	0	screens/device-life-after.png	b46526dd7922eec19bde91c74ec892dc4d3d9de2a9212e5e838a8daabc84729c
+device-life	manual	Ручное значение	Тёмная	Широкое окно	1	1120	700	Disconnected	Off	0	screens/device-life-manual.png	a094968e9004d9d0c3aad82107c20f55dcba4e83321bf2f9e6ae2b45ac7dd134
+device-scale	settings-plus	Настройки на большом масштабе	Тёмная	Широкое окно	1.2	1120	700	Disconnected	Off	0	screens/device-scale-settings-plus.png	60cffaffe73f9025ff200ad35d284d8cdb84d2b15e281105f5169cc6d847e175
+device-scale	double	Открытое меню и два узла	Тёмная	Широкое окно	1.2	1120	700	Connected	Partial	36	screens/device-scale-double.png	3f3b32ca379ade127826a537039d859c7a514027b66955c5871793a215c952fa
+device-scale	wide	Редактор в широком окне	Тёмная	Широкое окно	1.2	1120	700	Connected	Partial	36	screens/device-scale-wide.png	efc5a3de191ed8a37c7de18010784cba1595f2eb8357f516a86e62bea94d70ae
+device-scale	tall	Вертикальное окно	Светлая	Узкое окно	1.2	448	926	Connected	Partial	36	screens/device-scale-tall.png	2957a96319b220fd05508d834f9d62295c09a810f26ca6588f2346723d06d04d
+device-scale	actions	Прокрутка действий	Светлая	Узкое окно	1.2	448	926	Connected	Partial	36	screens/device-scale-actions.png	634ff0bd558ef21527f44a1c9dc26f9dec05d6af74aa28ab4297efcb41338bbc
+device-scale	tall-settings	Настройки в узком окне	Светлая	Узкое окно	1.2	448	926	Connected	Partial	36	screens/device-scale-tall-settings.png	01f5b247def588b5e3a1a9f4af488cfc20d036102dc69a7b54e177dd81fdda32
+device-scale	home	Главная со светлой темой	Светлая	Узкое окно	1.2	448	926	Connected	Partial	36	screens/device-scale-home.png	4c1c4ba7b5853c7672875bc6820ae1cd6b2bcf47c6436cdc1c7f589cef7dec61

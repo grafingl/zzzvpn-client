@@ -2,6 +2,7 @@
 
 pub mod config;
 pub mod country;
+pub mod device;
 pub mod failure;
 pub mod geo;
 pub mod http;
@@ -10,7 +11,9 @@ pub mod ipc;
 pub mod journal;
 pub mod link;
 pub mod mihomo;
+pub mod probe;
 pub mod profile;
+pub mod routing;
 pub mod server;
 pub mod subscription;
 pub mod timezone;

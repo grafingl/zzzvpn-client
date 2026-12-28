@@ -578,12 +578,14 @@ mod tests {
             fs::write(root.join(name), b"dummy").unwrap();
         }
         fs::write(root.join("export.txt"), b"keep").unwrap();
+        fs::write(root.join("manual.zzzfp"), b"keep-encrypted-export").unwrap();
         fs::write(other.join("servers.dat"), b"keep").unwrap();
         profile_data(&root, false).unwrap();
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 7);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), PROFILE_FILES.len() + 2);
         profile_data(&root, true).unwrap();
         profile_data(&root, true).unwrap();
-        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+        assert_eq!(fs::read(root.join("manual.zzzfp")).unwrap(), b"keep-encrypted-export");
         assert!(other.join("servers.dat").is_file() && root.join("export.txt").is_file());
         let client = Path::new(r"C:\Program Files\ZZZvpn\ZZZvpn.exe");
         assert!(our_run(OsStr::new(r#""C:\Program Files\ZZZvpn\ZZZvpn.exe" --login"#), client));

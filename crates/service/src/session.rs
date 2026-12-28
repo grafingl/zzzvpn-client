@@ -33,6 +33,7 @@ const POLL: Duration = Duration::from_millis(20);
 const MAX_TOKEN_USER: usize = 256;
 
 pub struct UserSession {
+    pub id: u32,
     /// SID пользователя.
     pub user: String,
     pub is_active: bool,
@@ -56,10 +57,6 @@ impl UserSession {
     }
 
     /// Пользователь, который сейчас работает за компьютером.
-    pub fn active() -> io::Result<Self> {
-        Self::all()?.into_iter().find(|session| session.is_active).ok_or_else(|| io::ErrorKind::NotFound.into())
-    }
-
     fn open(id: u32, is_active: bool) -> io::Result<Self> {
         let mut token: HANDLE = null_mut();
         // SAFETY: при успехе функция возвращает новый описатель, которым владеет OwnedHandle.
@@ -67,34 +64,102 @@ impl UserSession {
             check(WTSQueryUserToken(id, &mut token))?;
             OwnedHandle::from_raw_handle(token)
         };
-        Ok(Self { user: token_user(&token)?, is_active, token })
+        Ok(Self { id, user: token_user(&token)?, is_active, token })
+    }
+
+    pub fn owner(&self) -> zzzvpn_core::device::journal::Owner {
+        zzzvpn_core::device::journal::Owner { sid: self.user.clone(), session: self.id }
+    }
+    pub fn matching(owner: &zzzvpn_core::device::journal::Owner, restore: bool) -> io::Result<Self> {
+        let mut sessions = Self::all()?;
+        if let Some(i) =
+            sessions.iter().position(|s| s.user == owner.sid && s.id == owner.session && (s.is_active || restore))
+        {
+            return Ok(sessions.remove(i));
+        }
+        // A reboot can give the same account a different WTS session.
+        if restore && let Some(s) = sessions.into_iter().find(|s| s.is_active && s.user == owner.sid) {
+            return Ok(s);
+        }
+        Err(io::Error::other("Ожидается исходная учётная запись Windows."))
+    }
+    pub fn inspect(
+        &self,
+        task: crate::international::Inspect,
+    ) -> io::Result<zzzvpn_core::device::journal::Observation> {
+        match self.run_agent(&Task::Inspect(Box::new(task)))? {
+            agent::Reply::Observed(snapshot) => Ok(*snapshot),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+    pub fn adjust(&self, writes: &[zzzvpn_core::device::journal::Write]) -> io::Result<()> {
+        match self.run_agent(&Task::Adjust(writes.to_vec()))? {
+            agent::Reply::Done => Ok(()),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
     }
 
     pub fn read_proxy(&self) -> io::Result<ProxySettings> {
-        self.run_agent(&Task::ReadProxy)?.ok_or_else(|| io::ErrorKind::InvalidData.into())
+        match self.run_agent(&Task::ReadProxy)? {
+            agent::Reply::Proxy(data) => Ok(data),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
     }
 
     pub fn write_proxy(&self, settings: &ProxySettings) -> io::Result<()> {
         self.run_agent(&Task::WriteProxy(settings.clone())).map(drop)
     }
 
-    pub fn announce_timezone(&self) -> io::Result<()> {
-        self.run_agent(&Task::AnnounceTimezone).map(drop)
+    pub fn clock_preferences(&self) -> io::Result<zzzvpn_core::journal::ClockPreferences> {
+        match self.run_agent(&Task::ClockPreferences)? {
+            agent::Reply::Preferences(p) => Ok(p),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+
+    pub fn read_zone(&self) -> io::Result<zzzvpn_core::timezone::CurrentZone> {
+        match self.run_agent(&Task::ReadZone)? {
+            agent::Reply::Timezone(data) => Ok(data),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+
+    pub fn announce_timezone(&self) -> io::Result<zzzvpn_core::timezone::CurrentZone> {
+        match self.run_agent(&Task::AnnounceTimezone)? {
+            agent::Reply::Timezone(data) => Ok(data),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
     }
 
     /// Запускает помощника и передаёт ему задание по отдельному каналу: описатели
     /// процесс в другом сеансе Windows не наследует.
-    fn run_agent(&self, task: &Task) -> io::Result<Option<ProxySettings>> {
+    fn run_agent(&self, task: &Task) -> io::Result<agent::Reply> {
         let mut random = [0u8; 16];
         getrandom::fill(&mut random).map_err(io::Error::other)?;
         let path = format!(r"\\.\pipe\{APP_NAME}.Agent.{:032x}", u128::from_ne_bytes(random));
         let pipe = pipe::create(&path, &self.user, PIPE_NOWAIT, true)?;
+        let job = crate::core_process::kill_on_close_job()?;
         let process = Agent { process: self.spawn(&path)? };
+        // Enrol before delivering a task. A timeout or service exit closes
+        // this job, including a possible International cmdlet subprocess.
+        unsafe {
+            use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+            check(AssignProcessToJobObject(job.as_raw_handle(), process.process.as_raw_handle()))?;
+        }
 
         let deadline = Instant::now() + AGENT_TIMEOUT;
         while !pipe::is_connected(&pipe) {
             if process.wait(POLL)? || Instant::now() > deadline {
                 return Err(io::ErrorKind::TimedOut.into());
+            }
+        }
+        let mut pid = 0u32;
+        // Only the fresh child is allowed to receive a task and confirm a write.
+        unsafe {
+            use windows_sys::Win32::System::{Pipes::GetNamedPipeClientProcessId, Threading::GetProcessId};
+            check(GetNamedPipeClientProcessId(pipe.as_raw_handle(), &mut pid))?;
+            if pid == 0 || pid != GetProcessId(process.process.as_raw_handle()) {
+                return Err(io::ErrorKind::PermissionDenied.into());
             }
         }
         // SAFETY: описатель действителен, остальные параметры необязательны.
@@ -109,7 +174,8 @@ impl UserSession {
         }
         // Помощник пишет ответ, только если справился с заданием.
         let mut answer = String::new();
-        BufReader::new(pipe).read_line(&mut answer)?;
+        use std::io::Read;
+        BufReader::new(pipe).take(64 * 1024).read_line(&mut answer)?;
         Ok(serde_json::from_str(&answer)?)
     }
 

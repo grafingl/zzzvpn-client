@@ -124,3 +124,9 @@
 ## Сетевое ядро
 
 [MetaCubeX/mihomo v1.19.36](https://github.com/MetaCubeX/mihomo/tree/v1.19.36), GPL-3.0. Установщик поставляет исходный двоичный файл без изменений. Его контрольная сумма проверяется при сборке и перед запуском. Лицензия в `installer/mihomo-LICENSE.txt`. Сборка проекта использует версии зависимостей Rust, закреплённые в Cargo.lock.
+
+## Аудит интерфейса и тестовые данные
+
+Для переключения ориентации, поиска и измерений используются программно отрисованные значки. Клиент и установщик используют общие шрифты. Штрихи двигаются с разной фазой. Дополнительные записи и графика из игр в сборку не добавлялись. Для сравнения композиции изучались [меню](https://www.hoyolab.com/article/39827721), [экран настроек](https://esports.gg/news/zenless-zone-zero-zzz/zenless-zone-zero-zzz-settings-for-best-performance-and-quality/) и [HDD](https://zzz.mihoyo.com/news/113772).
+
+Контрольные пары JSON и DEEPLINK из [RoscomVPN Routing](https://github.com/hydraponique/roscomvpn-routing/tree/77dacea2cec4c19075c375c06e6bc5627fda2db6) лежат в crates/core/tests/fixtures/routing. Рядом находятся снимки баз [GeoSite](https://github.com/hydraponique/roscomvpn-geosite) и [GeoIP](https://github.com/hydraponique/roscomvpn-geoip) от hydraponique. Снимки используются в тестах и автономном каталоге демо. Рабочий режим обращается к источникам выбранного профиля. SHA256SUMS позволяет проверить исходные байты контрольного набора.

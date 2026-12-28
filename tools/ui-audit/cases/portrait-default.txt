@@ -1,0 +1,21 @@
+move 2 490
+wait 1250
+shot first-launch
+ctrlrotate
+ctrlrotateup
+wait 940
+shot horizontal
+ctrlrotate
+ctrlrotateup
+wait 1090
+light
+wait 462
+shot vertical-light
+page 4
+wait 660
+shot settings
+page 0
+dark
+wait 480
+shot vertical-again
+wait 406

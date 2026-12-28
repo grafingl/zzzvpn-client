@@ -8,6 +8,10 @@ use serde::{Deserialize, Serialize};
 static WINDOWS_BY_IANA: LazyLock<HashMap<&str, &str>> =
     LazyLock::new(|| parse_table(include_str!("../data/timezones.tsv")).collect());
 
+pub fn known_key(key: &str) -> bool {
+    key == "UTC" || WINDOWS_BY_IANA.values().any(|&v| v == key)
+}
+
 pub fn windows_name(iana: &str) -> Option<&'static str> {
     WINDOWS_BY_IANA.get(iana.trim()).copied()
 }

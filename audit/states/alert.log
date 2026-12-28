@@ -1,0 +1,18 @@
+shot fault page=Главная modal=Some(Fault) state=Failed A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=73.1
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=2.668 t=00:00:00
+shot fault2 page=Главная modal=Some(Fault) state=Failed A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=3.616 t=00:00:00
+shot fault-clear page=Главная modal=None state=Failed A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=4.416 t=00:00:00
+shot fault-v page=Главная modal=Some(Fault) state=Failed A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=70.9
+    portrait=true scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[448.0 926.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=6.418 t=00:00:00
+shot fault-small page=Главная modal=Some(Fault) state=Failed A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=71.0
+    portrait=true scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[364.0 524.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=7.179 t=00:00:00
+shot fault-lower page=Главная modal=Some(Fault) state=Failed A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=75.0
+    portrait=true scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[364.0 524.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=8.193 t=00:00:00

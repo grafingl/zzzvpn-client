@@ -1,0 +1,21 @@
+shot collapsed page=Серверы modal=None state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=72.6
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+shot drag page=Серверы modal=None state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+shot moved page=Серверы modal=None state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+shot menu page=Серверы modal=Some(Manage(103)) state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+shot moved-down page=Серверы modal=None state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+shot refreshing page=Серверы modal=None state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+shot refreshed page=Серверы modal=None state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+shot entry page=Серверы modal=Some(Pick(Entry)) state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+shot exit page=Серверы modal=Some(Pick(Exit)) state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+shot groups-restored page=Серверы modal=None state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=69.8
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 103, 102, 104] hidden_groups={101, 102} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=1.950 t=00:00:00

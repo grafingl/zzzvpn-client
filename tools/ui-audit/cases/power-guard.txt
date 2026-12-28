@@ -1,0 +1,54 @@
+reset
+no-decor
+move 996 450
+wait 500
+move 480 120
+tap
+wait 238
+shot corner
+modal reset
+wait 452
+shot popup-open
+move 560 200
+tap
+wait 301
+shot popup
+esc
+keyup esc
+move 935 439
+wait 508
+physics-off
+move 510 210
+down
+wait 273
+shot no-physics
+move 941 323
+up
+wait 776
+physics-on
+reduced
+wait 631
+shot frozen-1
+move 670 220
+down
+wait 576
+move 969 423
+up
+wait 645
+shot frozen-2
+off
+wait 606
+shot resumed
+move 990 232
+empty
+wait 927
+shot disabled
+move 522 215
+down
+wait 175
+shot disabled-hold
+move 972 262
+up
+wait 603
+shot disabled-release
+wait 404

@@ -1,0 +1,14 @@
+running 3 tests
+test incompatible_missing_and_unverified_nodes_are_never_measured ... ok
+test candidate_does_not_change_live_chain_and_guarded_exits_cannot_bypass_a ... ok
+test engine_accepts_disconnected_and_active_measurement_slots ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.68s
+running 7 tests
+test github_blob_and_private_origin_stay_distinct_from_feed_compatibility ... ok
+test strict_parsing_and_conflicts ... ok
+test sources_are_independent_and_failed_updates_are_atomic ... ok
+test explicit_domain_cidr_precedence_and_no_udp_fallthrough ... ok
+test disconnected_update_keeps_previous_model_across_restart_until_service_acknowledges ... ok
+test twelve_files_six_cards_normalize_and_make_policy_decisions ... ok
+test core_accepts_all_24_routing_configs ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.22s

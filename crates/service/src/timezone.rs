@@ -56,7 +56,12 @@ pub fn restore(saved: &SavedTimezone) -> io::Result<()> {
     zone.DynamicDaylightTimeDisabled = saved.dynamic_daylight_disabled;
     write(&zone)?;
     let checked = save()?;
-    if checked.key != saved.key || checked.dynamic_daylight_disabled != saved.dynamic_daylight_disabled {
+    if checked.key != saved.key
+        || checked.dynamic_daylight_disabled != saved.dynamic_daylight_disabled
+        || checked.bias != saved.bias
+        || checked.standard.bias != saved.standard.bias
+        || checked.daylight.bias != saved.daylight.bias
+    {
         return Err(io::Error::other("Не удалось вернуть часовой пояс"));
     }
     Ok(())
@@ -64,13 +69,13 @@ pub fn restore(saved: &SavedTimezone) -> io::Result<()> {
 
 /// Устанавливает пояс по его имени в Windows вместе с правилами перехода на летнее время.
 pub fn set(name: &str) -> io::Result<()> {
-    if current().name == name {
+    if save().is_ok_and(|s| s.key == name && !s.dynamic_daylight_disabled) {
         return Ok(());
     }
     write(&find(name)?)
 }
 
-fn find(name: &str) -> io::Result<DYNAMIC_TIME_ZONE_INFORMATION> {
+pub(crate) fn find(name: &str) -> io::Result<DYNAMIC_TIME_ZONE_INFORMATION> {
     for index in 0.. {
         // SAFETY: функция заполняет переданную структуру; нулевое начальное значение допустимо.
         let mut zone: DYNAMIC_TIME_ZONE_INFORMATION = unsafe { zeroed() };

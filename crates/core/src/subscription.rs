@@ -106,7 +106,7 @@ pub fn safe_title(text: &str) -> Option<String> {
     {
         return None;
     }
-    Some(s.chars().take(80).collect())
+    Some(s.to_owned())
 }
 fn title(raw: &str) -> Option<String> {
     let s = raw.trim();
@@ -332,6 +332,7 @@ mod metadata_tests {
         assert!(parse("#profile-title: trojan://sample@a.invalid:443").is_err());
     }
     #[test]
+    #[ignore = "Network tests require an isolated Windows lab"]
     fn parallel_agents_seen_at_loopback_receiver() {
         let barrier = Arc::new(Barrier::new(2));
         let jobs=[Client::Standard,Client::Happ].map(|kind|{

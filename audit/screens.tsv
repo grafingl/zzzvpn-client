@@ -1,0 +1,310 @@
+source	png	width	height	bytes	sha256	scene
+demo-ui	matrix-hd/about.png	1120	700	1378391	3e9b416c30382d0638511b11e0d5686f713c96db991523642ef5bb7cf84959c6	О программе modal=None state=Connected
+demo-ui	matrix-hd/connecting.png	1120	700	1283147	aa63d0c76c0ab3caec6beb4109d79b5b440a1609a9bed1c1e4f5baafcc19a5cb	Главная modal=None state=Connecting
+demo-ui	matrix-hd/details.png	1120	700	805800	923108e3fab25639b04994036759ba908cd8307a6d3fcb5ac500c71fc79335dc	Главная modal=Some(Details(1)) state=Connected
+demo-ui	matrix-hd/entry-sort.png	1120	700	851275	35184c64f77be149188d134ee48d50086ffec28c37c4d409e887bbe09914c397	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	matrix-hd/entry.png	1120	700	745991	30285316acb2bcfa81cef55fe1fda85fc2e4a6f1dbde94b3ccba853838a662d1	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	matrix-hd/error-still.png	1120	700	969075	e183fd94d00c603891e9136f807736e2fd65dc164bc6e33b11d1662f37408e9f	Главная modal=Some(Fault) state=Failed
+demo-ui	matrix-hd/error.png	1120	700	1535271	34656b15a1212070ad208437770ca4f996fa20a3cfc4d0025993b36924c68bf7	Главная modal=Some(Fault) state=Failed
+demo-ui	matrix-hd/events.png	1120	700	883159	ec317c15df4943219167fc527499a573bdbf2a0ab0a1cc63189451ee0fd16abd	Главная modal=Some(Demo) state=Connected
+demo-ui	matrix-hd/exit-sort.png	1120	700	852411	9f2f020de99bfcb0f6aa7b795b7d323271f470d6eabcae4d441cda3c4569693c	Главная modal=Some(Pick(Exit)) state=Connected
+demo-ui	matrix-hd/exit.png	1120	700	754466	3091e6df7ca3ba002d2c49f8a0fefb9e0f6c47919fa3bafb3c8f13a792dad2dd	Главная modal=Some(Pick(Exit)) state=Connected
+demo-ui	matrix-hd/favorites.png	1120	700	1198554	c2115bf08af2baaa215c96d4bcb52b6c0e040d63186707be5289f4b3998d5675	Избранное modal=None state=Connected
+demo-ui	matrix-hd/happ.png	1120	700	622334	57538b5bc025ad288fa1e032d22ecad2ea3ccc0414bd389b52b917a9fc08a435	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-hd/home.png	1120	700	1286902	fd6061eaa74ca6c1c2eebd34343c7ad2db4cc13500e8cdc5c5071e570085a47a	Главная modal=None state=Disconnected
+demo-ui	matrix-hd/import.png	1120	700	825937	33cc452a2d9e2f4cd43ecfa3dc7c455b2b8670448dfda122eef128355ce7c026	Главная modal=Some(Import) state=Connected
+demo-ui	matrix-hd/incy.png	1120	700	618530	8fc41771a5f22fe7fe3c313d8695c0de2186a3f9efc73bd5aa3c01e44d036317	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-hd/jsonsub.png	1120	700	618606	ffbbb45a07ca9dc68470d971aeb2beb3c37126e59c799c7ea47c76dcfdb44ab3	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-hd/login.png	1120	700	927240	66b8fb5cf79de3c8f6c5be21b87b5ff4d9176a26f8df5d916a9d3f59b6e61ca2	Настройки modal=None state=Connected
+demo-ui	matrix-hd/look.png	1120	700	923959	998693e62e260997ae12de6f409f1f8e4824f465fdef9f6b5d9381b73dce744c	Настройки modal=None state=Connected
+demo-ui	matrix-hd/manage.png	1120	700	770081	2688687b5e0324d9b0c0f44bc4a6cc46229cdca7d72b9169a28de4f6bcd449e1	Главная modal=Some(Manage(101)) state=Connected
+demo-ui	matrix-hd/motion.png	1120	700	923492	5374718d7aa1ae7306ee3663287b878e35cd92f4efb39b7cb8fb8fd930a3b6b5	Настройки modal=None state=Connected
+demo-ui	matrix-hd/network.png	1120	700	944548	f24b871720b6080bb6cad48abf4853d67b4e37ac21db57e2832130ea68e1da4f	Настройки modal=None state=Connected
+demo-ui	matrix-hd/pair.png	1120	700	1291745	59cc942494fe34d412c7622e5038f7155222f73735ff0aacd96e8e3930389c35	Главная modal=None state=Connected
+demo-ui	matrix-hd/protect.png	1120	700	803454	5406bf86f46828a626dce92f730d74ac7a24661149b0d65ab094d64d9b2a15e6	Главная modal=Some(Protection) state=Connected
+demo-ui	matrix-hd/quick-sort.png	1120	700	852868	5291e404b0a6f24b1dc92cfecdabbd5a54d42206c495adb3db70209141e57b6c	Главная modal=Some(Quick) state=Connected
+demo-ui	matrix-hd/quick.png	1120	700	753142	7db70e44b8d0832026bf910675c97712322b3b15247809a6a15fd44345952040	Главная modal=Some(Quick) state=Connected
+demo-ui	matrix-hd/remove-group.png	1120	700	920987	cc798a442504cdd9b6d3ff72b41398218fa0021526b875fd2a1b371e2e1441a1	Главная modal=Some(DeleteGroup(101)) state=Connected
+demo-ui	matrix-hd/remove-one.png	1120	700	931271	fe753322f22ff0a5b802614f85bf231188a6abfd8e31528a7999adc8fe4b6f07	Главная modal=Some(Delete(1, Some(101))) state=Connected
+demo-ui	matrix-hd/reset-ui.png	1120	700	945287	3a4de9cc4cafaf5cfc9462c30f014411d581561c2f1ba3c93e19333cddc2984e	Главная modal=Some(Reset) state=Connected
+demo-ui	matrix-hd/routing-add.png	1120	700	608767	2a9de6019ea82ec092420b43bda7e5a9fdecbf9d6b6c414a3d7310212d6da38c	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-hd/routing-catalog.png	1120	700	576275	49b344fb555e1a890e6db4586f29bc3aad4f0c9da3579af264689e46d5616d96	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-hd/routing.png	1120	700	586802	f2bdf53c137cf7cc09e1414a3666be21a932784326b76eab16d2dd5654facf00	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-hd/servers.png	1120	700	1066907	45df165967db89a998b5ad247c06e2cf2e98da483919cdccfc44d12e557d29e2	Серверы modal=None state=Connected
+demo-ui	matrix-hd/sound.png	1120	700	918478	d87838bb69a2901f0310b817f3bba27f415b6a459139a80972a7344e32abc09a	Настройки modal=None state=Connected
+demo-ui	matrix-hd/statistics.png	1120	700	1013556	76f541ad4964441359e9c562b372050def8cc14cfa5c75813131832e047a87a4	Статистика modal=None state=Connected
+demo-ui	matrix-hd/stopped.png	1120	700	1282575	9e33f4ee21cd002e27e953e9a6cf724939dddad478e9b028bdb767ee297afbe4	Главная modal=None state=Disconnected
+demo-ui	matrix-hd/stopping.png	1120	700	1286953	30975e1b0e4f4f329ff045af6557497c60432b0e0357805689ac6b0757844e9a	Главная modal=None state=Disconnecting
+demo-ui	matrix-hd/time.png	1120	700	648920	10bfe13f2f8d4fc03e9511a531501cb314152aa4056c6f68f2dcfcf85429fb45	Главная modal=Some(Diagnostics) state=Connected
+demo-ui	matrix-hd/whitelist.png	1120	700	623550	9a3e6e628eb1af1667fc5daaf8709a5f87e599217c16557d61c4155441115888	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-hl/about.png	1120	700	1402252	f2085732e26d715c3a3c7ff9ee831c3244041ba37f8f56325116b2110f5f000b	О программе modal=None state=Connected
+demo-ui	matrix-hl/connecting.png	1120	700	1304279	5468aba629ed15e4091c97258b9bd3238e9df0e1eb728d40b59044085ea8a864	Главная modal=None state=Connecting
+demo-ui	matrix-hl/details.png	1120	700	844151	a13018e4394fc3706a348299e4b7ab9960964b4ed8995ec4535023e28f3d0a99	Главная modal=Some(Details(1)) state=Connected
+demo-ui	matrix-hl/entry-sort.png	1120	700	915447	ce7c75221a9d3901164fe30eb03c6ddefa775d3b2ed3eb1163b9f05369fdb55c	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	matrix-hl/entry.png	1120	700	810646	0c5019f5ae91071cba0c409ec8cd6400eb8426d5f1211496669588c155956e98	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	matrix-hl/error-still.png	1120	700	991842	727554fcf40ac5f291894b2ffaeb7ef4c4599c24a80a867d435872cb22085d65	Главная modal=Some(Fault) state=Failed
+demo-ui	matrix-hl/error.png	1120	700	1542931	55399944f9befd0fae6edc22123803940262aca7a23c367944d000ed83358d0a	Главная modal=Some(Fault) state=Failed
+demo-ui	matrix-hl/events.png	1120	700	955586	d05e64e602a0f5096df16a7e4a78c854d29e8cf7ffafb43a28008218e761cf09	Главная modal=Some(Demo) state=Connected
+demo-ui	matrix-hl/exit-sort.png	1120	700	917014	0c8e08443f5e97e7c2cc83986af5d1371c555f9e2a913a8f62a00cc22a3a16fd	Главная modal=Some(Pick(Exit)) state=Connected
+demo-ui	matrix-hl/exit.png	1120	700	819311	71a428a4ca07b6457844ccf19669dd3922241feb9e81e8352405f8bce44d1cde	Главная modal=Some(Pick(Exit)) state=Connected
+demo-ui	matrix-hl/favorites.png	1120	700	1247264	ea40f1572769a23c45028ca7a6d4408476f61b469959a4cfeca6f31e7804006a	Избранное modal=None state=Connected
+demo-ui	matrix-hl/happ.png	1120	700	700906	8df6d24b4e35323158b0a8f7ba6f5a69ca7b128fa517444e4acf3e57cbc78935	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-hl/home.png	1120	700	1306465	72f1e1587772126a7f78631f311e9876fd03eebaf9c872fa15300a649c1ed486	Главная modal=None state=Disconnected
+demo-ui	matrix-hl/import.png	1120	700	900169	1b90acd114f8c6b42cc5aa565a875177f8a4d7a4379f3e9f90bd95cf62baeed9	Главная modal=Some(Import) state=Connected
+demo-ui	matrix-hl/incy.png	1120	700	695976	01dda467338861f6f2898d6bdcfa298fcbbb6aeae37e0adb833247d4a29cd90b	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-hl/jsonsub.png	1120	700	695521	7bdcdb57030b06fd0ee31390960cd81525bcc1cd6d11b39d0bcafbf746c12160	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-hl/login.png	1120	700	991443	d5bfccdc8d9bebcb00a61e77a5dfc9d9cabccee4689140b629c898c45a25b788	Настройки modal=None state=Connected
+demo-ui	matrix-hl/look.png	1120	700	998121	a451633f4e5366b39dfc5495ff52585ab8de66f41dd59828e9f900d9d8c9050a	Настройки modal=None state=Connected
+demo-ui	matrix-hl/manage.png	1120	700	860726	d8a62738b634a4109aa3e8623218c7ed358f102cf5f497b170c8cad2f1b02059	Главная modal=Some(Manage(101)) state=Connected
+demo-ui	matrix-hl/motion.png	1120	700	996298	72aaeed416000145cf6d60f07dc23655e898ffe1b4dded9244085a9baa193687	Настройки modal=None state=Connected
+demo-ui	matrix-hl/network.png	1120	700	1027405	e630731f8dcc0a2eb3753189ddd83aa52a5dcf8ae1a1f9c3ef91f8080edf319f	Настройки modal=None state=Connected
+demo-ui	matrix-hl/pair.png	1120	700	1314519	e8a8438f84e9f67225162521be95397f1475b1639da5bd72ac5619dc69bddc05	Главная modal=None state=Connected
+demo-ui	matrix-hl/protect.png	1120	700	865020	03ed757be49c62284bd5fa9c96a0b548d5a305d9a8fd6b6491a15a02e7889688	Главная modal=Some(Protection) state=Connected
+demo-ui	matrix-hl/quick-sort.png	1120	700	917489	38978e22570ee2545662f2dd3d60571aafcc34c726e5792a3344296439a54b5e	Главная modal=Some(Quick) state=Connected
+demo-ui	matrix-hl/quick.png	1120	700	817703	4e08336a0895d8d92412ba06588b6d9e2b26529f62c337ae26651ae7fd8562f9	Главная modal=Some(Quick) state=Connected
+demo-ui	matrix-hl/remove-group.png	1120	700	969649	a28af50581c6608a8dded4355eb20a8b023e9d1837d52862bef5107fffb79b6a	Главная modal=Some(DeleteGroup(101)) state=Connected
+demo-ui	matrix-hl/remove-one.png	1120	700	979312	17d7066029c076d531710cbdd52df6dfbc18d668a9e45a9e1e446a18c4a94495	Главная modal=Some(Delete(1, Some(101))) state=Connected
+demo-ui	matrix-hl/reset-ui.png	1120	700	991208	93fccb469c7ebc199289bc1097779378fa7cfd096ffd6dea4ca1e61c6b48331b	Главная modal=Some(Reset) state=Connected
+demo-ui	matrix-hl/routing-add.png	1120	700	702156	9aaaf354670f2d80c470ccd49a0e16064211d3dc7e8fbdc843051a3f8deffacd	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-hl/routing-catalog.png	1120	700	675670	7b66c1f65df82c1d294ec3b169b257b22ca3796c9bead063d2a091143d1d8447	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-hl/routing.png	1120	700	640348	0c27f9063bc14ff789fe35204609e81001a9e02f2cd760592f26a74d9c60b8d9	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-hl/servers.png	1120	700	1162254	0850dd1198a746b8d12e21d4e3ba2488ffdad891d7e45b9523515d28919a884c	Серверы modal=None state=Connected
+demo-ui	matrix-hl/sound.png	1120	700	988303	6da0a4260ee216121781c15fbcc5cd747c2bda23319e10f86882cf22a1d5c116	Настройки modal=None state=Connected
+demo-ui	matrix-hl/statistics.png	1120	700	1039986	b4a4d015cce0993441fb2ab5143c36b213f5e3119b783b53cb199d7728cc4838	Статистика modal=None state=Connected
+demo-ui	matrix-hl/stopped.png	1120	700	1304608	799b9ac31f11010bd3e3dc22f2db52cb877404345c5972fa5c036f2da83264a9	Главная modal=None state=Disconnected
+demo-ui	matrix-hl/stopping.png	1120	700	1310239	9af49ba8a2ef33ec2e4a146ebf5d977d1bfa68b5f6d4880f603dbb98a322d8c1	Главная modal=None state=Disconnecting
+demo-ui	matrix-hl/time.png	1120	700	689100	a02dd0fb7b2068d9a99b6bbb7d0c7c01ea994efeb479b7a1c75c300adc7b0005	Главная modal=Some(Diagnostics) state=Connected
+demo-ui	matrix-hl/whitelist.png	1120	700	702599	a9a769f435289b153f8fe3fb889ec36a448b624d5f14f4dbbf294e4e93c0fba0	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vd/about.png	448	926	718774	cca23b04ffc44d5a26d803f37576e0786e242d19ee607df49f3c972816d409d2	О программе modal=None state=Connected
+demo-ui	matrix-vd/connecting.png	448	926	637770	3c87e4a1ead37033f37491ce98aad711e46bb82da44aa5cf2494dba6c2958382	Главная modal=None state=Connecting
+demo-ui	matrix-vd/details.png	448	926	300903	2976fb2b9548265ece4e9b21ae647e309f9c6b0bcd3d08d89d2f8c7044dbedfc	Главная modal=Some(Details(1)) state=Connected
+demo-ui	matrix-vd/entry-sort.png	448	926	410897	d6a93f2242877a7497b81d6a44df95997ce0fc3bd4d40bf096953cc7f8cee88c	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	matrix-vd/entry.png	448	926	300418	90e21a4d924ecc453034ef202e098566516bd89b40b6cf6c2c009f5f0a7dd9a4	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	matrix-vd/error-still.png	448	926	444895	0825e15f53af0c488f63a0e3e9dbf2dd131ee7ad77410df54d9ffff864ff0cdd	Главная modal=Some(Fault) state=Failed
+demo-ui	matrix-vd/error.png	448	926	521142	3f9851991b2ac5385bcd1f608d308f1d3948f4230cede4ffffdf7f08d0cf6031	Главная modal=Some(Fault) state=Failed
+demo-ui	matrix-vd/events.png	448	926	440045	e1284763654e3a1450b769d996f41ad7554a1923aabb291cf7e9f3ba400c16b7	Главная modal=Some(Demo) state=Connected
+demo-ui	matrix-vd/exit-sort.png	448	926	411334	25f993e34c6a29b2581b952bd810836cb93e55b5248f74b3fd922fed8c8cbe0a	Главная modal=Some(Pick(Exit)) state=Connected
+demo-ui	matrix-vd/exit.png	448	926	307027	32796bd3390a53c918bca5ee15b3730f301e6f02a96c86b6d8ed8c3a51300c30	Главная modal=Some(Pick(Exit)) state=Connected
+demo-ui	matrix-vd/favorites.png	448	926	593533	d4c949aebc56cd66d7c25d8a14a0bf50a6077930e5a323e104dfa59c3ae4c698	Избранное modal=None state=Connected
+demo-ui	matrix-vd/happ.png	448	926	263208	e9a9e76b84ddd4ac952d5dac0d9042aaffe3063976917f4999be5ac698319af2	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vd/home.png	448	926	673364	7b8d7f1e2d8cc68cd126422ad591332bca8d426209ff40e87a0aec5aa5843f00	Главная modal=None state=Disconnected
+demo-ui	matrix-vd/import.png	448	926	371792	35657974cb90988e19757f97dfc1c3e864356641332a52d93b71c30415de2118	Главная modal=Some(Import) state=Connected
+demo-ui	matrix-vd/incy.png	448	926	258444	423be72f13d27156357227c1857641e359ce90bc893289c38b6c83df2b011704	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vd/jsonsub.png	448	926	258342	bff4ada59e222694b1a6d6c9d785498f24c6d21ff46bf03728369aa252e34b62	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vd/login.png	448	926	471837	95597be2608c6e9f46069e4ee18d4cd06d0db9972ac01ca0eb6fee5a032d797a	Настройки modal=None state=Connected
+demo-ui	matrix-vd/look.png	448	926	430650	1ff1500d25de82de36440014903882bcbcd5bb686e0fcc253e3a4058584111b2	Настройки modal=None state=Connected
+demo-ui	matrix-vd/manage.png	448	926	346047	a9cd0cee2c2bed351b8b49d368d2d48255fcca13d6f65e8ea99f789d8f8d2612	Главная modal=Some(Manage(101)) state=Connected
+demo-ui	matrix-vd/motion.png	448	926	432823	fd2ea4376dca8f4183be8a0030a6ffbce50e882ce2418273464316a9d4c1ff5b	Настройки modal=None state=Connected
+demo-ui	matrix-vd/network.png	448	926	443801	ed361a8d33d59f62878568990aa51fdd4682a119ae068af0ef08cf4e7b1d15ed	Настройки modal=None state=Connected
+demo-ui	matrix-vd/pair.png	448	926	646324	340aecdef72986eb6f8e6de095848c569e63c1fc1a6f14a7c6418f61d8a13e46	Главная modal=None state=Connected
+demo-ui	matrix-vd/protect.png	448	926	385122	120a1eaa8e5a5d4abbf2486486609773d85feb4e1d573ca374cf3dc7d6aba60b	Главная modal=Some(Protection) state=Connected
+demo-ui	matrix-vd/quick-sort.png	448	926	410889	e14bfd135485bc7a5a3239be29339e7a0efe7be313be91450b85d65536df8df3	Главная modal=Some(Quick) state=Connected
+demo-ui	matrix-vd/quick.png	448	926	306162	4b0d3aeac3b7adad4af872c4959affb28a0258cddb9414aa92e9550491b9c2df	Главная modal=Some(Quick) state=Connected
+demo-ui	matrix-vd/remove-group.png	448	926	469986	3edee65db5cb03c3226968c9e512495987c86f176a2e982771cb7e5a8b05813f	Главная modal=Some(DeleteGroup(101)) state=Connected
+demo-ui	matrix-vd/remove-one.png	448	926	468351	6a21598745be804e9de1a341e9b4e73c43656b0a7163096bbefee5c64ad947ff	Главная modal=Some(Delete(1, Some(101))) state=Connected
+demo-ui	matrix-vd/reset-ui.png	448	926	460148	bd4398079c3b224f8ee415879756366c0280dd6e5ba936ca7c6428a8ca7ad02c	Главная modal=Some(Reset) state=Connected
+demo-ui	matrix-vd/routing-add.png	448	926	219433	a22f0e4957c5e67841919c830ee8ece4da32b358a130bd3a6fa2cbcb286d7acb	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vd/routing-catalog.png	448	926	179731	8d03c981941c5872011a28ad398e7363764239fecd28c64ecdedb2629aac2fc6	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vd/routing.png	448	926	208977	e13ace4a3ca16ce9ae26a2f1e5a5aef80e0fac6e98056cc110c88738cdac79de	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vd/servers.png	448	926	472574	1bdc47acdea811273847bd2dd3f41e729dd5028e7db2099caee567a0048f8bda	Серверы modal=None state=Connected
+demo-ui	matrix-vd/sound.png	448	926	427775	f1e6238f0a69ea5d1a9b90f76ca60e571336f3b652078244f253813a3cf9cba3	Настройки modal=None state=Connected
+demo-ui	matrix-vd/statistics.png	448	926	587756	269d6478903f55a0a9a1aa532e814a6a99aa2e1897f525c9af14997ecc3eebae	Статистика modal=None state=Connected
+demo-ui	matrix-vd/stopped.png	448	926	641059	4dd01a4b85a980c72f0498745c512cc17e4657ee012254cf76f2269e5d9a67dd	Главная modal=None state=Disconnected
+demo-ui	matrix-vd/stopping.png	448	926	641761	6b75ea5cf8eacce4026f050222808412ce3922f1ca7f7b06a1c99311120a45ea	Главная modal=None state=Disconnecting
+demo-ui	matrix-vd/time.png	448	926	327844	aa57d8a1ca91bf070b414fd6ff470b56b5e4418141d1bc0f1bc90229fe899670	Главная modal=Some(Diagnostics) state=Connected
+demo-ui	matrix-vd/whitelist.png	448	926	264571	82cad9cc762d36e5a6caa8d119110f4103d3f322859e328ad06da85d3c66f4bd	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vl/about.png	448	926	727948	b6678c12964c591d258eb4304c53eb122145ee7f7625bd5510dda9668be82d8c	О программе modal=None state=Connected
+demo-ui	matrix-vl/connecting.png	448	926	651833	cfd207e41362a6612f2ef43381354a517633a8c7f0f3b3657c6951a880ef293a	Главная modal=None state=Connecting
+demo-ui	matrix-vl/details.png	448	926	303734	798ee1d50a375f48a9862b783fcd9ef4910788d2fdc857a0b5ef730c60383d46	Главная modal=Some(Details(1)) state=Connected
+demo-ui	matrix-vl/entry-sort.png	448	926	452196	bef83278372020e0df90d4f682e305884ca9ed3fea89edebe6990ad5c51f14df	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	matrix-vl/entry.png	448	926	335722	3d95fd52000fd17da6c1371d4846217737466257b0faaf420512c525e502e8bd	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	matrix-vl/error-still.png	448	926	450063	21051978d3b5c04eb3779509c3762a2a1c4052aa5c3be91322e33f17579677e9	Главная modal=Some(Fault) state=Failed
+demo-ui	matrix-vl/error.png	448	926	526156	a08421dda6539d9cf924e1fb55701be20cce9a8e441c1aa067976069f9633a89	Главная modal=Some(Fault) state=Failed
+demo-ui	matrix-vl/events.png	448	926	462163	7c4735338cb3927843f677a57422a8f38607aa14a45bc5bdf912f05c37e3c3a9	Главная modal=Some(Demo) state=Connected
+demo-ui	matrix-vl/exit-sort.png	448	926	452733	57d1d1e9db662485799d19961eee57f3667e1803d1418daeaa8b5c8495e8c6fe	Главная modal=Some(Pick(Exit)) state=Connected
+demo-ui	matrix-vl/exit.png	448	926	342937	7a7ce9e1544fe3d45aeb0993662559c175662ee4e7050ece1536183c8d115fbe	Главная modal=Some(Pick(Exit)) state=Connected
+demo-ui	matrix-vl/favorites.png	448	926	619608	5a0092f238fbb134823a0110ba6a3dfbdb3955f3228ed95e06ff0c9a6ea7e110	Избранное modal=None state=Connected
+demo-ui	matrix-vl/happ.png	448	926	293514	85834a5ae0f2d58f2fd5d5971b789acdeecf85285c219b599e6fd94949655752	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vl/home.png	448	926	687550	b3efaed7023a675925a5fda85495bd22af2488b2888568cce5a3772b43a7a752	Главная modal=None state=Disconnected
+demo-ui	matrix-vl/import.png	448	926	398610	c91ed9d72633545fbbcccd8fb67ef7362519aebf6420902560c39877229099d4	Главная modal=Some(Import) state=Connected
+demo-ui	matrix-vl/incy.png	448	926	289317	eb39c22aba30438412e63982731f519209f6d3acbad94a5c5e0fd2c3e8eb2f6d	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vl/jsonsub.png	448	926	289192	a104264b3c84a6c806195c59d80f5aa2bcb94661242bc0c3130c9b5c6937ae69	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vl/login.png	448	926	509759	87d736f0133aacdad8ca495b2585db61b1261c15df5c3cb54b08ec96dac29f23	Настройки modal=None state=Connected
+demo-ui	matrix-vl/look.png	448	926	464898	1b8708757dd50e35fb689466d6564f5d98e48d330e5c91f939132d082ae07776	Настройки modal=None state=Connected
+demo-ui	matrix-vl/manage.png	448	926	385350	6ff6895910a8a4d13385a3c029a9fd21a22341b17b004e35903385cf00512a2b	Главная modal=Some(Manage(101)) state=Connected
+demo-ui	matrix-vl/motion.png	448	926	465427	79fbef5c85c182192c9c3fbc34d80242bdecf9c06d06cec4913ec59f66229392	Настройки modal=None state=Connected
+demo-ui	matrix-vl/network.png	448	926	481963	153c017c31f15a49c0abc514f9053a1a04e3f7acefbd1e1ae6f49f4e07791951	Настройки modal=None state=Connected
+demo-ui	matrix-vl/pair.png	448	926	661331	ea6d04c52e1a8037f5eb651f264dc4f1ad2f3f5920c1de32f2cc2e8f586b5790	Главная modal=None state=Connected
+demo-ui	matrix-vl/protect.png	448	926	390928	8c74388188cadb270dff37a6a61091755a1ab21944d9cc2f6c9ff86e0b005c93	Главная modal=Some(Protection) state=Connected
+demo-ui	matrix-vl/quick-sort.png	448	926	452222	03b85a7b8f910c9f4187e7b5f9b4c250cf354f7055fc6e7b5d4e62018b0d58a8	Главная modal=Some(Quick) state=Connected
+demo-ui	matrix-vl/quick.png	448	926	341937	a68b599f8d6185261ef4bf185863c76b3556549599fe900f76cfad7c98e3b160	Главная modal=Some(Quick) state=Connected
+demo-ui	matrix-vl/remove-group.png	448	926	478753	e44b4bbd545210c8cb9a0ea092e11f5b388a6833306e2ed9c4235c434135bb32	Главная modal=Some(DeleteGroup(101)) state=Connected
+demo-ui	matrix-vl/remove-one.png	448	926	477046	99d9b9270d1ec055ef765962b5731822a940bfbf3e5ccca8f20dc41dc47a9257	Главная modal=Some(Delete(1, Some(101))) state=Connected
+demo-ui	matrix-vl/reset-ui.png	448	926	468979	b3389d026de03371f83e6dd66f3177f35003fb6a54b7052ecddee55a7fd4879b	Главная modal=Some(Reset) state=Connected
+demo-ui	matrix-vl/routing-add.png	448	926	252177	5badf284fc0cf0a8305b70ecd2d11c4d31879d4902edd90b1d5d047e183b520b	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vl/routing-catalog.png	448	926	223704	695f69fca660a0d5fdd96f7f6b892b2533e35de7275f92c56ac7e8142cded392	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vl/routing.png	448	926	217708	89114344c72f235c0126020558c56ffc5d508c18b6ebcadf326a7a01e4b597e9	Главная modal=Some(Routing) state=Connected
+demo-ui	matrix-vl/servers.png	448	926	516784	f653b489e19b5cb03770dbca0a9d7fef20107f559f33747968619bfd594cf4df	Серверы modal=None state=Connected
+demo-ui	matrix-vl/sound.png	448	926	460168	2efa75b375181c09e1409e12fd5807e3aa9bccea968e985c7de04e21dd536b81	Настройки modal=None state=Connected
+demo-ui	matrix-vl/statistics.png	448	926	598535	b033ed1b7caa0aca761d4e20ef09ca1bfe411f18651cad93f2304a12413353f9	Статистика modal=None state=Connected
+demo-ui	matrix-vl/stopped.png	448	926	656950	4f721ba1d00fc4930aff47515a58c7c3bb272040428c4690bab119306563aa90	Главная modal=None state=Disconnected
+demo-ui	matrix-vl/stopping.png	448	926	657662	2aa4dd4774286e1f999f6d4823bb3a5c6ae77ccb2675944cfbba2869cb3f19ab	Главная modal=None state=Disconnecting
+demo-ui	matrix-vl/time.png	448	926	324425	fb56239b11ca60aa0e1356ff1e9fc78109c0f9077dc88553fad39a42031a4616	Главная modal=Some(Diagnostics) state=Connected
+demo-ui	matrix-vl/whitelist.png	448	926	294897	d6e17e20b11b9920b080b2e0262fea8cf18f14f5a91b64353e5a1f1b4bd18cf4	Главная modal=Some(Routing) state=Connected
+demo-ui	actions2/activeH.png	1120	700	594201	6d3c074cd03ecb7489be947147172e5e315d94e1373c05ae991249a2da633e17	Главная modal=Some(Routing) state=Connected
+demo-ui	actions2/activeI.png	1120	700	650659	2a0b8a0b7898c4a554904969af59789699d2f69f4c2de38a7d469b3cd94d9409	Главная modal=Some(Routing) state=Connected
+demo-ui	actions2/add.png	1120	700	608394	490963d41d6ff53c9ee96ed428d05e15b5562b41dbd40b5f3f6a04340478bcc0	Главная modal=Some(Routing) state=Connected
+demo-ui	actions2/bottom.png	364	524	302710	8f6cf0de71f6cfead6f89b0b7e29b2c4ff0b0558b8b6745663aa399e89a0898d	Главная modal=None state=Connected
+demo-ui	actions2/catalog.png	1120	700	575810	4a4ee494b6adde498ac3dd753cd31858b4bb390aa4fda4642ec815014a63b833	Главная modal=Some(Routing) state=Connected
+demo-ui	actions2/diag.png	1120	700	643423	b23e680802f8c26e722cf9593b75a682245a4e82b13d5df124b38b3669cf1fdd	Главная modal=Some(Diagnostics) state=Connected
+demo-ui	actions2/filtered.png	1120	700	1065823	063f648cf16d82b3fa7f2b9cfb38548c5ac6e38dbdcb08780855a75264040ecf	Серверы modal=None state=Connected
+demo-ui	actions2/install.png	364	524	143338	2212775933faec76844b2711431b007e836ddb72d3bbae04e446632146b65326	Главная modal=Some(Routing) state=Connected
+demo-ui	actions2/library.png	1120	700	586259	40327e0688fba0b2ca399433f13ed7bfaa1e58f461c9230fb1e04e54cb6d7cdf	Главная modal=Some(Routing) state=Connected
+demo-ui	actions2/menu.png	1120	700	925902	0c90b5c0100b4e1ce462983872eb709e12cc6bfba2201b61cddf4842c7ca8d19	Серверы modal=None state=Connected
+demo-ui	actions2/onhome.png	1120	700	1293410	004c90e63ec308dea244771cc1e2f0bc6cf8bd1d951bb2fd4d4af7c8c3d310d6	Главная modal=None state=Connected
+demo-ui	actions2/prefs.png	364	524	173303	6e38292ff6422c10cc170d62918e3fb3a9c296afb581eeb770201f855add9317	Настройки modal=None state=Connected
+demo-ui	actions2/profileH.png	1120	700	622196	a5a8097c6c7abce95be043221203290889a30e327efe47b7af889b50e7d355af	Главная modal=Some(Routing) state=Connected
+demo-ui	actions2/profileI.png	1120	700	618047	bd4fb702acca960f9eddc8653e830ef4283b9470c77675f2db8e392bc93ad7c0	Главная modal=Some(Routing) state=Connected
+demo-ui	portraitAct/clean.png	448	926	461938	432a5db66e14faba66578ce5ff42a2fcc26ccb2efd19b2c10753909570266ca6	Серверы modal=None state=Connected
+demo-ui	portraitAct/draft.png	1120	700	824773	5c066f43937e08ed383426fdee2e19e562daf5dc434ed17d43e055b0594773cd	Главная modal=Some(Import) state=Connected
+demo-ui	portraitAct/edit.png	1120	700	1089736	3cb799f3bd4417aaca91d0e2ac3718002cba08f90daa911e42b18aae0e7ac3ba	Серверы modal=None state=Connected
+demo-ui	portraitAct/group-a-done.png	1120	700	744762	c735d6e631ff02fe9f3e311b9b1216dc04d467dbfb5deab064e1e7397f840d0c	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	portraitAct/group-a.png	1120	700	752671	b7730853190a7e970caf083f7f79333e0e9b0afbef3ac25d2f8d1b68dddb2fb4	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	portraitAct/input.png	1120	700	1089810	5ad9fbf57f7651cf78a63b9f609ff47421a14291bb7ad50088da07787fa55f0a	Серверы modal=None state=Connected
+demo-ui	portraitAct/manual.png	1120	700	1271109	66de6c4c0be74004fc07b292181d7a79fb5ae4507f7577f8ba1a54fcf3cce2ae	Главная modal=None state=Connected
+demo-ui	portraitAct/manual2.png	1120	700	1271478	d915e831c0693bf6929836aa8a4ac1eae26d9be86015ceddeb898a4a9b75717f	Главная modal=None state=Connected
+demo-ui	portraitAct/manual3.png	1120	700	1292646	cb0f6a613b100d2514baefee7c15736433b887b12d93b30f601adb664bfd3662	Главная modal=None state=Connected
+demo-ui	portraitAct/name.png	1120	700	1270481	af5987648286ea145287138eafea20b432cfabf10b6279c58efa0be7c47663b7	Главная modal=None state=Connected
+demo-ui	portraitAct/pick-entry.png	1120	700	746044	f9619b7166bbd9efd624e3a5dd4daa258d28b25c8e5804c0793c3558566a723a	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	portraitAct/pinga.png	1120	700	1292215	b63abba8b1dff19896fb012465680a49139dc94cf47aaabb1aa31a50f8ddbd5e	Главная modal=None state=Connected
+demo-ui	portraitAct/pingb.png	1120	700	1291629	2c62785b1f606122991f0f2a0a68ebb0e287abf3a36f274111f137e7d678c613	Главная modal=None state=Connected
+demo-ui	portraitAct/preserved.png	448	926	364923	1e7adbacfed975ad7fd79ebf1f37ceaad1755a3bb3b03a312b747eb0d9e15f9c	Главная modal=Some(Import) state=Connected
+demo-ui	portraitAct/restore-pair.png	1120	700	1292834	8c920f6c01ff028cd542bed7a0b34fd1387b6332ea7cef9f3dba690099a70d52	Главная modal=None state=Connected
+demo-ui	portraitAct/restored.png	1120	700	825311	63bd34fad415c12af528179341e7e1d5bbce23b3b2869436874482ca9778d6b4	Главная modal=Some(Import) state=Connected
+demo-ui	portraitAct/search.png	448	926	516339	c8c5d87c1f2ad577db2684b2abca6e04983086e53c532661fd890134072046f8	Серверы modal=None state=Connected
+demo-ui	portraitAct/sort-entry.png	1120	700	851225	380843dfba25d05746da31d15aa68eb50456219f190eccf61e8c0d271cee252d	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	portraitAct/sorted.png	1120	700	745593	456071e912fb36e3a3f7027d8ff114188eb7d06b2871e2fef0be6a9296f6ce49	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	power/cancelled.png	1120	700	1289112	fd4059fe4daf56aa216176354bf0b703ea44924e0ee1ce8c20dacc53040b1ca6	Главная modal=None state=Disconnected
+demo-ui	power/connected.png	1120	700	1293762	dec2ea3c4ae4ca54bb2a2a549de4bacaefdfcded0f984fa711212f6772a7d603	Главная modal=None state=Connected
+demo-ui	power/connected2.png	1120	700	1297933	663df52c938769b9ffed0240da5e0dc79fa0926e00327e8475aa7f512c929a26	Главная modal=None state=Connected
+demo-ui	power/fault-home.png	1120	700	1279385	2514ec9986cabc8cd36011a64c5cdc599d520cdc235ac6cc1c8f93f41ca7e1ae	Главная modal=None state=Failed
+demo-ui	power/fault-motion.png	1120	700	1279214	bb5aafe37db3e7f7b93f3b0c03e7466b50c3d7f8ccd99ce9aca39fa0a4813e52	Главная modal=None state=Failed
+demo-ui	power/fault.png	1120	700	1581996	fe758538da015dd6f464e6267c49dc8bb7ec49363beff05ddf16b92895085088	Главная modal=Some(Fault) state=Failed
+demo-ui	power/fault2.png	1120	700	968648	8c5fef3a0c466ecffeeb9036a8d5284340af4f0ab3fbfd344c8d5bba5bec192c	Главная modal=Some(Fault) state=Failed
+demo-ui	power/hold.png	1120	700	1290548	767788eed9452c333a868fcd332261122e03490336908216ba5e68609c4b8696	Главная modal=None state=Disconnected
+demo-ui	power/hold2.png	1120	700	1289197	dec54c4a24d9f77761464bbdbca80951f44dd1bb9cd3c1c2f36b3811a4c4ef3e	Главная modal=None state=Disconnected
+demo-ui	power/hover.png	1120	700	1285115	6f5b88440469df318311886d1cf5824a70c3c70f4eb13123e96480b368cbcac5	Главная modal=None state=Disconnected
+demo-ui	power/idle-0.png	1120	700	1286791	84bce0f9d3ace7128010ef2f5c737a45d361a54157dc833d6df463bdf703884d	Главная modal=None state=Disconnected
+demo-ui	power/idle-1.png	1120	700	1286818	9187aedc78e10936472ced49c528a20926768e4297eb07cec54939b683018b74	Главная modal=None state=Disconnected
+demo-ui	power/idle-10.png	1120	700	1286550	97b6f1ed9a20cd8135f0329d5b90ba29224994321aade7f45f7d0a7a32abe6c6	Главная modal=None state=Disconnected
+demo-ui	power/idle-2.png	1120	700	1286721	b9a8f6d32732435818e6e2173bba7dcbec7205e9c72243a451565bd8e7f9db91	Главная modal=None state=Disconnected
+demo-ui	power/idle-3.png	1120	700	1286738	10902107ea8d08e291ab3a03b862a07488706dd5e30e6e976289ee65dac54ebf	Главная modal=None state=Disconnected
+demo-ui	power/idle-4.png	1120	700	1286682	cfa1cffddeee09d8e87624677af9cba89195d7ad9208344bab3d7f561d15470b	Главная modal=None state=Disconnected
+demo-ui	power/idle-5.png	1120	700	1286682	8b9bdffd90c76d759a8b2dc579c6357fe263c662f4cdb134aade5ae809fd348c	Главная modal=None state=Disconnected
+demo-ui	power/idle-6.png	1120	700	1286731	a479f23c4abcbc0facbac7282f15402819d38d0daf7b65d24a9b0da3daed4991	Главная modal=None state=Disconnected
+demo-ui	power/idle-7.png	1120	700	1286637	a15c4698a9abe8f1a6402d3e8fec24ddf9e4facf342d048803056c3144baa9ae	Главная modal=None state=Disconnected
+demo-ui	power/idle-8.png	1120	700	1286517	0b6b32accb223cc2f0e5cb145ce19bec8a5d5b97b5531a1b9b256d652fd4be21	Главная modal=None state=Disconnected
+demo-ui	power/idle-9.png	1120	700	1286460	dfe021115d9172465ba9f619830f8b17c1525471a6e0f1b78131a413d6c6843c	Главная modal=None state=Disconnected
+demo-ui	power/reduced.png	1120	700	1279254	6c5ed66503ea701104caac1350229f111652207450c22470b3af392f4506db8d	Главная modal=None state=Failed
+demo-ui	power/reduced2.png	1120	700	1279254	6c5ed66503ea701104caac1350229f111652207450c22470b3af392f4506db8d	Главная modal=None state=Failed
+demo-ui	power/reduced3.png	1120	700	1279254	6c5ed66503ea701104caac1350229f111652207450c22470b3af392f4506db8d	Главная modal=None state=Failed
+demo-ui	power/starting.png	1120	700	1288629	3d899ed1c7a13b90857aa3dc47f71b56e4f53876823a7602c53d2b0800e0577e	Главная modal=None state=Connecting
+demo-ui	power/starting2.png	1120	700	1289403	ff36445a19027227e01fcb5d3ea3531a3131887fd12a25b623fd699a22651a61	Главная modal=None state=Connecting
+demo-ui	power/stopped.png	1120	700	1289625	1698e10dad23697c22cba20995fd4e089cf168f75f4780db5f12b22d589050bb	Главная modal=None state=Disconnected
+demo-ui	power/stopping.png	1120	700	1294232	88fb6a31b8751b0672da28d20261bdcecd1628ee569ba8c136fd88872abae2ff	Главная modal=None state=Disconnecting
+demo-ui	power/stopping2.png	1120	700	1292083	e68b31c9ddc390701247d14f4f067be184bc6a4bda8de531d97978388fe06e12	Главная modal=None state=Disconnecting
+demo-ui	drag/collapsed.png	1120	700	1044806	53827703389c1f509154b6c3962f8b30ca7c8a4e580944542239553e7e1530eb	Серверы modal=None state=Disconnected
+demo-ui	drag/drag.png	1120	700	1042452	214ff252925a70d18be9ed1849b052ea1515c92f49326fb61f4996479ee4df7d	Серверы modal=None state=Disconnected
+demo-ui	drag/entry.png	1120	700	747210	bb167e9b947690365fa35bbd723fd941cf3d8c7ab9afe00d50cb8af891556c5d	Серверы modal=Some(Pick(Entry)) state=Disconnected
+demo-ui	drag/exit.png	1120	700	755958	1d4c79d4b6e90232cfd46f0d7f08196e64b1ed961d670af680175482a2319df4	Серверы modal=Some(Pick(Exit)) state=Disconnected
+demo-ui	restart/groups.png	1120	700	1042284	c72f3fd822ac766fb22e7f692c46b61a41bf735de38774ff35b200fe59c63d88	Серверы modal=None state=Disconnected
+demo-ui	drag/menu.png	1120	700	772322	3053cfac28daacad8af9e816c22a7e41f5c896594c076feeaa728ff4994f2ba5	Серверы modal=Some(Manage(103)) state=Disconnected
+demo-ui	drag/moved-down.png	1120	700	1044551	30272047369664479fd5cb617c272ac60e226f2c0a7d2d634a758cb4ee76052d	Серверы modal=None state=Disconnected
+demo-ui	drag/moved.png	1120	700	1045655	64a85ebb9ed5cbe69640cdb7df3e28337344f92e458990431cd9cd764c94123c	Серверы modal=None state=Disconnected
+demo-ui	drag/refreshed.png	1120	700	1025361	cbc650b1f3ce03b7d66342d0f6634e907ee89139c8c4e7ea48e91155a65eda67	Серверы modal=None state=Disconnected
+demo-ui	drag/refreshing.png	1120	700	1044482	9ca48a959e8155c581536f099bcf5dc23bafa90e1a332c50137c2cbf88a491ef	Серверы modal=None state=Disconnected
+demo-ui	stress/hidden.png	1120	700	855132	d8a7fe992cce34a050507a8aa48a8ca6de566e09a3ad2fa52c5b566e4790426e	Серверы modal=Some(Import) state=Connected
+demo-ui	stress/s-a.png	448	926	341792	545757f6a30613671bf4badcc204736890170bb4af674fb62cce526c1523250e	Серверы modal=Some(Pick(Entry)) state=Connected
+demo-ui	stress/s-b.png	448	926	345742	4ec2101e60668d00e979461f086f88ed0cce5e3b18145e38c2817bec43ebdff4	Серверы modal=Some(Pick(Exit)) state=Connected
+demo-ui	stress/s-cancel.png	448	926	500901	04fa081500a58ee85478d034893dd182760815c41bc1f19be7df9f1b038a799f	Серверы modal=None state=Connected
+demo-ui	stress/s-group.png	1120	700	1112667	85bae366e4c943a80812b1b14638d84a4176cc3b484228da6c5fba5c07af9476	Серверы modal=None state=Connected
+demo-ui	stress/s-many.png	1120	700	1147705	be590ddb02d548fba56c0d1391b2f19533675f0ccc5edbf46fe76bd70e8fa441	Серверы modal=None state=Connected
+demo-ui	stress/s-pair.png	448	926	668201	ffa48f20801ef77ec06f551b28f97d7c6f3cf1536265e7b425846922ed7fd6ac	Главная modal=None state=Connected
+demo-ui	stress/s-same.png	1120	700	1147252	135b1f9cc4f8ab23e152f04db28eacbfd2e476fac37bb77b9b7b39004abed6d6	Серверы modal=None state=Connected
+demo-ui	stress/s-scroll.png	448	926	513573	e23fb1e6e2758249e7b5cbf796739d2eb8abe51f1eaabcb953d3393a038afb54	Серверы modal=None state=Connected
+demo-ui	stress/s-tall.png	448	926	497661	87ba376d0d9e41f7c2700c9b66580079ed1ca070aaaecbeb30788c3cca2858f7	Серверы modal=None state=Connected
+demo-ui	stress/same-input.png	448	926	373345	a3d6a6c54d77b6378ae5844cc33d4385e4e3b3472faf9208f1796530335d8cdb	Серверы modal=Some(Import) state=Connected
+demo-ui	stress/shown.png	1120	700	859315	248dea200639f84907f713df8c16b1deb3020bf5c457e92098264ed0bd765d8d	Серверы modal=Some(Import) state=Connected
+demo-ui	nav/blocked.png	1120	700	1309406	5caa8657aa59342598ef2b13bd37a7416702aa096e47d33b8f4fb0917520d975	Главная modal=None state=Disconnected
+demo-ui	nav/expanded.png	1120	700	1211208	d06d1995aa32599d634b7b17a71a60553796aea595b6c45c0e4a11aa19195520	Главная modal=None state=Disconnected
+demo-ui	nav/expanding.png	1120	700	1121923	09d76d4d0bd790672f967595fba3737e30cf139554a5530857892375d48b1001	Главная modal=None state=Disconnected
+demo-ui	nav/guarded.png	1120	700	1320791	65c5bd4048cb41b6e00b6626dd9844d9242b042bc6d0399e401b67faaad49f4b	Главная modal=None state=Connected
+demo-ui	nav/keyboard.png	1120	700	936505	8a8eec68b77a2d0ece566329a6eb38248002222a1fe238fead5ef6e955ee7a3b	Главная modal=Some(Demo) state=Connected
+demo-ui	nav/left-bg.png	1120	700	1321360	1fd5af0688e9ba66a311ec76648138e6c575ad92f61a02549d9036ce07906a91	Главная modal=None state=Connected
+demo-ui	restart/nav.png	1120	700	1310799	b27313e51d86946af6ad1395615e753aab947cc20ac312cb07db5605fc625b74	Главная modal=None state=Disconnected
+demo-ui	nav/neutral-bg.png	1120	700	1320913	24b12229ab09f239180e1275d76aa2bde108e5b0ffd0e0d218fec0144bf777b1	Главная modal=None state=Connected
+demo-ui	nav/new-theme.png	1120	700	1307747	212af1d9924193c0fa76895c193a5803d53b97c427ee5de9582000d071423962	Главная modal=None state=Disconnected
+demo-ui	nav/proxy.png	1120	700	1316333	f14875158503b51bb3a763b060b7d58de8b905cd0ee35f31fcae040f523fd8ab	Главная modal=None state=Connected
+demo-ui	nav/right-bg.png	1120	700	1320725	49c127f8d893c3187b67cb765626fcd9482acac5ded5ddcb872cd07ac0298510	Главная modal=None state=Connected
+demo-ui	nav/theme-mid.png	1120	700	1305562	90f446c3f7355f58bfd9b82f92719f9bd7e6e0716479b34685ed0ebc012f6f6c	Главная modal=None state=Disconnected
+demo-ui	nav/tooltip.png	1120	700	1284891	907a7b485105e389aeef03e58b75aabf90786fb7be4959d300a7087ba6ac0208	Главная modal=None state=Disconnected
+demo-ui	three/no-results.png	1120	700	1332054	e37ea5bd430a149703567200891f2ec4dc6e80b3ebf9806e52bb5015d9c71ce2	Серверы modal=None state=Disconnected
+demo-ui	three/no-route.png	448	926	677681	c82a5b5af8b820047c38862e4c1680403be12e0b47563271ea893d881d1e1d50	Главная modal=None state=Disconnected
+demo-ui	three/no-servers-v.png	448	926	686910	67b50bb90a376ad5b397cb8833bf54c85db1d2a5cd5b26a81e5e71078b454452	Серверы modal=None state=Disconnected
+demo-ui	three/no-servers.png	1120	700	1338381	bd5cefbfc6079e3619bab0d21880203718e99ea35d1f633a68c95e28cf0bb35a	Серверы modal=None state=Disconnected
+demo-ui	three/same-subscription.png	1120	700	745700	ce39932d28740e641817c24e5968d2b305b4f4eda3822e4a10791dbb1754ac59	Главная modal=Some(Pick(Entry)) state=Disconnected
+demo-ui	three/three-entry.png	1120	700	739636	3c9a7a63a8ba848b61250c5ba1aa9ca27c385c8093bce46543c30d4210234c14	Главная modal=Some(Pick(Entry)) state=Disconnected
+demo-ui	three/three-exit.png	1120	700	746954	43838d501e9e26c1e9a78549e947e729aacf7cb0942a97e79654add98c831c0f	Главная modal=Some(Pick(Exit)) state=Disconnected
+demo-ui	three/two-and-manual.png	1120	700	1068668	c633f6be35f3d6281de3903bd3664dc51ff84d3aee4208c91af0e1dddbff2557	Серверы modal=None state=Disconnected
+demo-ui	dpi/dpi-double.png	1120	700	1137275	82eb3e2d3692092aafb9c5ab7df543c80ce732f647f0bb254df2875737072cc5	Главная modal=None state=Disconnected
+demo-ui	dpi/dpi-entry.png	1120	700	744913	53dae778f2b76c0a8aa8bd79158ba82a4e5202ed39b9dcab5522b267a8a815f7	Главная modal=Some(Pick(Entry)) state=Disconnected
+demo-ui	dpi/dpi-exit.png	1120	700	753321	9a165432430c47aa6a0bbefcc558804193df81037f3b55f17ee48acbafe64d09	Главная modal=Some(Pick(Exit)) state=Disconnected
+demo-ui	dpi/dpi-happ.png	672	1040	466577	59aec442fd94bf8ad104610c2e045bfc3e4477b08cb4a8d6c47aafec7ca6feea	Главная modal=Some(Routing) state=Disconnected
+demo-ui	dpi/dpi-home.png	1120	700	1138779	5b0e3b95c3060be6f7967faaeff898e606d59d5ab1dc5e9ccfcbd58fd67c0acf	Главная modal=None state=Disconnected
+demo-ui	dpi/dpi-import.png	672	1040	409961	87a00c65c1cdae240714c08c66199af8c13a86cbba9132b7c75d28629e238e35	Главная modal=Some(Import) state=Disconnected
+demo-ui	dpi/dpi-prefs.png	672	1040	621353	b465483ae784feda382f2877831f53cf9e00dd5388ba24ec50a9ab9f85dfd0dc	Настройки modal=None state=Disconnected
+demo-ui	dpi/dpi-servers.png	1120	700	976996	de7ba1a37324902c5b75f9d3ea42d7a1e039ffae65bbc036ca4b8bc6c2599542	Серверы modal=None state=Disconnected
+demo-ui	dpi/dpi-tall.png	672	1040	694780	f13f03ce6d607a3fc7da87eba2955d1c1082c66fb2ecfd8009f3f57bbfd2aa26	Серверы modal=None state=Disconnected
+demo-ui	dpi/dpi-thome.png	672	1040	854446	6bcd0ce086a2a9d74eaadecf710d7bfa055d1c6d8cb1156893b07b86b042f09b	Главная modal=None state=Disconnected
+demo-ui	alert/fault-clear.png	1120	700	1276740	424b9df4e45f10686e2e8037c3a7acee69797a047836ebb364a4446aafaff632	Главная modal=None state=Failed
+demo-ui	alert/fault-lower.png	364	524	258173	06aa8cfc8d65716f9536ec02884f9ea469fdee38b9f4e953192be2f40fd66135	Главная modal=Some(Fault) state=Failed
+demo-ui	alert/fault-small.png	364	524	262371	0237352dc6c039084901dc955e2733341dfa3f955e464dd82c01af0c69b7de3f	Главная modal=Some(Fault) state=Failed
+demo-ui	alert/fault-v.png	448	926	491307	99ad5de418b34a650b93d45b91e1de8300f0b6b5feebc955b7b23e4a6879fc86	Главная modal=Some(Fault) state=Failed
+demo-ui	alert/fault.png	1120	700	1549021	3bb105555fe8835a0bd5ad504cae8f7f5d9e77937dc55c9c36ed4c03bb0fbebf	Главная modal=Some(Fault) state=Failed
+demo-ui	alert/fault2.png	1120	700	968181	e022ce55fa1575d811284f8f7a80441e6341bf0d97902e6e3050568284b4c7a4	Главная modal=Some(Fault) state=Failed
+demo-ui	control/detail-back.png	1120	700	744979	2d774440caf5e83c20e13636ea2275f4569d4da0633d366f9b8b29476d936eaf	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	control/entry-detail.png	1120	700	805557	640fa2be4cd27270b61df4cfb95d23429f81c040b266983cf7aa89c09ac231c4	Главная modal=Some(Details(1)) state=Connected
+demo-ui	control/entry.png	1120	700	746147	544d1933453b84194484c2e9bd3fa064ac64e3f9b03f9d330e370ae1a4e0b48e	Главная modal=Some(Pick(Entry)) state=Connected
+demo-ui	control/exit-detail.png	1120	700	787998	03a3f5bb59be8abc689bedb410e6896d175173e4e68ab939075463b920a77827	Главная modal=Some(Details(3)) state=Connected
+demo-ui	control/exit.png	1120	700	754507	cda1cf0d5d07b78d5335364fbbc1b080c03442204e7ca0ae69feccf48d3d0d6e	Главная modal=Some(Pick(Exit)) state=Connected
+demo-ui	control/probe-a.png	1120	700	1292650	53e2ad29c76f5df06fbf647c6876389e21c133d7b2087cd421adf2b4f9a50869	Главная modal=None state=Connected
+demo-ui	control/probe-b.png	1120	700	1291210	5dc9838dd010cefdc1a06e1ec6322704c4dbb4833f3a50f88375ca395cb76d6a	Главная modal=None state=Connected
+demo-ui	control/still-active.png	1120	700	1292434	45f5b7bec9f84e96566ba5fe2060eaa66d62f86780bcbec7ecfa65368d7b8908	Главная modal=None state=Connected
+demo-ui	collapsed/closed.png	1120	700	1044473	1e88f44666e793efb92eb3396a8e67401d5a14d397a26429ef264ea21ea8a34d	Серверы modal=None state=Disconnected
+demo-ui	collapsed/complete.png	1120	700	1044183	393db7833f88a6ede96b9aa9f4bcab45e43c2b096434f43fa29af28d72c31bc3	Серверы modal=None state=Disconnected
+demo-ui	collapsed/hint.png	1120	700	1039271	361bf14a38567280a085505c887e2d71abae9bdbcf19de96f729ce303f9dc0f3	Серверы modal=None state=Disconnected
+demo-ui	collapsed/results.png	1120	700	1056294	16a2265865d9d833f0e6962006a392fa759f91270909af3733e20f20430108bd	Серверы modal=None state=Disconnected
+demo-ui	collapsed/scanning.png	1120	700	1043353	645d973d319d28aea7e993c210cce72b99f56b3b6ce21332e0211b4dfda4e141	Серверы modal=None state=Disconnected
+demo-ui	collapsed/scanning2.png	1120	700	1044815	9c98d54804c9cdedb4d55e5e6f3c594202970c6c6257df24e205b7b890161dee	Серверы modal=None state=Disconnected
+setup-preview	preview/clean.png	654	554	308464	513028926c21cba153e53ad5f644024b57d6e4497a16cced584390be4820ace6	
+setup-preview	preview/dark.png	654	554	310329	a738bc14ce55f6b5db4e6cb64e2a5c65043f5d8cb9261130d86b3c2b70774a8d	
+setup-preview	preview/data.png	654	554	348707	2fa06c63a4478a0e2afebb393cdc5f0013607eb1e6ff4cff588a621c992d04e0	
+setup-preview	preview/remove.png	654	554	133642	ee376ff32652b85bfe2c782082898d16efde6e17c0038136c83df92f7137ac43	
+setup-preview	preview/update.png	654	554	349342	0e7898528eca1e66d67498c308d152dbb7a534499ae9b656e00b4217f78d9212	
+setup-preview	preview/vertical.png	422	694	274827	55de70f728d6695a835379ac7709fd23649f6ea4a19c6ffb8227bfb8d034b1ad	
+setup-preview	preview/verticalConfirm.png	422	694	123945	486519ca792269ba2a8d7124d9881f8015a808211f649bd5db8673084ab31549	
+setup-preview	preview/verticalDark.png	422	694	243059	59ed79059f85aca2b454422144222456795fb994bc8e9b9c98afd6f4bb42d821	
+setup-preview	preview/verticalRepair.png	422	694	276609	2af3fe73333ac7d21fe526c89862f2be4f8cb9eec3d0876b129fe618ae9693ee	
+setup-preview	preview/verticalUpdate.png	422	694	245320	51392e00efcfaa2100dc8a32c014540e9476f488cfd396b9c5935b35886c8721	
+setup-preview	preview/warning.png	654	554	148658	bf47e687e1ac1f1c7c45d516fc0360cc83a4a35cf5bac08a7908ec3703a386bf	
+removal-preview	preview/uninstall.png	654	554	132439	8404741e7c28dd850445553525dd4da666cbb64f29401221b8580c0f9d4093a3	
+removal-preview	preview/uninstallTall.png	422	694	122849	a9fc27af5d73ecb0740fdb1a5a9b5ae38451978135a40b9c971f38bbfde17c21	
+demo-release	release/release-about.png	1120	700	716947	fac9f1cb1a341b8c70891f08dad795556fc2063ee60a0b7372a38135173d1875	
+demo-release	release/release-double.png	1120	700	665950	1a76bbefee2f4eb8fe1b174a5cc3fd5a485d9d422534a4f5797edd19fcb73829	
+demo-release	release/release-entry.png	1120	700	361969	ea6d24ce303bdb1ec718922a81d24247154e446a9181607ece909a9b096159d4	
+demo-release	release/release-home.png	1120	700	659779	d1c7a1a409e06844429d355c4d1b6b06636e77c479459a0b957f8d5fb0365c29	
+demo-release	release/release-login.png	1120	700	665463	e75197d67f27970c9f9df2ce351139bb2aca3317679ad1602e77e0977bda0e80	
+demo-release	release/release-portrait.png	448	926	337069	8cf09449bf180a133f190157beb7bae519ad4832a803375a111915b18f2e16fa	
+demo-release	release/release-servers.png	1120	700	496577	575ca03d6ce8e143b48c5658336bab3f2ef07152f27c66d34281b69225830504	
+demo-release	release/release-swapped.png	1120	700	664448	dd4910f74f784f58592b46ae155573a6771755d81b2d801c40218f2f15029dd9	
+alpha	icons.png	1024	256	72266	eb31ada3594064e295f695eb5ed9d91a33d171f0f5da89e79817aaa60af190a6	

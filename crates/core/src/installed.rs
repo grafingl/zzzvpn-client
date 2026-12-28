@@ -32,6 +32,7 @@ pub const APP_FILES: &[&str] = &[
     "Uninstall.exe",
     "mihomo.exe",
     "README.md",
+    "DEVICE.md",
     "ASSETS.md",
     "mihomo-LICENSE.txt",
     "mihomo-SOURCE.txt",

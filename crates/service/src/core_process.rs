@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use ureq::http::Response;
 use ureq::{Agent, Body};
@@ -25,7 +26,11 @@ use zzzvpn_core::config::{self, Endpoints, Mode};
 use zzzvpn_core::failure::Failure;
 use zzzvpn_core::ipc::Traffic;
 use zzzvpn_core::server::Route;
-use zzzvpn_core::{http, mihomo};
+use zzzvpn_core::{
+    http, mihomo,
+    probe::{Catalog, Outcome, Path},
+    routing::Plan,
+};
 
 use crate::win::{check, install_dir};
 
@@ -39,6 +44,8 @@ const POLL: Duration = Duration::from_millis(100);
 
 pub struct Core {
     child: Child,
+    base: Value,
+    running: Value,
     origin: Instant,
     /// При закрытии завершает ядро, даже если службу принудительно остановили.
     _job: OwnedHandle,
@@ -56,6 +63,8 @@ impl Core {
         mode: Mode,
         lan: bool,
         endpoint: Option<&crate::bootstrap::Endpoint>,
+        plan: Option<&Plan>,
+        catalog: &Catalog,
     ) -> Result<(Self, Option<crate::leak_guard::LeakGuard>), Failure> {
         let exe = executable().map_err(|_| Failure::DamagedInstallation)?;
         verify(&exe).map_err(|_| Failure::DamagedInstallation)?;
@@ -69,7 +78,14 @@ impl Core {
         } else {
             None
         };
-        let core = Self::spawn(&exe, &config.to_string(), endpoints).map_err(|_| Failure::CoreNotStarted)?;
+        catalog.attach(&mut config);
+        let mut applied = config.clone();
+        if let Some(plan) = plan {
+            plan.apply(&mut applied, route).map_err(|_| Failure::Routing)?;
+        }
+        let mut core = Self::spawn(&exe, &applied.to_string(), endpoints).map_err(|_| Failure::CoreNotStarted)?;
+        core.base = config;
+        core.running = applied;
         Ok((core, gate))
     }
 
@@ -97,7 +113,15 @@ impl Core {
         if let Some(output) = child.stdout.take() {
             watch_messages(output, Arc::clone(&problem));
         }
-        Ok(Self { child, origin: Instant::now(), _job: job, endpoints, problem })
+        Ok(Self {
+            child,
+            base: Value::Null,
+            running: Value::Null,
+            origin: Instant::now(),
+            _job: job,
+            endpoints,
+            problem,
+        })
     }
 
     pub fn proxy_port(&self) -> u16 {
@@ -165,26 +189,105 @@ impl Core {
     }
 
     /// Переключает работающее ядро на другой сервер. Туннель при этом не пересоздаётся.
-    pub fn switch(&mut self, route: &Route, mode: Mode, lan: bool) -> Result<(), Failure> {
+    pub fn switch(
+        &mut self,
+        route: &Route,
+        mode: Mode,
+        lan: bool,
+        plan: Option<&Plan>,
+        catalog: &Catalog,
+    ) -> Result<(), Failure> {
+        let mut base = config::build_route(route, mode, &self.endpoints, lan);
+        catalog.attach(&mut base);
+        let mut config = base.clone();
+        if let Some(plan) = plan {
+            plan.apply(&mut config, route).map_err(|_| Failure::Routing)?;
+        }
+        self.replace(config)?;
+        self.base = base;
+        Ok(())
+    }
+
+    pub fn set_plan(&mut self, route: &Route, plan: Option<&Plan>) -> Result<(), Failure> {
+        let mut config = self.base.clone();
+        if let Some(plan) = plan {
+            plan.apply(&mut config, route).map_err(|_| Failure::Routing)?;
+        }
+        self.replace(config)
+    }
+
+    fn upload(&self, config: &Value) -> Result<(), Failure> {
         let agent = http::plain_agent(None, CONTROL_TIMEOUT);
-        let config = config::build_route(route, mode, &self.endpoints, lan).to_string();
-        let result = agent
+        // The pinned core parses the complete payload before ApplyConfig.
+        // Never set force, never pass a filesystem path.
+        agent
             .put(self.url("configs"))
             .header("Authorization", self.authorization())
-            .send_json(serde_json::json!({"payload": config}));
-        match result {
-            Ok(_) => {}
-            Err(ureq::Error::StatusCode(_)) => return Err(Failure::BadServer),
-            Err(_) => return Err(Failure::CoreNotStarted),
-        }
-        // Старые соединения идут через прежний сервер, программы откроют их заново.
+            .send_json(json!({"payload":config.to_string()}))
+            .map_err(|e| match e {
+                ureq::Error::StatusCode(_) => Failure::BadServer,
+                _ => Failure::CoreNotStarted,
+            })?;
+        self.confirm(config)?;
         agent
             .delete(self.url("connections"))
             .header("Authorization", self.authorization())
             .call()
             .map_err(|_| Failure::CoreNotStarted)?;
+        Ok(())
+    }
+    fn replace(&mut self, config: Value) -> Result<(), Failure> {
+        if let Err(e) = self.upload(&config) {
+            // A parser rejection leaves the previous config intact. A timeout
+            // or an incomplete readback must be reconciled explicitly.
+            if e != Failure::BadServer && self.upload(&self.running).is_err() {
+                let _ = self.child.kill();
+                return Err(Failure::CoreNotStarted);
+            }
+            return Err(e);
+        }
+        self.running = config;
         *lock(&self.problem) = None;
         Ok(())
+    }
+    pub fn confirm_current(&self) -> Result<(), Failure> {
+        self.confirm(&self.running)
+    }
+    fn confirm(&self, config: &Value) -> Result<(), Failure> {
+        let agent = http::plain_agent(None, CONTROL_TIMEOUT);
+        let get = |endpoint: &str| {
+            self.control(&agent, endpoint)
+                .and_then(|mut response| response.body_mut().with_config().limit(2 << 20).read_json::<Value>())
+                .map_err(|_| Failure::Routing)
+        };
+        let rules = get("rules")?;
+        let expected = config["rules"].as_array().ok_or(Failure::Routing)?;
+        let actual = rules["rules"].as_array().ok_or(Failure::Routing)?;
+        if !confirmed_rules(expected, actual) {
+            return Err(Failure::Routing);
+        }
+        if let Some(definitions) = config["rule-providers"].as_object() {
+            let live = get("providers/rules")?;
+            for (name, set) in definitions {
+                let Some(payload) = set["payload"].as_array() else { return Err(Failure::Routing) };
+                if live["providers"][name]["ruleCount"].as_u64() != Some(payload.len() as u64) {
+                    return Err(Failure::Routing);
+                }
+            }
+        }
+        Ok(())
+    }
+    pub fn measurement_only(catalog: &Catalog) -> Result<Self, Failure> {
+        let exe = executable().map_err(|_| Failure::DamagedInstallation)?;
+        verify(&exe).map_err(|_| Failure::DamagedInstallation)?;
+        let ports = free_endpoints().map_err(|_| Failure::CoreNotStarted)?;
+        let cfg = catalog.offline_config(&ports).ok_or(Failure::BadServer)?;
+        let mut core = Self::spawn(&exe, &cfg.to_string(), ports).map_err(|_| Failure::CoreNotStarted)?;
+        core.wait_ready(&|| false)?;
+        Ok(core)
+    }
+    pub fn probe_api(&self) -> ProbeApi {
+        ProbeApi { root: self.url("proxies"), auth: self.authorization() }
     }
 
     /// Останавливает ядро. Туннель сначала закрывается штатно, чтобы Windows сразу вернула маршруты.
@@ -250,7 +353,7 @@ fn watch_messages(output: ChildStdout, problem: Arc<Mutex<Option<Failure>>>) {
     });
 }
 
-fn kill_on_close_job() -> io::Result<OwnedHandle> {
+pub(crate) fn kill_on_close_job() -> io::Result<OwnedHandle> {
     // SAFETY: структура ограничений живёт до конца вызова; описателем владеет OwnedHandle.
     unsafe {
         let job = CreateJobObjectW(null(), null());
@@ -305,4 +408,75 @@ fn loopback_metrics() {
     core.stop();
     assert!(updated.download_total >= initial.download_total + 32768);
     assert!(updated.upload_total > initial.upload_total);
+}
+
+fn confirmed_rules(expected: &[Value], actual: &[Value]) -> bool {
+    actual.len() == expected.len()
+        && actual.iter().zip(expected).all(|(got, row)| {
+            let Some(rule) = row.as_str() else { return false };
+            let rule = rule.strip_suffix(",no-resolve").unwrap_or(rule);
+            let Some((head, target)) = rule.rsplit_once(',') else { return false };
+            if got["proxy"] != target || got["extra"]["disabled"] == true {
+                return false;
+            }
+            if let Some(key) = head.strip_prefix("RULE-SET,") {
+                return got["payload"] == key;
+            }
+            if let Some(host) = head.strip_prefix("DOMAIN,") {
+                return got["payload"] == host;
+            }
+            true
+        })
+}
+#[derive(Clone)]
+pub struct ProbeApi {
+    root: String,
+    auth: String,
+}
+impl ProbeApi {
+    pub fn measure(&self, slot: usize, path: &Path) -> Outcome {
+        let agent = http::plain_agent(None, Duration::from_secs(6));
+        if let Some(name) = &path.entry {
+            let select = format!("{}/test-in-{slot}", self.root);
+            if agent.put(&select).header("Authorization", &self.auth).send_json(json!({"name":name})).is_err() {
+                return Outcome::Unavailable;
+            }
+            let selected = agent
+                .get(&select)
+                .header("Authorization", &self.auth)
+                .call()
+                .and_then(|mut answer| answer.body_mut().with_config().limit(1 << 20).read_json::<Value>());
+            if !selected.is_ok_and(|v| v["now"] == *name) {
+                return Outcome::Unavailable;
+            }
+        }
+        let url = format!("{}/{}/delay", self.root, path.test_name(slot));
+        let result = agent
+            .get(url)
+            .header("Authorization", &self.auth)
+            .query("timeout", "5000")
+            .query("expected", "204")
+            .query("url", zzzvpn_core::probe::DESTINATION)
+            .call()
+            .and_then(|mut answer| answer.body_mut().with_config().limit(4096).read_json::<Value>());
+        match result {
+            Ok(data) => data["delay"]
+                .as_u64()
+                .filter(|n| (1..=6000).contains(n))
+                .map_or(Outcome::Unavailable, |n| Outcome::Measured(n as u32)),
+            Err(ureq::Error::StatusCode(504) | ureq::Error::Timeout(_)) => Outcome::Timeout,
+            Err(_) => Outcome::Unavailable,
+        }
+    }
+}
+
+#[test]
+fn active_rules_need_full_ordered_readback() {
+    let expected = [json!("RULE-SET,zzz-direct,DIRECT"), json!("MATCH,vpn"), json!("MATCH,REJECT")];
+    let actual = [json!({"payload":"zzz-direct","proxy":"DIRECT"}), json!({"proxy":"vpn"}), json!({"proxy":"REJECT"})];
+    assert!(confirmed_rules(&expected, &actual));
+    assert!(!confirmed_rules(&expected, &actual[1..]));
+    let mut reversed = actual.clone();
+    reversed.swap(1, 2);
+    assert!(!confirmed_rules(&expected, &reversed));
 }

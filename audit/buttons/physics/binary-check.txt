@@ -1,0 +1,9 @@
+zzzvpn-app.exe x64 · 1.0.0.0 · 17264640 bytes · unsigned · b3948c431d5ff43fa1ee3b3489e670095a47c2c967c8409c21cb0c2233ac6253
+ZZZvpn-Demo.exe x64 · 1.0.0.0 · 17261568 bytes · unsigned · 78133d9b0281a7380e941e166ca26d41bfa58440cf3978124039d1d5480a8094
+ZZZvpn-Setup.exe x64 · 1.0.0.0 · 55785984 bytes · unsigned · 88dbeb0d78d1a9a3492ea667f031a379d5bbdf68d6f14019b501d062ec157cd6
+zzzvpn-service.exe x64 · 1.0.0.0 · 4156416 bytes · unsigned · 6cd6b16f34e6527bd145f535055060834c84ee3aaf1c2fb677ee92e7a2158b83
+Verified installer payload and service helper.
+Both existing setup soundtracks present only in Setup.
+No recording hooks in either application binary.
+14 staged files compared with the device build. Only ZZZvpn.exe changed.
+All hashes in both prior 1.0 manifests verified.

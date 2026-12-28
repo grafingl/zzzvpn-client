@@ -25,6 +25,8 @@ use zzzvpn_core::{APP_NAME, ipc::Phase, profile::Id as ServerId};
 struct Requests {
     show: AtomicBool,
     quit: AtomicBool,
+    routing: AtomicBool,
+    device: AtomicBool,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -50,6 +52,8 @@ impl Page {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Popup {
+    Device,
+    Routing,
     Quick,
     Pick(crate::groups::Hop),
     Manage(ServerId),
@@ -82,6 +86,8 @@ pub struct Window {
     work_at: f32,
     pub demo: bool,
     pub settings: Settings,
+    layout: crate::layout::Layout,
+    pub(crate) rotate_pending: bool,
     saved: Settings,
     pub audio: Audio,
     pub assets: Assets,
@@ -99,12 +105,15 @@ pub struct Window {
     pub query: String,
     pub input: String,
     pub popup: Option<Popup>,
+    details_parent: Option<Popup>,
     pub pop_age: f32,
     pub toast: Option<Toast>,
     pub elapsed: f32,
     pub phase_age: f32,
     pub page_age: f32,
     pub time: f32,
+    pub(crate) accents: crate::accents::ButtonMotion,
+    pub(crate) power_fx: crate::power_fx::PowerFx,
     pub side: Spring,
     pub marker: Spring,
     pub impact: Spring,
@@ -127,6 +136,11 @@ pub struct Window {
     pub focus_link: bool,
     clear_link_history: bool,
     pub directory: crate::groups::Directory,
+    pub checks: crate::checks::Checks,
+    pub sort_open: Option<usize>,
+    pub routing: crate::routing_ui::Panel,
+    pub device: crate::device_ui::Panel,
+    pub adapter: Option<crate::device_ui::Adapter>,
     pub chain: Spring,
     reveal_error: bool,
 }
@@ -145,8 +159,8 @@ pub fn run(instance: Instance, plan: crate::login::Launch, prefs: Settings) -> e
         .with_visible(!plan.hidden)
         .with_icon(icon)
         .with_decorations(false)
-        .with_inner_size([1120., 700.])
-        .with_min_inner_size([784., 490.])
+        .with_inner_size(crate::layout::preferred(prefs.vertical))
+        .with_min_inner_size(crate::layout::minimum(prefs.vertical))
         .with_resizable(true);
     // DirectComposition keeps the GPU surface independent from HWND translation.
     // egui-wgpu falls back to its normal surface on unsupported adapters.
@@ -167,10 +181,11 @@ impl Window {
         ctx.set_theme(if settings.light { Theme::Light } else { Theme::Dark });
         let wake = ctx.clone();
         let repaint = move || wake.request_repaint();
+        let adapter = if demo { None } else { cc.wgpu_render_state.as_ref().map(crate::device_ui::Adapter::read) };
         let (actions, shared) = if demo {
             crate::demo::start(repaint, &settings, plan.connect)
         } else {
-            controller::start(repaint, plan.connect)
+            controller::start(repaint, plan.connect, adapter.as_ref().map(|a| a.max_texture))
         };
         let requests = Arc::<Requests>::default();
         let (show, context) = (requests.clone(), ctx.clone());
@@ -189,6 +204,14 @@ impl Window {
         let tray = Tray::new(demo, move |command| {
             match command {
                 Command::Show => req.show.store(true, Ordering::SeqCst),
+                Command::Device => {
+                    req.show.store(true, Ordering::SeqCst);
+                    req.device.store(true, Ordering::SeqCst);
+                }
+                Command::Routing => {
+                    req.show.store(true, Ordering::SeqCst);
+                    req.routing.store(true, Ordering::SeqCst);
+                }
                 Command::Quit => req.quit.store(true, Ordering::SeqCst),
                 Command::Toggle => _ = sender.send(Action::Toggle),
             }
@@ -204,6 +227,8 @@ impl Window {
         let assets = Assets::new(&ctx);
         Ok(Self {
             shared,
+            layout: Default::default(),
+            rotate_pending: false,
             actions,
             tray,
             requests,
@@ -236,12 +261,15 @@ impl Window {
             query: String::new(),
             input: String::new(),
             popup: None,
+            details_parent: None,
             pop_age: 0.,
             toast: None,
             elapsed: 0.,
             phase_age: 10.,
             page_age: 0.,
             time: 0.,
+            accents: Default::default(),
+            power_fx: Default::default(),
             side,
             marker: Spring::at(166.),
             impact: Spring::default(),
@@ -263,6 +291,11 @@ impl Window {
             show_link: false,
             focus_link: false,
             clear_link_history: false,
+            checks: Default::default(),
+            sort_open: None,
+            routing: Default::default(),
+            device: Default::default(),
+            adapter,
         })
     }
     pub fn route_action(&mut self, v: &View, a: Action) {
@@ -292,6 +325,20 @@ impl Window {
     }
     pub fn dismiss(&mut self) {
         if let Some(p) = self.popup.take() {
+            if matches!(p, Popup::Details(_))
+                && let Some(parent) = self.details_parent.take()
+            {
+                self.popup = Some(parent);
+                self.pop_age = 1.;
+            }
+            if p == Popup::Device {
+                self.device.clean();
+                self.clear_link_history = true;
+            }
+            if p == Popup::Routing {
+                self.routing = Default::default();
+                self.clear_link_history = true;
+            }
             if p == Popup::Import {
                 self.clear_link_history = true;
                 self.input = String::new();
@@ -303,8 +350,20 @@ impl Window {
             self.audio.play(Cue::Close);
         }
     }
+    pub fn details_role(&self, v: &View, row: &controller::Row) -> zzzvpn_core::probe::Role {
+        if self.details_parent.is_some() || matches!(self.page, Page::Servers | Page::Stars) {
+            crate::checks::list_role(v, self.details_parent)
+        } else {
+            crate::checks::home_role(v, row)
+        }
+    }
     pub fn open(&mut self, p: Popup) {
-        if self.popup == Some(Popup::Import) && p != Popup::Import {
+        if matches!(p, Popup::Details(_)) {
+            self.details_parent = self.popup.filter(|p| matches!(p, Popup::Pick(_) | Popup::Quick));
+        } else {
+            self.details_parent = None;
+        }
+        if matches!(self.popup, Some(Popup::Import | Popup::Routing | Popup::Device)) && self.popup != Some(p) {
             self.dismiss();
         }
         if matches!(p, Popup::Protection | Popup::Import) {
@@ -321,6 +380,7 @@ impl Window {
         }
     }
     pub fn toggle(&mut self, v: &View) {
+        self.power_fx.command();
         self.dismiss();
         if v.auto_pending {
             self.send(Action::Toggle);
@@ -364,7 +424,7 @@ impl Window {
         }
         self.audio.play(Cue::Favorite(now));
     }
-    fn observe(&mut self, v: &View, now: Instant) {
+    fn observe(&mut self, v: &View, now: Instant, minimized: bool) {
         if self.pending_route == Some(v.route_epoch) {
             self.pending_route = None;
         }
@@ -388,8 +448,10 @@ impl Window {
             self.settings.demo_lan = v.bypass_lan;
             self.settings.demo_protection = v.status.protection.enabled();
         }
-        if phase != old || (phase == Phase::Failed && v.status.message.as_ref().is_some_and(|s| *s != self.last_error))
-        {
+        let new_error = phase == Phase::Failed && v.status.message.as_ref().is_some_and(|s| *s != self.last_error);
+        let visible = !self.hidden && !minimized && self.page == Page::Home && self.target == Page::Home;
+        self.power_fx.observe(v, new_error, visible);
+        if phase != old || new_error {
             self.phase_age = 0.;
             self.phase = phase;
             if old == Phase::Connecting {
@@ -413,7 +475,9 @@ impl Window {
                 Phase::Connected => {
                     self.last_error.clear();
                     self.audio.play(Cue::Online);
-                    self.impact.kick(17.);
+                    if visible {
+                        self.impact.kick(17.);
+                    }
                     self.spin = 0.;
                     self.lost = false;
                 }
@@ -434,7 +498,9 @@ impl Window {
                         self.open(Popup::Fault);
                         self.audio.play(Cue::Jam);
                         self.audio.play(if self.lost { Cue::Lost } else { Cue::Error });
-                        self.impact.kick(-21.);
+                        if visible {
+                            self.impact.kick(-21.);
+                        }
                     }
                 }
             }
@@ -461,7 +527,10 @@ impl Window {
             && self.popup == Some(Popup::Import)
         {
             self.pending_import = None;
-            if let Some(message) = &result.error {
+            if result.error.as_deref() == Some(controller::ROUTE_OFFER) {
+                self.offer_routing();
+                self.toast = None;
+            } else if let Some(message) = &result.error {
                 self.import_error = Some(message.clone());
                 self.toast = None;
                 self.audio.play(Cue::Error);
@@ -479,8 +548,21 @@ impl Window {
         }
     }
     fn keys(&mut self, ui: &Ui, v: &View) {
+        if ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::O)) {
+            self.rotate(ui.ctx());
+            return;
+        }
+        if self.sort_open.is_some() {
+            if ui.input(|i| i.key_pressed(Key::Escape)) {
+                self.sort_open = None;
+                self.audio.play(Cue::Close);
+            }
+            return;
+        }
         if ui.input(|i| i.key_pressed(Key::Escape)) {
-            if self.popup.is_some() {
+            if self.popup == Some(Popup::Device) && self.device.back(ui.ctx()) {
+                self.audio.play(Cue::Cancel);
+            } else if self.popup.is_some() {
                 self.dismiss();
             } else if v.auto_pending || v.status.phase == Phase::Connecting {
                 self.toggle(v);
@@ -496,6 +578,10 @@ impl Window {
             return;
         }
         if self.popup.is_some() {
+            return;
+        }
+        if ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::I)) {
+            self.open(Popup::Device);
             return;
         }
         for (page, key) in PAGES.into_iter().zip([Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6]) {
@@ -517,8 +603,19 @@ impl Window {
         }
     }
     fn render(&mut self, ui: &mut Ui, frame: &mut eframe::Frame, v: &View, dt: f32) {
+        if std::mem::take(&mut self.rotate_pending) {
+            self.settings.vertical = !self.settings.vertical;
+        }
+        self.layout.update(ui.ctx(), frame, &mut self.settings, &mut self.native);
         let force = self.native.sample(ui.ctx(), frame, dt);
+        self.power_fx.begin(
+            ui.ctx().cumulative_frame_nr(),
+            dt,
+            force,
+            self.page == Page::Home && self.target == Page::Home,
+        );
         self.world.begin(dt, force, &self.settings);
+        self.accents.advance(dt, &self.settings);
         self.tip = None;
         let step = dt.min(0.06) * self.settings.speed;
         self.time += if dt > 0.4 { 0. } else { dt * self.settings.speed };
@@ -565,6 +662,7 @@ impl Window {
         }
         self.keys(ui, v);
         let screen = ui.max_rect();
+        let vertical = self.settings.vertical;
         let d = Canvas::new(ui, &self.settings);
         let cursor = ui
             .input(|i| i.pointer.hover_pos().filter(|_| i.focused && !i.pointer.any_down()))
@@ -587,15 +685,29 @@ impl Window {
                 planes: Some(planes),
                 pulse,
                 connected: v.status.phase == Phase::Connected,
-                target: Some(d.xy(crate::home::CENTER_X + self.side.x * 78., 220.)),
+                target: Some(if vertical {
+                    d.xy(224., 273.)
+                } else {
+                    d.xy(crate::home::CENTER_X + self.side.x * 78., 220.)
+                }),
             },
         );
-        self.header(ui, frame, &d, v, screen);
-        let mut layer = ui.new_child(UiBuilder::new().id_salt("content").max_rect(screen));
+        let mut main = ui.new_child(UiBuilder::new().id_salt("main-surface").max_rect(screen));
+        if self.sort_open.is_some() {
+            main.disable();
+        }
+        if vertical {
+            self.tall_header(&mut main, frame, &d, v, screen)
+        } else {
+            self.header(&main, frame, &d, v, screen);
+        }
+        let mut layer = main.new_child(UiBuilder::new().id_salt("content").max_rect(screen));
         if self.popup.is_some() {
             layer.disable();
         }
-        self.sidebar(&layer, &d);
+        if !vertical {
+            self.sidebar(&layer, &d);
+        }
         let leave = self.page != self.target;
         let reduced = self.settings.reduced;
         if leave && (self.page_age >= 0.105 || reduced) {
@@ -611,20 +723,34 @@ impl Window {
             (self.page_age / 0.34).min(1.)
         };
         let content = d
-            .shift(self.side.x * 78. + if leaving { -42. } else { 38. } * (1. - t).powi(3), 0.)
+            .shift(
+                (if vertical { 0. } else { self.side.x * 78. }) + if leaving { -42. } else { 38. } * (1. - t).powi(3),
+                0.,
+            )
             .fade((t * 1.6).min(1.));
         if leaving {
             layer.disable();
         }
-        match self.page {
-            Page::Home => self.home(&layer, &content, v),
-            Page::Servers | Page::Stars => self.servers(&mut layer, &content, v, false),
-            Page::Stats => self.stats(&layer, &content, v),
-            Page::Settings => self.preferences(&layer, &content, v),
-            Page::About => self.about(&layer, &content, v),
+        if vertical {
+            self.tall_page(&mut layer, &content, v, screen);
+        } else {
+            match self.page {
+                Page::Home => self.home(&layer, &content, v),
+                Page::Servers | Page::Stars => self.servers(&mut layer, &content, v, false),
+                Page::Stats => self.stats(&layer, &content, v),
+                Page::Settings => self.preferences(&layer, &content, v),
+                Page::About => self.about(&layer, &content, v),
+            }
         }
         if let Some(popup) = self.popup {
-            self.dialog(ui, &d, v, popup, screen);
+            if vertical {
+                self.tall_dialog(&mut main, &d, v, popup, screen);
+            } else {
+                self.dialog(&mut main, &d, v, popup, screen);
+            }
+        }
+        if let Some(scope) = self.sort_open {
+            self.sort_menu(ui, &d, v, scope, screen);
         }
         self.overlays(&d, screen);
         self.wave.draw(&d.p, screen);
@@ -648,6 +774,8 @@ impl Window {
             || (v.status.phase == Phase::Connected
                 && (self.rate_age < 0.44 || self.roll_age < 0.26 || self.phase_age < 1.));
         let live_backdrop = self.settings.decor > 0.001 && !self.settings.reduced && !self.settings.eco;
+        // Visible button decorations request their own frames, even if the
+        // background is off. No busy loop for pages without animated marks.
         if self.native.dragging() || live_backdrop || (fast && !self.settings.eco) {
             ui.ctx().request_repaint();
         } else {
@@ -665,7 +793,19 @@ impl Window {
 impl eframe::App for Window {
     fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         let v = controller::read(&self.shared);
-        self.tray.show_phase(v.status.phase);
+        self.tray.show_phase(&v.status, &crate::device_ui::caption(&v));
+        if !ctx.input(|i| i.focused) {
+            self.device.mask();
+        }
+        if let Some(token) = self.checks.tick(&v, ctx.input(|i| i.pointer.any_down())) {
+            self.send(Action::CancelMeasure(token));
+        }
+        if let Some(request) = self.checks.take_request() {
+            self.send(request);
+        }
+        if self.hidden && v.status.phase.is_active() {
+            ctx.request_repaint_after(Duration::from_secs(15));
+        }
         if self.requests.quit.load(Ordering::SeqCst) {
             if self.closing.is_none() {
                 self.save();
@@ -688,6 +828,12 @@ impl eframe::App for Window {
             self.navigate(Page::Servers);
             self.notify("Маршрут не восстановлен. Проверьте выбор серверов и состояние службы.", true);
         }
+        if self.requests.device.swap(false, Ordering::SeqCst) {
+            self.open(Popup::Device);
+        }
+        if self.requests.routing.swap(false, Ordering::SeqCst) {
+            self.open(Popup::Routing);
+        }
         if self.requests.show.swap(false, Ordering::SeqCst) {
             self.hidden = false;
             ctx.send_viewport_cmd(ViewportCommand::Visible(true));
@@ -696,12 +842,17 @@ impl eframe::App for Window {
         }
         if std::mem::take(&mut self.close_clicked) {
             self.hidden = true;
+            if self.popup == Some(Popup::Device) {
+                self.dismiss();
+            }
             self.save();
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
         }
-        self.observe(&v, Instant::now());
+        self.observe(&v, Instant::now(), ctx.input(|i| i.viewport().minimized == Some(true)));
         if std::mem::take(&mut self.clear_link_history) {
             crate::edit::clear_history(ctx);
+            crate::device_ui::clear_history(ctx);
+            TextEdit::store_state(ctx, Id::unique("routing-secret"), Default::default());
         }
     }
     fn raw_input_hook(&mut self, _: &Context, input: &mut RawInput) {
@@ -723,6 +874,8 @@ impl eframe::App for Window {
         }
         if self.hidden || ui.input(|i| i.viewport().minimized == Some(true)) {
             self.native.suspend();
+            self.power_fx.hide();
+            self.impact = Spring::default();
             self.mask.clear();
             self.last = Instant::now();
             return;

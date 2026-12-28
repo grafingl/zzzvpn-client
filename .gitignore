@@ -1,3 +1,7 @@
 /target
 /dist
 /node_modules
+
+*.zzzfp
+*.zzzfp-*.new
+

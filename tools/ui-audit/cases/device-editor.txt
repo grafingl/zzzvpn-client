@@ -1,0 +1,84 @@
+reset
+reduced
+wait 820
+page 4
+wait 400
+move 640 108
+down
+up
+move 1091 548
+wait 230
+shot via-settings
+move 263 330
+down
+up
+move 1091 548
+wait 230
+shot editor
+move 497 181
+down
+up
+move 1091 548
+wait 230
+shot media
+move 852 180
+down
+up
+move 1091 548
+wait 230
+shot gpu
+move 557 275
+down
+up
+move 1091 548
+wait 230
+shot limits
+esc
+wait 300
+close
+fp-open
+wait 330
+move 293 376
+down
+up
+move 1091 548
+wait 230
+shot save
+esc
+wait 300
+move 718 375
+down
+up
+move 1091 548
+wait 230
+shot load
+esc
+wait 320
+move 810 324
+down
+up
+move 1091 548
+wait 230
+shot nothing
+close
+fp-open
+wait 330
+move 549 467
+down
+up
+move 1091 548
+wait 230
+shot create
+move 300 180
+down
+up
+move 1091 548
+wait 230
+wait 230
+move 540 359
+down
+up
+move 1091 548
+wait 230
+shot field
+wait 550

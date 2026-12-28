@@ -1,0 +1,82 @@
+reset
+no-decor
+move 992 185
+wait 1200
+shot calm-0
+wait 5000
+shot calm-5
+wait 5000
+shot calm-10
+wait 5000
+shot calm-15
+move 451 227
+swipe 691 211 1450
+shot slow-right
+swipe 471 235 215
+shot fast-left
+swipe 688 238 195
+shot fast-right
+swipe 516 218 690
+wait 317
+shot resting
+move 490 207
+down
+wait 92
+shot left-origin
+up
+move 740 200
+shot left-travel
+wait 420
+shot connecting
+wait 2155
+shot confirmed
+wait 560
+shot online
+move 662 219
+tap
+move 968 271
+shot right-origin
+wait 405
+shot right-travel
+wait 710
+shot off
+move 549 271
+down
+wait 580
+shot held
+swipe 822 348 220
+up
+move 973 230
+wait 1190
+shot cancelled-drag
+key space
+keyup space
+wait 364
+shot keyboard-space
+esc
+keyup esc
+wait 355
+shot cancelled-key
+wait 1010
+ctrlenter
+ctrlenterup
+wait 410
+shot keyboard-ctrl
+wait 2540
+shot online-key
+ctrlrotate
+ctrlrotateup
+wait 1080
+shot tall
+move 153 300
+tap
+move 413 625
+wait 191
+shot tall-left
+wait 1230
+shot tall-off
+ctrlrotate
+ctrlrotateup
+wait 824
+shot wide
+wait 322

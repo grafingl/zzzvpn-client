@@ -1,0 +1,52 @@
+reset
+no-decor
+move 909 190
+wait 850
+toggle
+wait 345
+shot external
+wait 2540
+shot external-online
+pair 1 3
+wait 318
+shot double
+wait 2860
+pair 3 1
+wait 312
+shot swapped
+wait 2831
+mode proxy
+wait 352
+shot proxy
+wait 2868
+mode tun
+wait 298
+shot tun
+wait 2930
+select 2
+wait 381
+shot server
+wait 2788
+fault
+wait 178
+shot fault
+wait 646
+esc
+keyup esc
+wait 471
+shot red
+toggle
+wait 375
+shot retrying
+wait 3003
+shot reconnected
+page 1
+wait 640
+mode proxy
+wait 3149
+page 0
+wait 613
+shot return-home
+wait 490
+shot return-later
+wait 340

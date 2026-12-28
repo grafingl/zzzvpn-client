@@ -1,0 +1,150 @@
+shot idle-0 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=72.2
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=1.994 t=00:00:00
+shot idle-1 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.1
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=2.327 t=00:00:00
+shot idle-2 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.1
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=2.661 t=00:00:00
+shot idle-3 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=2.995 t=00:00:00
+shot idle-4 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=3.328 t=00:00:00
+shot idle-5 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=3.662 t=00:00:00
+shot idle-6 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=3.995 t=00:00:00
+shot idle-7 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=4.329 t=00:00:00
+shot idle-8 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=4.663 t=00:00:00
+shot idle-9 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=4.996 t=00:00:00
+shot idle-10 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=5.330 t=00:00:00
+shot idle-11 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=5.664 t=00:00:00
+shot idle-12 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=5.997 t=00:00:00
+shot idle-13 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=6.331 t=00:00:00
+shot idle-14 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=6.664 t=00:00:00
+shot idle-15 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=6.998 t=00:00:00
+shot idle-16 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=7.332 t=00:00:00
+shot idle-17 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=7.665 t=00:00:00
+shot idle-18 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=7.999 t=00:00:00
+shot idle-19 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=8.332 t=00:00:00
+shot idle-20 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=8.666 t=00:00:00
+shot idle-21 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=9.000 t=00:00:00
+shot idle-22 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=9.333 t=00:00:00
+shot idle-23 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=9.667 t=00:00:00
+shot idle-24 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=10.001 t=00:00:00
+shot idle-25 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=10.334 t=00:00:00
+shot idle-26 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=10.668 t=00:00:00
+shot idle-27 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=11.001 t=00:00:00
+shot idle-28 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=11.335 t=00:00:00
+shot idle-29 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=11.669 t=00:00:00
+shot idle-30 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=12.002 t=00:00:00
+shot idle-31 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=12.336 t=00:00:00
+shot hover page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=13.123 t=00:00:00
+shot hold page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=13.564 t=00:00:00
+shot hold2 page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=14.044 t=00:00:00
+shot starting page=Главная modal=None state=Connecting A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=15.045 t=00:00:00
+shot starting2 page=Главная modal=None state=Connecting A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=15.579 t=00:00:00
+shot connected page=Главная modal=None state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=17.647 t=00:00:00
+shot connected2 page=Главная modal=None state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=18.221 t=00:00:01
+shot stopping page=Главная modal=None state=Disconnecting A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=18.742 t=00:00:00
+shot stopping2 page=Главная modal=None state=Disconnecting A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=19.223 t=00:00:00
+shot stopped page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=19.956 t=00:00:00
+shot cancelled page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=21.771 t=00:00:00
+shot fault page=Главная modal=Some(Fault) state=Failed A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=72.5
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=22.171 t=00:00:00
+shot fault2 page=Главная modal=Some(Fault) state=Failed A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=23.266 t=00:00:00
+shot fault-home page=Главная modal=None state=Failed A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=23.879 t=00:00:00
+shot fault-motion page=Главная modal=None state=Failed A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=false animation_s=24.320 t=00:00:00
+shot reduced page=Главная modal=None state=Failed A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=true animation_s=25.201 t=00:00:00
+shot reduced2 page=Главная modal=None state=Failed A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=true animation_s=25.961 t=00:00:00
+shot reduced3 page=Главная modal=None state=Failed A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+    portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+    order=[101, 102, 103, 104] hidden_groups={} chosen=[Original, Original, Original, Original, Original] pending=false sound_off=true focused=false force_reduced=true animation_s=26.722 t=00:00:00

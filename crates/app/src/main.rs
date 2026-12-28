@@ -4,17 +4,25 @@
 #![windows_subsystem = "windows"]
 
 #[cfg(windows)]
+mod accents;
+#[cfg(windows)]
 mod art;
 #[cfg(windows)]
 mod audio;
 #[cfg(windows)]
 mod backdrop;
 #[cfg(windows)]
+mod checks;
+#[cfg(windows)]
 mod clock;
+#[cfg(windows)]
+mod compact;
 #[cfg(windows)]
 mod controller;
 #[cfg(windows)]
 mod demo;
+#[cfg(windows)]
+mod device_ui;
 #[cfg(windows)]
 mod edit;
 #[cfg(windows)]
@@ -24,15 +32,25 @@ mod groups;
 #[cfg(windows)]
 mod home;
 #[cfg(windows)]
+mod layout;
+#[cfg(windows)]
 mod login;
+#[cfg(windows)]
+mod marquee;
 #[cfg(windows)]
 mod mask;
 #[cfg(windows)]
 mod metrics;
 #[cfg(windows)]
+mod order;
+#[cfg(windows)]
 mod pages;
 #[cfg(windows)]
 mod physics;
+#[cfg(windows)]
+mod power_fx;
+#[cfg(windows)]
+mod routing_ui;
 #[cfg(windows)]
 mod settings;
 #[cfg(windows)]

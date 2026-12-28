@@ -28,28 +28,8 @@ pub fn place<'a>(row: &'a Row, _v: &'a View) -> (&'a str, &'a str, &'a str) {
         ("", name, if row.subscription.is_some() { "Подписка" } else { "Личный сервер" })
     }
 }
-pub fn fit(d: &Canvas, x: f32, y: f32, w: f32, text: &str, sz: f32, c: Ink) {
-    let font = FontId::new(sz * d.k * d.font, FontFamily::Name("speed".into()));
-    let mut job = eframe::egui::text::LayoutJob::simple_singleline(text.to_owned(), font, c);
-    job.sections[0].format.italics = true;
-    job.wrap = eframe::egui::epaint::text::TextWrapping::truncate_at_width((w - 3.) * d.k);
-    let g = d.p.layout_job(job);
-    d.p.galley(LC.anchor_size(d.xy(x, y), g.size()).min, g, c);
-}
 impl Window {
-    pub fn delay(&self, row: &Row, v: &View) -> Option<u32> {
-        if v.double {
-            return if row.is_selected { v.status.latency_ms } else { None };
-        }
-        if self.demo {
-            Some(crate::demo::SERVERS[row.id as usize - 1].1)
-        } else if row.is_selected {
-            v.status.latency_ms
-        } else {
-            None
-        }
-    }
-    fn entrance(&self, delay: f32) -> f32 {
+    pub(crate) fn entrance(&self, delay: f32) -> f32 {
         if self.settings.reduced { 1. } else { ((self.page_age - delay) * 3.95).clamp(0., 1.) }
     }
     pub fn home(&mut self, ui: &Ui, d: &Canvas, v: &View) {
@@ -82,10 +62,11 @@ impl Window {
         };
         let core = self.body("core", Kind::Core);
         let mut machine = d.clone();
-        let p = toggle.pose;
+        let p = crate::power_fx::face_pose(v, &toggle);
         machine.o = d.xy(x + p.delta.x, y + p.delta.y);
         machine.k *= radius / 111. * (p.scale() + self.impact.x * 0.055) * (1. - 0.28 * (1. - t).powi(2));
         machine.font = 1.;
+        self.update_power(ui, &machine, &toggle, v, phase);
         self.mechanism(&machine, phase, ink, p, core);
         let pose = self.body("signal", Kind::Text);
         let a = d.shift(pose.delta.x, pose.delta.y + 16. * (1. - self.entrance(0.055)).powi(2));
@@ -147,17 +128,21 @@ impl Window {
         }
         let card = d.shift(0., 36. * (1. - self.entrance(0.105)).powi(3));
         self.quick(ui, &card, v);
+        self.device_shortcut(ui, d, v, d.rect(176., 363., 184., 46.));
+        let route_card =
+            if crate::device_ui::split(v) { d.rect(784., 363., 213., 46.) } else { d.rect(784., 370., 213., 36.) };
+        self.route_shortcut(ui, d, v, route_card);
         self.footer(ui, d, v);
     }
 
-    fn mechanism(&self, d: &Canvas, phase: Phase, ink: Ink, p: Pose, core: Pose) {
-        let moving = !self.settings.reduced && !self.settings.eco;
+    pub(crate) fn mechanism(&self, d: &Canvas, phase: Phase, ink: Ink, p: Pose, core: Pose) {
+        let moving = !self.settings.reduced;
         let online = phase == Phase::Connected;
         let starting = phase == Phase::Connecting;
         let stop = phase == Phase::Disconnecting;
         let broken = phase == Phase::Failed;
         let angle = p.angle + if moving && (starting || stop) { self.spin * 0.085 } else { 0. };
-        let age = self.phase_age;
+        let age = if self.power_fx.show_transition() { self.phase_age } else { 10. };
         let burst = if online && moving { (-age * 8.).exp() * (age * 24.).sin() } else { 0. };
         let lit = if online { LIME } else { ink };
         let dark = rgb(0x0a0a0c);
@@ -170,6 +155,7 @@ impl Window {
         let mut face = d.clone();
         face.c = Palette::new(false);
         dial(&face, lit, angle, p.hover, starting, online, if moving { self.time } else { 0. });
+        self.power_fx.paint(&face, phase);
         d.ring(0., 0., 82., 1., rgb(0x38383c));
         d.arc(0., 0., 81., -2.95, 1.9, 1.3, alpha(PURE, 0.14));
         d.arc(0., 0., 81., 0.18, 1.95, 1.4, dark);
@@ -224,12 +210,11 @@ impl Window {
             start += len;
         }
         if online {
-            if moving && age < 0.75 {
+            if moving && !self.settings.eco && age < 0.75 {
                 let t = age / 0.75;
                 d.arc(0., 0., 110., -PI * 1.1 + t * TAU, 0.48, 7.2, alpha(PURE, (PI * t).sin()));
             }
-            d.stripes(66., -84., 2, 9., BLACK);
-            d.stripes(66., -83., 2, 7.8, YELLOW);
+            self.accents.connected_marks(d);
         }
         let x = (core.delta.x - p.delta.x) * 0.46;
         let y = (core.delta.y - p.delta.y) * 0.46 - 3. + core.lag * 0.46;
@@ -258,10 +243,7 @@ impl Window {
                 if online { 14.6 } else { 16.3 },
             );
         }
-        for i in 0..3 {
-            let x = -13. + i as f32 * 9.;
-            d.poly(&[(x, 66.), (x + 1.6, 62.), (x + 8., 62.), (x + 6.4, 66.)], lit);
-        }
+        self.accents.power(d, lit);
     }
 
     pub fn protocol_badge(&mut self, ui: &Ui, d: &Canvas, row: &Row, x: f32, y: f32, width: f32) -> bool {
@@ -349,7 +331,8 @@ impl Window {
             {
                 let cy = y + if i == 0 { -separation } else { separation };
                 let r = d.rect(mid - 280., cy - 27., 590., 54.);
-                let t = self.hit(ui, d, ("route", i), r, Kind::Card, label);
+                let selection = if row.is_some() { d.rect(mid - 280., cy - 27., 347., 54.) } else { r };
+                let t = self.hit(ui, d, ("route", i), selection, Kind::Card, label);
                 let a = d.shift(t.pose.delta.x * 0.55, t.pose.delta.y * 0.6);
                 a.plate(r.translate(t.pose.delta * d.k * 0.55), 18., if t.over() { d.c.raised } else { d.c.plate }, 3.);
                 d.dot(x, cy, 7., d.c.plate);
@@ -357,19 +340,41 @@ impl Window {
                 a.fill(a.rect(mid - 265., cy - 13., 95., 26.), 13., if d.c.light { BLACK } else { YELLOW });
                 a.title(mid - 218., cy, label, 13. / d.font.max(1.), if d.c.light { WHITE } else { BLACK }, CC);
                 if let Some(row) = row {
-                    let (code, country, city) = place(row, v);
-                    self.assets.flag(&a, code, mid - 128., cy, 42.);
+                    let (code, _, _) = place(row, v);
+                    self.assets.flag(&a, code, mid - 138., cy, 37.);
                     let mut text = a.clone();
-                    text.font = text.font.min(1.05);
-                    let name = if code.is_empty() { country.to_string() } else { format!("{country} · {city}") };
-                    fit(&text, mid - 90., cy - 9., 222., &name, 15.1, d.c.text);
-                    fit(&text, mid - 90., cy + 11., 210., v.source(row), 13., d.c.muted);
-                    self.protocol_badge(ui, &a, row, mid + 136., cy, 102.);
+                    text.font = text.font.min(1.07);
+                    self.marquee(
+                        ui,
+                        &text,
+                        ("home-route", i),
+                        (mid - 110., cy - 10., 174.),
+                        &row.name,
+                        15.4,
+                        d.c.text,
+                        true,
+                        t.over(),
+                    );
+                    self.marquee(
+                        ui,
+                        &text,
+                        ("home-source", i),
+                        (mid - 110., cy + 11., 174.),
+                        v.source(row),
+                        12.8,
+                        d.c.muted,
+                        true,
+                        t.res.has_focus(),
+                    );
+                    self.protocol_badge(ui, &a, row, mid + 70., cy, 80.);
+                    self.ping(ui, d, v, row, crate::checks::home_role(v, row), d.rect(mid + 154., cy - 21., 108., 42.));
                 } else {
                     a.label(mid - 125., cy, "Выберите сервер", 16., d.c.warning, LC);
                 }
                 a.icon(Icon::Chevron, mid + 277., cy, 16., d.c.muted, t.pose.angle);
-                if t.clicked() && !matches!(self.popup, Some(Popup::Details(_))) {
+                let arrow =
+                    self.hit(ui, d, ("route-arrow", i), d.rect(mid + 263., cy - 23., 45., 46.), Kind::Nav, label);
+                if (t.clicked() || arrow.clicked()) && !matches!(self.popup, Some(Popup::Details(_))) {
                     self.open(Popup::Pick(role));
                 }
             }
@@ -392,7 +397,8 @@ impl Window {
                 self.audio.play(Cue::Pick);
             }
             let delay = v.status.latency_ms.map_or("—".into(), |v| format!("{v} мс"));
-            d.label(mid, 588., format!("Весь маршрут   /   {delay}"), 13., d.c.muted, CC);
+            let suffix = if connected { "   ·   действующее соединение" } else { "" };
+            d.label(mid, 588., format!("Весь маршрут   /   {delay}{suffix}"), 13., d.c.muted, CC);
             return;
         }
         let single = d.shift(0., progress * 18.);
@@ -406,7 +412,7 @@ impl Window {
                 return;
             }
             let t = self.hit(ui, d, "empty-add", d.rect(mid - 242., y - 34., 484., 68.), Kind::Card, "Добавить сервер");
-            d.plate(t.rect, 23., if t.over() { YELLOW } else { d.c.plate }, 6.);
+            self.accents.card(d, t.rect, 23., if t.over() { YELLOW } else { d.c.plate }, 6.);
             let a = d.shift(t.pose.delta.x, t.pose.delta.y);
             a.icon(Icon::Plus, mid - 179., y, 24., if t.over() || d.c.light { BLACK } else { YELLOW }, t.pose.angle);
             a.title(mid - 142., y - 8., "Добавить сервер", 21., if t.over() { BLACK } else { d.c.text }, LC);
@@ -425,19 +431,38 @@ impl Window {
             return;
         };
         let r = d.rect(mid - 318., y - 36., 636., 72.);
-        let t = self.hit(ui, d, "quick", r, Kind::Card, "Быстрый выбор сервера");
+        let t = self.hit(ui, d, "quick", d.rect(mid - 318., y - 36., 295., 72.), Kind::Card, "Быстрый выбор сервера");
         let p = t.pose;
-        d.plate(t.rect, 23., if t.over() { d.c.raised } else { d.c.plate }, 6. + p.hover * 3. - p.press * 5.);
+        self.accents.card(
+            d,
+            r.translate(p.delta * d.k),
+            23.,
+            if t.over() { d.c.raised } else { d.c.plate },
+            6. + p.hover * 3. - p.press * 5.,
+        );
         let a = d.shift(p.delta.x, p.delta.y + p.lag * 0.44);
-        let (code, country, city) = place(row, v);
+        let (code, country, _) = place(row, v);
         self.assets.flag(&a, code, mid - 267., y, 54.);
-        fit(&a, mid - 219., y - 11., 190., country, 25., d.c.text);
-        let secondary = if code.is_empty() { v.source(row).to_owned() } else { format!("{city} · {}", v.source(row)) };
-        fit(&a, mid - 219., y + 13., 190., &secondary, 13.4, d.c.muted);
-        let delay = self.delay(row, v);
+        self.marquee(ui, &a, "home-country", (mid - 219., y - 12., 190.), country, 23., d.c.text, true, t.over());
+        let secondary =
+            if code.is_empty() { v.source(row).to_owned() } else { format!("{} · {}", row.name, v.source(row)) };
+        self.marquee(
+            ui,
+            &a,
+            "home-city",
+            (mid - 219., y + 14., 190.),
+            &secondary,
+            13.4,
+            d.c.muted,
+            true,
+            t.res.has_focus(),
+        );
         let info = self.protocol_badge(ui, &a, row, mid - 20., y, 99.);
-        a.bars(mid + 98., y, 21., delay);
-        a.title(mid + 136., y, delay.map_or("—".into(), |n| format!("{n} мс")), 16. / d.font.max(1.), d.c.text, LC);
+        self.ping(ui, d, v, row, crate::checks::home_role(v, row), d.rect(mid + 86., y - 23., 120., 46.));
+        if let Some(ms) = v.status.latency_ms {
+            d.label(mid, 571., format!("Действующий маршрут   /   {ms} мс"), 13.4, d.c.muted, CC);
+        }
+        let arrow = self.hit(ui, d, "quick-arrow", d.rect(mid + 262., y - 26., 52., 52.), Kind::Nav, "Выбор сервера");
         let star =
             self.hit(ui, d, ("star-main", row.id), d.rect(mid + 207., y - 24., 52., 48.), Kind::Toggle, "Избранное");
         let on = self.settings.stars.contains(&row.id);
@@ -453,7 +478,7 @@ impl Window {
         self.tooltip(&star, if on { "Убрать из избранного" } else { "В избранное" });
         if star.clicked() {
             self.star(row.id);
-        } else if t.clicked() && !info {
+        } else if (t.clicked() || arrow.clicked()) && !info {
             self.open(Popup::Quick);
         }
     }
@@ -498,6 +523,10 @@ impl Window {
         if stats.clicked() {
             self.navigate(Page::Stats);
         }
+        self.address(ui, a, v, mode);
+    }
+    pub(crate) fn address(&mut self, ui: &Ui, a: &Canvas, v: &View, mode: &str) {
+        let d = a;
         let pose = self.body("address", Kind::Text);
         let b = a.shift(pose.delta.x, pose.delta.y);
         let t = self.hit(ui, &b, "mask", b.rect(1040., 599., 36., 38.), Kind::Toggle, "Показать или скрыть IP");

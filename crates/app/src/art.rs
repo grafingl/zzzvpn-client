@@ -126,6 +126,16 @@ pub struct Canvas {
 impl Canvas {
     pub fn new(ui: &Ui, s: &Settings) -> Self {
         let bounds = ui.max_rect();
+        if s.vertical {
+            let k = (bounds.width() / 448.).min(1.55).min(bounds.height() / 505.);
+            return Self {
+                p: ui.painter().clone(),
+                k,
+                o: pos2(bounds.center().x - 224. * k, bounds.top()),
+                c: Palette::new(s.light),
+                font: s.scale,
+            };
+        }
         let k = (bounds.width() / 1120.).min(bounds.height() / 700.);
         Self {
             p: ui.painter().clone(),
@@ -158,14 +168,17 @@ impl Canvas {
     pub fn border(&self, r: Rect, rad: f32, width: f32, c: Ink) {
         self.p.rect_stroke(r, rad * self.k, Stroke::new(width * self.k, c), StrokeKind::Inside);
     }
-    pub fn plate(&self, r: Rect, rad: f32, c: Ink, depth: f32) {
+    pub(crate) fn plate_surface(&self, r: Rect, rad: f32, c: Ink, depth: f32) {
         let k = self.k;
         let edge = if self.c.light { alpha(BLACK, 0.82) } else { rgb(0x080809) };
         let base = depth.max(0.) * k;
         self.p.rect_filled(r.translate(vec2(base * 0.52, base)).expand(1.05 * k), rad * k, edge);
         self.fill(r, rad, c);
         self.border(r, rad, 1.1, alpha(self.c.text, if self.c.light { 0.17 } else { 0.115 }));
-        if r.width() > 340. * k && r.height() > 66. * k {
+    }
+    pub fn plate(&self, r: Rect, rad: f32, c: Ink, depth: f32) {
+        self.plate_surface(r, rad, c, depth);
+        if r.width() > 340. * self.k && r.height() > 66. * self.k {
             let at = Self { o: r.max, ..self.clone() };
             at.stripes(-55., -9., 4, 5.6, alpha(if c == YELLOW { BLACK } else { self.c.text }, 0.22));
         }

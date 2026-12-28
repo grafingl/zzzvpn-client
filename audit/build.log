@@ -1,0 +1,179 @@
+Finished `test` profile [unoptimized] target(s) in 7.73s
+running 47 tests
+test audio::play_every_sample ... ignored, requires a Windows playback device
+test audio::typing_respects_levels_and_does_not_queue_bursts ... ok
+test art::accents_are_bounded_continuous_and_fixed_in_reduced_mode ... ok
+test clock::overlay::no_cover_outside_clock_bounds ... ok
+test backdrop::tests::parallel_slashes_separate ... ok
+test controller::subscription_test::https_profile_roundtrip ... ignored, Local TLS provider, requires PYTHON with cryptography
+test controller::captions_do_not_echo_links ... ok
+test controller::routing_import_never_uses_subscription_parser_or_provider_agent ... ok
+test controller::save_failure_does_not_replace_the_choice_or_touch_the_servers ... ok
+test checks::tests::one_group_all_ids_cancel_no_jump_no_cross_context ... ok
+test edit::typing_requires_an_edit_and_never_uses_character_identity ... ok
+test checks::tests::generation_key_excludes_replaced_or_deleted_nodes_and_new_route ... ok
+test groups::filters_keep_provider_order_and_restore_source_sequence_independently ... ok
+test audio::check_embedded_samples ... ok
+test groups::tests::insertion_slots_never_target_manual_entries ... ok
+test controller::tests::delayed_download_cannot_overwrite_a_newer_result ... ok
+test controller::tests::no_fallback_on_active_failed_or_unknown_route ... ok
+test groups::tests::missing_fields_are_not_invented ... ok
+test groups::saved_sort_modes_do_not_mix_entry_exit_or_general_lists ... ok
+test backdrop::tests::cursor_is_local_and_planes_return_smoothly ... ok
+test marquee::ends_pause_and_manual_input_does_not_restart_the_name ... ok
+test mask::tests::scope_clips_immediately_and_never_reveals_all ... ok
+test layout::placement_caps_size_and_origin_after_monitor_changes ... ok
+test login::tests::four_combinations_and_no_reconnect_on_open ... ok
+test mask::tests::short_sweep_has_a_soft_edge ... ok
+test physics::no_window_write_when_position_is_unchanged ... ok
+test metrics::counter_reset_is_not_a_spike ... ok
+test physics::resize_tests::slow_size_change_accumulates_and_speed_matters ... ok
+test physics::resize_tests::translation_and_dpi_do_not_stretch ... ok
+test login::tests::late_service_bounded_wait_and_manual_cancel ... ok
+test metrics::frame_timing_cannot_inflate_traffic ... ok
+test order::unavailable_is_last_even_in_reverse_and_ties_are_stable ... ok
+test physics::tests::stable_and_frame_independent ... ok
+test physics::resize_tests::all_edges_settle_and_reverse ... ok
+test physics::tests::reversal_keeps_momentum ... ok
+test checks::tests::large_subscription_is_split_without_losing_hidden_rows_or_accepting_old_replies ... ok
+test settings::fresh_settings_and_saved_choices ... ok
+test widgets::slider_roundtrips_without_nested_context_locks ... ok
+test storage::dpapi_route_roundtrip ... ok
+test controller::subscription_lifecycle_keeps_agent_metadata_and_selection ... ok
+test storage::previous_profile_is_opt_in_and_never_overwritten ... ok
+test clock::tests::regional_fractional_offsets_follow_utc ... ok
+test clock::tests::clock_uses_utc_and_dynamic_rules ... ok
+test groups::large_directory_cache_is_scoped_by_search_and_source ... ok
+test storage::encrypted_routing_snapshot_is_independent_and_survives_reload ... ok
+test edit::same_frame_and_mask_do_not_change_request ... ok
+test demo::policy_and_mode_are_separate_from_confirmation ... ok
+test result: ok. 45 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 2.72s
+running 81 tests
+test failure::tests::only_network_problems_are_retried ... ok
+test failure::tests::recognizes_core_messages ... ok
+test config::tests::unsupported_traffic_is_rejected_instead_of_leaking ... ok
+test country::tests::flags ... ok
+test config::tests::listens_only_locally ... ok
+test country::tests::names ... ok
+test config::bypass_is_consistent ... ok
+test config::tests::tunnel_is_enabled_only_in_its_mode ... ok
+test geo::tests::next_service_answers_when_previous_fails ... ok
+test geo::tests::every_answer_format ... ok
+test config::tests::dns_goes_through_vpn ... ok
+test config::tests::user_names_cannot_shadow_builtin_ones ... ok
+test geo::tests::incomplete_answers_are_not_trusted ... ok
+test import::tests::errors_do_not_reveal_secrets ... ok
+test import::tests::invalid_addresses_and_preserved_case ... ok
+test installed::detect_partial_data_and_fresh_without_side_effects ... ok
+test journal::tests::missing_values_are_added ... ok
+test journal::tests::first_recorded_values_win ... ok
+test import::tests::single_link ... ok
+test import::tests::pasted_subscription_body ... ok
+test import::tests::several_lines_of_different_kinds ... ok
+test import::tests::text_around_link ... ok
+test ipc::tests::messages_fit_in_one_line ... ok
+test link::tests::ech_from_dns ... ok
+test link::tests::hysteria2::example_from_requirements ... ok
+test import::tests::explains_why_nothing_was_added ... ok
+test link::tests::hysteria2::fingerprint_formats ... ok
+test ipc::tests::connect_request_is_validated ... ok
+test journal::tests::survives_writing_to_disk ... ok
+test link::tests::shadowsocks::cipher_2022 ... ok
+test link::tests::hysteria2::password_is_required ... ok
+test link::tests::shadowsocks::plugins ... ok
+test link::tests::trojan ... ok
+test link::tests::hysteria2::insecure_is_off_unless_requested ... ok
+test link::tests::shadowsocks::every_way_to_write_credentials ... ok
+test link::tests::vless::other_transports ... ok
+test link::tests::vless::reality ... ok
+test link::tests::hysteria2::broken_protection_settings_are_errors ... ok
+test link::tests::vless::reality_without_key ... ok
+test link::tests::not_links ... ok
+test link::tests::vless::address_in_base64 ... ok
+test link::tests::hysteria2::ports ... ok
+test link::tests::hysteria2::every_parameter ... ok
+test link::tests::tuic ... ok
+test link::tests::vless::websocket_with_early_data_in_path ... ok
+test link::tests::vmess::garbage ... ok
+test link::tests::vmess::numbers_and_missing_fields ... ok
+test link::tests::vless::xhttp_with_extra ... ok
+test profile::tests::new_server_becomes_selected ... ok
+test link::tests::vmess::xray_format ... ok
+test profile::fresh_profile_has_no_route_or_subscriptions ... ok
+test profile::identity_tests::alias_cannot_be_both_hops ... ok
+test link::tests::vmess::v2rayn_format ... ok
+test profile::tests::clock_moved_back ... ok
+test profile::tests::removed_server_does_not_return_after_update ... ok
+test profile::tests::update_keeps_selection_and_position ... ok
+test profile::tests::survives_saving ... ok
+test profile::tests::reorder_by_subscription_id_preserves_hops_and_rows ... ok
+test profile::identity_tests::stable_groups_no_implicit_replacement ... ok
+test profile::tests::deleting_last_server_preserves_subscription_until_explicit_removal ... ok
+test subscription::metadata_tests::parallel_agents_seen_at_loopback_receiver ... ignored, Network tests require an isolated Windows lab
+test server::tests::normalizes_port_and_drops_foreign_fields ... ok
+test server::tests::rejects_service_types_and_broken_addresses ... ok
+test server::tests::unnamed_server_is_shown_by_address ... ok
+test server::tests::validates_when_received_from_another_process ... ok
+test profile::tests::update_schedule ... ok
+test subscription::tests::interval_from_header ... ok
+test routing::database::damaged_or_oversized_protobuf_fails_closed ... ok
+test subscription::tests::base64_list_in_any_dialect ... ok
+test subscription::tests::clash_yaml_with_anchors ... ok
+test timezone::tests::renamed_zones_work_under_both_names ... ok
+test profile::identity_tests::remove_one_of_several_credentials_at_same_endpoint ... ok
+test server::no_udp_route_means_no_second_hop ... ok
+test timezone::tests::known_zones ... ok
+test timezone::tests::shows_offset ... ok
+test subscription::metadata_tests::zero_partial_overflow_and_comments ... ok
+test subscription::tests::plain_list ... ok
+test subscription::tests::rejects_everything_else ... ok
+test server::all_protocol_names_and_details_are_safe ... ok
+test timezone::tests::unknown_zone ... ok
+test subscription::metadata_tests::headers_override_individual_valid_fields ... ok
+test result: ok. 80 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.02s
+running 2 tests
+test real_double_proxy ... ignored, Requires MIHOMO and PYTHON, no service, firewall changes or system proxy
+test route_is_ordered_private_and_fail_closed ... ok
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s
+running 1 test
+test every_link_kind_is_accepted ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.34s
+running 3 tests
+test incompatible_missing_and_unverified_nodes_are_never_measured ... ok
+test candidate_does_not_change_live_chain_and_guarded_exits_cannot_bypass_a ... ok
+test engine_accepts_disconnected_and_active_measurement_slots ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.67s
+running 7 tests
+test github_blob_and_private_origin_stay_distinct_from_feed_compatibility ... ok
+test strict_parsing_and_conflicts ... ok
+test sources_are_independent_and_failed_updates_are_atomic ... ok
+test explicit_domain_cidr_precedence_and_no_udp_fallthrough ... ok
+test disconnected_update_keeps_previous_model_across_restart_until_service_acknowledges ... ok
+test twelve_files_six_cards_normalize_and_make_policy_decisions ... ok
+test core_accepts_all_24_routing_configs ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.40s
+running 14 tests
+test core_process::loopback_metrics ... ignored, set MIHOMO to the pinned Windows binary
+test manager::loss_of_taskbar_coverage_only_changes_presentation ... ok
+test manager::application_needs_matching_interactive_key_and_offset ... ok
+test manager::same_zone_and_rejected_change_are_not_confused ... ok
+test leak_guard::tests::failed_read_never_asserts_blocked ... ok
+test leak_guard::tests::persisted_and_boot_are_distinct_and_cover_both_families ... ok
+test agent::bypass_retains_loopback_only_when_disabled ... ok
+test leak_guard::recovery_tests::offline_removal_is_idempotent_and_preserves_foreign_filters ... ok
+test bootstrap::bootstrap_is_scoped ... ok
+test core_process::active_rules_need_full_ordered_readback ... ok
+test manager::ipc_preserves_hops_and_cancels_stale_intents ... ok
+test removal::tests::a_recovery_record_and_unknown_directory_stop_cleanup ... ok
+test removal::tests::only_known_profile_files_and_matching_startup ... ok
+test leak_guard::recovery_tests::failed_add_delete_or_commit_is_atomic ... ok
+test result: ok. 13 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s
+Doc-tests zzzvpn_core
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Finished `dev` profile [unoptimized] target(s) in 0.54s
+Finished `release` profile [optimized] target(s) in 0.53s
+Finished `release` profile [optimized] target(s) in 27.73s
+Finished `release` profile [optimized] target(s) in 27.43s
+Finished `release` profile [optimized] target(s) in 0.41s
+Finished `release` profile [optimized] target(s) in 0.41s

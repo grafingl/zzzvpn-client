@@ -1,0 +1,95 @@
+reset
+reduced
+wait 1000
+fp-open
+wait 410
+move 260 328
+down
+up
+move 1091 548
+wait 230
+move 553 380
+down
+up
+move 1091 548
+wait 230
+move 824 232
+down
+up
+move 1091 548
+wait 230
+move 657 387
+down
+up
+move 1091 548
+wait 230
+move 748 483
+down
+up
+move 1091 548
+wait 230
+move 544 230
+down
+up
+move 1091 548
+wait 230
+shot compare
+move 546 350
+down
+up
+move 1091 548
+wait 230
+shot replace
+move 369 242
+down
+up
+move 1091 548
+wait 230
+shot accepted
+wait 370
+close
+fp-open
+wait 350
+move 850 329
+down
+up
+move 1091 548
+wait 230
+shot variant
+wait 310
+close
+fp-open
+wait 410
+move 272 329
+down
+up
+move 1091 548
+wait 230
+move 548 276
+down
+up
+move 1091 548
+wait 230
+shot regions
+close
+light
+wait 500
+fp-open
+wait 410
+move 291 328
+down
+up
+move 1091 548
+wait 230
+move 527 179
+down
+up
+move 1091 548
+wait 230
+move 540 388
+down
+up
+move 1091 548
+wait 230
+shot rtc
+wait 340

@@ -2,7 +2,9 @@
 param(
     [string]$MakeNSIS = 'makensis.exe',
     [string]$CoreArchive,
-    [switch]$Tests
+    [switch]$Tests,
+    [switch]$IsolatedWindowsTests,
+    [string]$OutputDirectory
 )
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
@@ -18,7 +20,11 @@ $manifest=Get-Content Cargo.toml -Raw
 if($manifest -notmatch '(?m)^version = "(\d+\.\d+\.\d+)"'){throw 'Missing app version'}
 $version=$Matches[1]
 $displayVersion=$version -replace '\.0$','' 
-$dist=Join-Path $PWD "dist/$version"
+$dist=if($OutputDirectory){
+    [IO.Path]::GetFullPath($OutputDirectory, $PWD.Path)
+}else{
+    Join-Path $PWD "dist/$version-audit"
+}
 $stage=Join-Path $dist ("stage-"+[guid]::NewGuid().ToString('N'))
 $files=Join-Path $stage 'files'
 New-Item $files -ItemType Directory -Force | Out-Null
@@ -40,8 +46,14 @@ if($Tests){
     $env:MIHOMO=$engine
     cargo test --workspace --locked
     if($LASTEXITCODE){throw 'Tests failed'}
-    cargo test -p zzzvpn-service --locked loopback_metrics -- --ignored
-    if($LASTEXITCODE){throw 'Loopback traffic test failed'}
+    if($IsolatedWindowsTests){
+        cargo test -p zzzvpn-core --locked -- --ignored
+        if($LASTEXITCODE){throw 'Network tests failed'}
+        cargo test -p zzzvpn-app --locked https_profile_roundtrip -- --ignored
+        if($LASTEXITCODE){throw 'HTTPS test failed'}
+        cargo test -p zzzvpn-service --locked loopback_metrics -- --ignored
+        if($LASTEXITCODE){throw 'Loopback traffic test failed'}
+    }
     cargo fmt --all --check
     if($LASTEXITCODE){throw 'Formatting failed'}
     cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -54,7 +66,7 @@ if($env:CARGO_BUILD_TARGET){$target=Join-Path $target $env:CARGO_BUILD_TARGET}
 Copy-Item "$target/release/zzzvpn-app.exe" "$files/$name.exe"
 Copy-Item "$target/release/zzzvpn-service.exe" "$files/$name Service.exe"
 Copy-Item installer/mihomo-LICENSE.txt "$files/mihomo-LICENSE.txt"
-Copy-Item README.md,ASSETS.md -Destination $files
+Copy-Item README.md,DEVICE.md,ASSETS.md -Destination $files
 $licenses=New-Item "$files/licenses" -ItemType Directory
 Copy-Item crates/app/assets/audio/*.txt,crates/app/assets/fonts/*.txt,crates/app/assets/flags-MIT.txt -Destination $licenses
 "mihomo $coreVersion (unmodified) https://github.com/MetaCubeX/mihomo/tree/$coreVersion" | Set-Content "$files/mihomo-SOURCE.txt"

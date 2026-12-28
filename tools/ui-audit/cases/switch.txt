@@ -1,0 +1,99 @@
+reset
+wait 513
+pair 1 3
+toggle
+wait 2866
+move 760 478
+down
+up
+move 1088 680
+wait 889
+shot pinga
+move 760 540
+down
+up
+move 1088 680
+wait 879
+shot pingb
+move 517 469
+wait 490
+shot name
+wheel -144
+wait 545
+shot manual
+shiftwheel -80
+wait 390
+releasekeys
+shot manual2
+move 1080 681
+wait 305
+shot manual3
+move 448 481
+down
+up
+move 1091 688
+wait 495
+shot pick-entry
+move 773 165
+down
+up
+move 1080 681
+wait 549
+shot sort-entry
+move 427 199
+down
+up
+move 535 581
+down
+up
+move 1080 681
+wait 464
+shot sorted
+move 770 244
+down
+up
+move 1080 681
+wait 821
+shot group-a
+wait 685
+shot group-a-done
+close
+modal import
+wait 490
+typepaste https://subscription.invalid/sample
+wait 461
+shot draft
+move 894 30
+down
+up
+move 1080 681
+wait 890
+shot preserved
+ctrlrotate
+ctrlrotateup
+wait 777
+shot restored
+esc
+wait 366
+shot restore-pair
+page 1
+wait 617
+move 272 194
+down
+up
+type Герман
+wait 261
+shot input
+key back
+keyup back
+wait 238
+shot edit
+ctrlrotate
+ctrlrotateup
+wait 630
+shot search
+esc
+wait 420
+shot clean
+move 1074 636
+wait 403

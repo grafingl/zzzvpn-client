@@ -1,0 +1,27 @@
+reset
+move 1074 650
+wait 588
+toggle
+wait 409
+fault
+wait 276
+shot fault
+wait 853
+shot fault2
+esc
+wait 610
+shot fault-clear
+portrait
+wait 935
+light
+modal error
+wait 649
+shot fault-v
+size 364 524
+wait 572
+shot fault-small
+move 139 453
+scroll -667
+wait 733
+shot fault-lower
+wait 385

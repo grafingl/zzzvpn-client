@@ -22,6 +22,8 @@ pub enum Failure {
     DamagedInstallation,
     #[error("Не удалось запустить VPN. Перезагрузите компьютер и попробуйте снова")]
     CoreNotStarted,
+    #[error("Ядро не подтвердило профиль маршрутизации. Проверьте правила, базы и режим защиты.")]
+    Routing,
 }
 
 impl Failure {

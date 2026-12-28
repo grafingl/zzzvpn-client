@@ -1,0 +1,30 @@
+    Finished `test` profile [unoptimized] target(s) in 0.56s
+     Running unittests src\main.rs
+
+running 14 tests
+test power_fx::model::tests::a_bend_entrains_only_nearby_particles ... ok
+test power_fx::model::tests::held_pointer_makes_room_then_releases_the_flow ... near_mean_displacement=14.107 hole_frames=90/90 refill_frames=231/234
+ok
+test power_fx::model::tests::local_interaction_is_directional_and_the_shock_reaches_the_opposite_edge ... edge_wave_arrival_ms=700.0 remote_acceleration_peak=781.99
+ok
+test power_fx::model::tests::stopped_window_overshoots_but_a_steady_drag_settles ... window_start=-7.2045 cruise=0.0004 braking=7.1982 end=-0.0001
+ok
+test power_fx::tests::all_three_opaque_foreground_marks_survive_forces_and_transitions ... ok
+test power_fx::tests::bounded_vertices_and_stroke_clearance_in_all_phases ... mask_frames=1800 vertices=3763796 max_link_ratio=1.255 spring_peak=2.200
+ok
+test power_fx::tests::damping_shortens_trails_and_oscillations ... wake_points=11 fast_max_length=12.137 settled_max_length=3.696
+ok
+test power_fx::tests::egui_same_frame_tap_and_popup_blocking ... ok
+test power_fx::tests::external_commands_pair_swaps_mode_changes_and_no_replay ... ok
+test power_fx::tests::fixed_one_step_per_frame_and_no_pointer_jump_after_rotation ... ok
+test power_fx::tests::idle_never_stalls_repeats_or_locks_the_lanes ... idle_s=15 min_mean_step_250ms=5.362 min_distance_from_first=5.824 cross=7 distinct_speeds=55
+ok
+test power_fx::tests::one_local_press_one_acknowledgement_and_only_real_seals ... ok
+test power_fx::tests::pause_reduced_disabled_and_eco_are_independent ... full_particles=90 eco_particles=43 full_triangles=1812 eco_triangles=640
+ok
+test power_fx::tests::same_motion_at_30_60_and_120_hz ... hz=30 samples=39600 max_error=0.000000 rms=0.000000
+hz=60 samples=39600 max_error=0.000000 rms=0.000000
+ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 56 filtered out; finished in 1.97s
+

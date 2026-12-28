@@ -1,0 +1,34 @@
+reset
+no-decor
+move 1040 606
+wait 1160
+shot idle1
+wait 1180
+shot idle2
+wait 1440
+shot idle3
+move 510 198
+wait 411
+shot hover
+down
+wait 151
+shot touch
+up
+move 1074 590
+wait 330
+shot wave
+wait 310
+shot starting
+wait 2510
+shot on
+wait 1920
+shot on2
+fault
+wait 640
+esc
+wait 710
+shot error
+portrait
+wait 712
+shot tall
+wait 210

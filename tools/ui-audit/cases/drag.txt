@@ -1,0 +1,60 @@
+reset
+pair 1 3
+page 1
+wait 730
+move 225 279
+down
+up
+move 1091 688
+wait 602
+move 225 383
+down
+up
+move 1091 688
+wait 624
+shot collapsed
+move 195 524
+down
+move 195 505
+move 195 448
+move 195 379
+move 195 335
+move 195 302
+move 195 267
+wait 300
+shot drag
+up
+move 1091 688
+wait 710
+shot moved
+move 959 279
+down
+up
+move 1091 688
+wait 582
+shot menu
+move 683 496
+down
+up
+move 1091 688
+wait 780
+shot moved-down
+close
+move 862 279
+down
+up
+down
+up
+move 1091 688
+wait 220
+shot refreshing
+wait 2210
+shot refreshed
+top
+wait 610
+shot entry
+edge
+wait 511
+shot exit
+close
+wait 390

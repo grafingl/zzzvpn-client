@@ -1,0 +1,5 @@
+Demo cycles 5
+Demo cycles 10
+Demo cycles 15
+Demo cycles 20
+Demo resource sampling finished. Tray hand-off and clean exit verified.

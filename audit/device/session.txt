@@ -1,0 +1,213 @@
+Только симуляция ZZZvpn. Показания сети и Windows вымышлены.
+
+device / shot home page=Главная modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=71.2
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device / shot library page=Главная modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=72.2
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device / shot enable page=Главная modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=72.9
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device / shot settings page=Настройки modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.2
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device / shot connected page=Главная modal=None state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device / shot active page=Главная modal=Some(Device) state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device / shot check page=Главная modal=Some(Device) state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=65.4
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device / shot light page=Главная modal=Some(Device) state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=57.7
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device / shot portrait page=Главная modal=None state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=68.1
+portrait=true scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[448.0 926.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device / shot tall page=Главная modal=Some(Device) state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=70.1
+portrait=true scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[448.0 926.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device / shot tall-settings page=Настройки modal=None state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=73.7
+portrait=true scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[448.0 926.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-after / shot during page=Главная modal=None state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=73.8
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-after / shot during-table page=Главная modal=Some(Device) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=65.3
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-after / shot protocols page=Главная modal=Some(Device) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-after / shot web page=Главная modal=Some(Device) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-after / shot returned page=Главная modal=None state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Restored report_rows=36
+
+device-after / shot after-table page=Главная modal=Some(Device) state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Restored report_rows=36
+
+device-after / shot narrow-table page=Главная modal=Some(Device) state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=69.2
+portrait=true scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[448.0 926.0]
+device_enabled=true library=1 report=Restored report_rows=36
+
+device-after / shot narrow-current page=Главная modal=Some(Device) state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=75.0
+portrait=true scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[448.0 926.0]
+device_enabled=true library=1 report=Restored report_rows=36
+
+device-after / shot narrow-before page=Главная modal=Some(Device) state=Disconnected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=75.0
+portrait=true scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[448.0 926.0]
+device_enabled=true library=1 report=Restored report_rows=36
+
+device-editor / shot via-settings page=Настройки modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=71.9
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-editor / shot editor page=Настройки modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=72.1
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-editor / shot media page=Настройки modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-editor / shot gpu page=Настройки modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-editor / shot limits page=Настройки modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-editor / shot save page=Настройки modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-editor / shot load page=Настройки modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-editor / shot nothing page=Настройки modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-editor / shot create page=Настройки modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-editor / shot field page=Настройки modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-variants / shot compare page=Главная modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=72.3
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-variants / shot replace page=Главная modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=73.6
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-variants / shot accepted page=Главная modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-variants / shot variant page=Главная modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-variants / shot regions page=Главная modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-variants / shot rtc page=Главная modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=70.8
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-life / shot enabled page=Главная modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=72.6
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Off report_rows=0
+
+device-life / shot first page=Главная modal=None state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-life / shot online page=Главная modal=Some(Device) state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-life / shot read page=Главная modal=Some(Device) state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=67.4
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-life / shot revealed page=Главная modal=Some(Device) state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-life / shot masked page=Главная modal=Some(Device) state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.1
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-life / shot stop-profile page=Главная modal=Some(Device) state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-life / shot stopped page=Главная modal=Some(Device) state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-life / shot after page=Главная modal=None state=Connected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=75.0
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-life / shot manual page=Главная modal=Some(Device) state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.7
+portrait=false scale=1 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-scale / shot settings-plus page=Настройки modal=None state=Disconnected A=None B=Some(1) double=false mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=71.5
+portrait=false scale=1.2 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=false library=1 report=Off report_rows=0
+
+device-scale / shot double page=Главная modal=None state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=74.9
+portrait=false scale=1.2 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-scale / shot wide page=Главная modal=Some(Device) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=false login=false auto=false FPS=70.0
+portrait=false scale=1.2 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[1120.0 700.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-scale / shot tall page=Главная modal=Some(Device) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=65.4
+portrait=true scale=1.2 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[448.0 926.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-scale / shot actions page=Главная modal=Some(Device) state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=75.0
+portrait=true scale=1.2 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[448.0 926.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-scale / shot tall-settings page=Настройки modal=None state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=73.0
+portrait=true scale=1.2 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[448.0 926.0]
+device_enabled=true library=1 report=Partial report_rows=36
+
+device-scale / shot home page=Главная modal=None state=Connected A=Some(1) B=Some(3) double=true mode=Tun groups=4 rows=10 tab=0 theme=true login=false auto=false FPS=75.0
+portrait=true scale=1.2 results= sort=None query_chars=0 content_chars=0 profiles=0 route=false viewport=[448.0 926.0]
+device_enabled=true library=1 report=Partial report_rows=36

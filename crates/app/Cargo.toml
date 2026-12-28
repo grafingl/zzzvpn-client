@@ -7,6 +7,7 @@ license.workspace = true
 [target.'cfg(windows)'.dependencies]
 zzzvpn-core.workspace = true
 serde_json.workspace = true
+zeroize = "1"
 serde.workspace = true
 raw-window-handle = "0.6"
 png = "0.18"
@@ -18,7 +19,7 @@ egui-wgpu = {version = "0.38",default-features = false,features = ["windows-pres
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wgpu"] }
 tray-icon = { version = "0.29", default-features = false }
 windows-sys = { workspace = true, features = [
-    "Win32_Foundation", "Win32_Networking_WinSock", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_System_LibraryLoader",
+    "Win32_UI_Controls_Dialogs","Win32_Foundation", "Win32_Networking_WinSock", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_System_LibraryLoader",
     "Win32_Security","Win32_UI_Shell","Win32_System_Registry","Win32_System_Com","Win32_System_SystemInformation","Win32_System_Console","Win32_Graphics_Gdi",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem","Win32_Globalization","Win32_UI_HiDpi","Win32_Graphics_Dwm",

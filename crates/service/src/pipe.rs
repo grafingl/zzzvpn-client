@@ -25,6 +25,7 @@ use zzzvpn_core::ipc::{self, MAX_MESSAGE, Request};
 use crate::manager::Handle;
 use crate::session::{UserSession, token_user};
 use crate::win::{check, wide};
+use zzzvpn_core::device::journal::Owner;
 
 /// Группа Windows: все, кто вошёл в систему за этим компьютером.
 const INTERACTIVE_USERS: &str = "IU";
@@ -72,22 +73,19 @@ fn serve(pipe: OwnedHandle, id: u64, manager: &Handle) -> io::Result<()> {
             return Ok(());
         }
         // Windows сообщает, кто подключился, только после чтения первого сообщения.
-        if !is_current_user(&writer, false)? {
-            return Err(io::ErrorKind::PermissionDenied.into());
+        if !line.ends_with('\n') {
+            return Err(io::ErrorKind::InvalidData.into());
         }
-
         let request: Request = serde_json::from_str(&line)?;
-        if matches!(request, Request::SetProtection { .. }) && !is_current_user(&writer, true)? {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        let mut answer = serde_json::to_vec(&manager.request(id, request))?;
+        let owner = current_user(&writer, matches!(request, Request::SetProtection { .. }))?;
+        let mut answer = serde_json::to_vec(&manager.request_for(id, owner, request))?;
         answer.push(b'\n');
         writer.write_all(&answer)?;
     }
 }
 
 /// Команды принимаются только от того, кто сейчас работает за компьютером.
-fn is_current_user(pipe: &File, elevated: bool) -> io::Result<bool> {
+fn current_user(pipe: &File, elevated: bool) -> io::Result<Owner> {
     // SAFETY: олицетворение снимается сразу после получения токена, до любых других действий.
     let token = unsafe {
         check(ImpersonateNamedPipeClient(pipe.as_raw_handle()))?;
@@ -121,10 +119,23 @@ fn is_current_user(pipe: &File, elevated: bool) -> io::Result<bool> {
             check(CheckTokenMembership(token.as_raw_handle(), sid.as_mut_ptr().cast(), &mut member))?;
         }
         if elevation.TokenIsElevated == 0 || member == 0 {
-            return Ok(false);
+            return Err(io::ErrorKind::PermissionDenied.into());
         }
     }
-    Ok(token_user(&token)? == UserSession::active()?.user)
+    use windows_sys::Win32::Security::{GetTokenInformation, TokenSessionId};
+    let (mut session, mut length) = (0u32, 0u32);
+    unsafe {
+        check(GetTokenInformation(
+            token.as_raw_handle(),
+            TokenSessionId,
+            (&raw mut session).cast(),
+            size_of::<u32>() as u32,
+            &mut length,
+        ))?;
+    }
+    let actor = Owner { sid: token_user(&token)?, session };
+    // SID and session are both derived from the pipe token, never supplied by a request.
+    UserSession::matching(&actor, false).map(|s| s.owner())
 }
 
 /// Создаёт канал. Полный доступ — у самой Windows, чтение и запись — у `client`, по сети

@@ -7,6 +7,9 @@ use zzzvpn_core::APP_NAME;
 #[serde(default)]
 pub struct Settings {
     pub light: bool,
+    pub vertical: bool,
+    pub bounds: [Option<crate::layout::Bounds>; 2],
+    pub order: [crate::order::Order; 5],
     pub expanded: bool,
     pub pinned: bool,
     pub scale: f32,
@@ -41,6 +44,9 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             light: false,
+            vertical: true,
+            bounds: Default::default(),
+            order: Default::default(),
             expanded: false,
             pinned: true,
             scale: 1.,
@@ -120,6 +126,18 @@ impl Settings {
         let tmp = file.with_extension("tmp");
         fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
         fs::rename(tmp, file)
+    }
+}
+
+#[test]
+fn portrait_is_default_and_saved_orientation_wins() {
+    assert!(Settings::default().vertical);
+    let old: Settings = serde_json::from_str(r#"{"light":true}"#).unwrap();
+    assert!(old.vertical && old.light);
+    for vertical in [false, true] {
+        let saved = Settings { vertical, ..Default::default() };
+        let reloaded: Settings = serde_json::from_slice(&serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert_eq!(reloaded.vertical, vertical);
     }
 }
 

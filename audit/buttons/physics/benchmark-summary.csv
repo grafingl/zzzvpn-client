@@ -1,0 +1,9 @@
+build,phase,intervals,median_fps,p95_frame_ms,p99_frame_ms,mean_fps,median_wgpu_wait_ms,SetWindowPos_count,median_SetWindowPos_us,drag_frames,max_requested_wait_ms,median_frame_ms,median_home_us,p95_home_us
+after,free,807,74.94,13.47,13.53,74.94,12.7,0,0.0,0,0,13.343,162.9,185.2
+after,held,810,74.95,13.47,13.58,74.93,12.71,0,0.0,810,0,13.342,164.0,175.51
+after,moving,810,74.94,13.47,13.54,74.94,12.5,810,159.0,810,0,13.345,157.4,188.66
+after,released,810,74.95,13.47,13.56,74.94,12.7,0,0.0,0,0,13.342,165.0,185.47
+before,free,809,74.95,13.48,13.55,74.94,12.78,0,0.0,0,0,13.342,62.4,73.52
+before,held,810,74.94,13.46,13.52,74.94,12.78,0,0.0,810,0,13.344,62.0,68.64
+before,moving,810,74.95,13.46,13.51,74.93,12.6,810,165.0,810,0,13.343,63.0,71.5
+before,released,808,74.95,13.47,13.54,74.94,12.77,0,0.0,0,0,13.343,64.0,72.6

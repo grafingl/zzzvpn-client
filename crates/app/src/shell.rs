@@ -30,7 +30,7 @@ impl Window {
             self.audio.play(Cue::Switch(mode == Mode::Tun));
         }
     }
-    fn mode_pill(&mut self, ui: &Ui, d: &Canvas, x: f32, v: &View) {
+    pub(crate) fn mode_pill(&mut self, ui: &Ui, d: &Canvas, x: f32, v: &View) {
         let selected = self.pending_mode.map_or(v.mode, |p| p.0);
         let busy = self.pending_mode.is_some() || v.status.phase == Phase::Connecting;
         let p = self.body("mode-pill", Kind::Nav);
@@ -100,7 +100,15 @@ impl Window {
         }
         let show_mode = self.page == Page::Home;
         if show_mode && self.popup.is_none() {
-            self.mode_pill(ui, top, width - 394., v);
+            top.label(
+                width - 510.,
+                30.,
+                crate::clock::home_label(&v.status, self.demo),
+                14. / d.font.max(1.),
+                d.c.text,
+                Align2::CENTER_CENTER,
+            );
+            self.mode_pill(ui, top, width - 435., v);
         }
         if self.popup.is_none() && v.status.protection != Protection::Off {
             let text = if v.applying { "Проверка защиты…" } else { v.status.protection.label() };
@@ -123,7 +131,8 @@ impl Window {
                 top.label((left + width - 211.) * 0.5, 30., text, 13. / d.font.max(1.), ink, Align2::CENTER_CENTER);
             }
         }
-        let end = if show_mode { width - 403. } else { width - 211. };
+        self.turn_button(ui, top, top.rect(width - 244., 10., 39., 39.));
+        let end = if show_mode { width - 444. } else { width - 251. };
         let drag = top.rect(start, 6., end - start, 54.);
         let bar = ui.interact(drag, Id::unique("title-drag"), Sense::click_and_drag());
         if bar.double_clicked() {
@@ -155,7 +164,7 @@ impl Window {
             self.resize(ui, screen, frame);
         }
     }
-    fn resize(&mut self, ui: &Ui, r: Rect, frame: &eframe::Frame) {
+    pub(crate) fn resize(&mut self, ui: &Ui, r: Rect, frame: &eframe::Frame) {
         let Some(p) = ui.input(|i| i.pointer.hover_pos()) else { return };
         if r.shrink(5.).contains(p) || !r.contains(p) {
             return;
@@ -285,27 +294,48 @@ impl Window {
     }
     pub fn overlays(&self, d: &Canvas, screen: Rect) {
         let center = Align2::CENTER_CENTER;
-        if let Some(t) = &self.toast {
+        if let Some(t) = &self.toast
+            && (self.popup.is_none()
+                || t.error && matches!(self.popup, Some(Popup::Pick(_) | Popup::Quick | Popup::Details(_))))
+            && self.sort_open.is_none()
+        {
             let n = if self.settings.reduced { 1. } else { (t.age * 5.).min(1.).min((4.5 - t.age) * 5.) };
-            let below = matches!(self.page, Page::Servers | Page::Stars) && self.popup.is_none();
-            let a = d.shift(
-                0.,
-                (if below { 570. + 82. * (1. - n).powi(3) } else { -82. * (1. - n).powi(3) })
-                    + 3.5 * (n * std::f32::consts::PI).sin(),
-            );
-            let w = (t.text.chars().count() as f32 * 8.7 * d.font + 66.).clamp(280., 720.);
-            let r = a.rect(560. - w / 2., 64., w, 56.);
-            a.plate(r, 21., if t.error { rgb(0x5c1118) } else { BLACK }, 6.);
-            a.icon(
-                if t.error { Icon::Warn } else { Icon::Info },
-                585. - w / 2.,
-                92.,
-                21.,
-                if t.error { RED } else { YELLOW },
-                0.,
-            );
-            let g = a.p.layout(t.text.clone(), FontId::proportional(14. * d.k * d.font), WHITE, (w - 65.) * d.k);
-            a.p.galley(center.anchor_size(a.xy(575., 92.), g.size()).min, g, WHITE);
+            if self.settings.vertical {
+                let w = 404.;
+                let g = d.p.layout(t.text.clone(), FontId::proportional(14. * d.k * d.font), WHITE, (w - 54.) * d.k);
+                let h = g.size().y / d.k + 24.;
+                let r = d.rect(22., screen.height() / d.k - h - 15., w, h);
+                d.plate(r, 18., if t.error { rgb(0x5c1118) } else { BLACK }, 4.);
+                d.icon(
+                    if t.error { Icon::Warn } else { Icon::Info },
+                    46.,
+                    screen.height() / d.k - h / 2. - 15.,
+                    18.,
+                    YELLOW,
+                    0.,
+                );
+                d.p.galley(r.left_top() + vec2(42., 12.) * d.k, g, WHITE);
+            } else {
+                let below = matches!(self.page, Page::Servers | Page::Stars | Page::Home) && self.popup.is_none();
+                let a = d.shift(
+                    0.,
+                    (if below { 570. + 82. * (1. - n).powi(3) } else { -82. * (1. - n).powi(3) })
+                        + 3.5 * (n * std::f32::consts::PI).sin(),
+                );
+                let w = (t.text.chars().count() as f32 * 8.7 * d.font + 66.).clamp(280., 720.);
+                let r = a.rect(560. - w / 2., 64., w, 56.);
+                a.plate(r, 21., if t.error { rgb(0x5c1118) } else { BLACK }, 6.);
+                a.icon(
+                    if t.error { Icon::Warn } else { Icon::Info },
+                    585. - w / 2.,
+                    92.,
+                    21.,
+                    if t.error { RED } else { YELLOW },
+                    0.,
+                );
+                let g = a.p.layout(t.text.clone(), FontId::proportional(14. * d.k * d.font), WHITE, (w - 65.) * d.k);
+                a.p.galley(center.anchor_size(a.xy(575., 92.), g.size()).min, g, WHITE);
+            }
         }
         if let Some((r, text)) = &self.tip {
             let g = d.p.layout(
@@ -314,7 +344,7 @@ impl Window {
                 WHITE,
                 (screen.width() - 48. * d.k).min(510. * d.k),
             );
-            let size = g.size() + vec2(26., 15.) * d.k;
+            let size = (g.size() + vec2(26., 15.) * d.k).min(screen.size() - vec2(16., 16.));
             let pos = if r.center().y < screen.top() + 72. * d.k {
                 r.center_bottom() + vec2(-size.x * 0.5, 6. * d.k)
             } else if r.left() < d.xy(110., 0.).x {
@@ -326,7 +356,7 @@ impl Window {
             let bounds = Rect::from_min_size(pos, size);
             d.plate(bounds, 11., BLACK, 3.);
             d.border(bounds, 11., 1., alpha(WHITE, 0.24));
-            d.p.galley(center.anchor_size(bounds.center(), g.size()).min, g, WHITE);
+            d.p.with_clip_rect(bounds.shrink(4. * d.k)).galley(bounds.min + vec2(13., 7.) * d.k, g, WHITE);
         }
     }
 }

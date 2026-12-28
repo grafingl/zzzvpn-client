@@ -1,0 +1,38 @@
+reset
+scale 1.2
+zoom 1.5
+wait 1200
+shot dpi-home
+pair 1 3
+wait 670
+shot dpi-double
+top
+wait 476
+shot dpi-entry
+edge
+wait 446
+shot dpi-exit
+close
+page 1
+wait 649
+shot dpi-servers
+portrait
+wait 949
+shot dpi-tall
+page 0
+wait 646
+shot dpi-thome
+modal import
+wait 593
+shot dpi-import
+close
+light
+wait 371
+route 0
+wait 505
+shot dpi-happ
+close
+page 4
+wait 638
+shot dpi-prefs
+wait 350

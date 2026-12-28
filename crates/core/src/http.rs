@@ -11,7 +11,7 @@ const MAX_BODY: u64 = 10 << 20;
 
 /// Удостоверяющие центры: список Mozilla и те, которым доверяет эта Windows.
 /// Вторые нужны, если защищённый трафик проверяет антивирус.
-static TRUSTED: LazyLock<RootCerts> = LazyLock::new(|| {
+pub(crate) static TRUSTED: LazyLock<RootCerts> = LazyLock::new(|| {
     let system = rustls_native_certs::load_native_certs().certs;
     let known = webpki_root_certs::TLS_SERVER_ROOT_CERTS;
     let certificates: Vec<_> =
@@ -72,6 +72,20 @@ pub enum FetchError {
     Auth,
     Unavailable,
     TooLarge,
+}
+/// Only the reserved HTTPS destinations are allowed. Following a redirect
+/// could move the service request into an application-specific DIRECT rule.
+pub fn exit_answer(agent: &Agent, url: &str) -> Option<String> {
+    if !crate::geo::SERVICES.contains(&url) {
+        return None;
+    }
+    let mut response = agent.get(url).config().max_redirects(0).build().call().ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let mut body = String::new();
+    response.body_mut().as_reader().take(65537).read_to_string(&mut body).ok()?;
+    (body.len() <= 65536).then_some(body)
 }
 pub fn get(agent: &Agent, url: &str, header: &str) -> Option<Page> {
     fetch(agent, url, header).ok()

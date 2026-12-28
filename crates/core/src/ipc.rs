@@ -9,7 +9,9 @@ use crate::server::Server;
 use crate::timezone::CurrentZone;
 
 /// Ограничение на размер одного сообщения.
-pub const MAX_MESSAGE: usize = 1 << 20;
+pub const MAX_MESSAGE: usize = 16 << 20;
+/// Separate capability because the user-facing version stays 1.0.
+pub const DEVICE_PROTOCOL: u8 = 1;
 
 /// Права, с которыми нужно открывать каналы службы: чтение и запись без права создавать
 /// свои копии канала. С обычным набором прав Windows откажет в доступе.
@@ -38,6 +40,35 @@ pub enum Request {
         mode: Mode,
         route: crate::server::Route,
         bypass_lan: bool,
+    },
+    ConnectConfigured {
+        mode: Mode,
+        route: crate::server::Route,
+        bypass_lan: bool,
+        routing: Option<Box<crate::routing::Selection>>,
+        catalog: Vec<crate::probe::Node>,
+    },
+    /// A legacy service must reject this request instead of silently ignoring the profile.
+    ConnectDevice {
+        mode: Mode,
+        route: crate::server::Route,
+        bypass_lan: bool,
+        routing: Option<Box<crate::routing::Selection>>,
+        catalog: Vec<crate::probe::Node>,
+        device: Box<crate::device::Activation>,
+    },
+    SetDevice {
+        device: Option<Box<crate::device::Activation>>,
+    },
+    CheckDevice,
+    ApplyRouting {
+        routing: Option<Box<crate::routing::Selection>>,
+    },
+    Measure {
+        batch: crate::probe::Batch,
+    },
+    CancelMeasure {
+        token: u64,
     },
     SetProtection {
         enabled: bool,
@@ -99,7 +130,7 @@ pub enum ClockState {
     Same,
     Covered,
     AlreadyHidden,
-    Preserved,
+    InApp,
     Restoring,
 }
 impl ClockState {
@@ -107,15 +138,68 @@ impl ClockState {
         matches!(self, Self::Waiting | Self::Covered | Self::AlreadyHidden | Self::Restoring)
     }
 }
+/// Independent of the taskbar presentation. Applied requires an interactive readback.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ZoneResult {
+    #[default]
+    Unknown,
+    Applied,
+    Rejected,
+    Unverified,
+    NoSnapshot,
+    Changed,
+}
+impl ZoneResult {
+    pub fn reason(self) -> Option<&'static str> {
+        match self {
+            Self::Unknown | Self::Applied => None,
+            Self::Rejected => Some("Windows не приняла параметры пояса выхода. Проверьте диагностику."),
+            Self::Unverified => Some("Не удалось подтвердить пояс в сеансе пользователя."),
+            Self::NoSnapshot => Some("Не удалось сохранить исходный пояс. Смена отменена."),
+            Self::Changed => Some("Windows сменила пояс после подключения. Проверьте диагностику."),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClockReport {
+    #[serde(default)]
+    pub expected: Option<String>,
+    #[serde(default)]
+    pub interactive: Option<CurrentZone>,
+    #[serde(default)]
+    pub zone: ZoneResult,
     pub generation: u64,
     pub state: ClockState,
     pub home: Option<crate::journal::SavedTimezone>,
 }
 
+/// Only existing local row IDs. No server links or proxy credentials in status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoveredRoute {
+    pub sequence: u64,
+    pub entry: Option<u64>,
+    pub exit: u64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
+    #[serde(default)]
+    pub device_protocol: u8,
+    #[serde(default)]
+    pub recovered_route: Option<RecoveredRoute>,
+    #[serde(default)]
+    pub device: crate::device::report::Report,
+    #[serde(default)]
+    pub device_error: Option<String>,
+    #[serde(default)]
+    pub routing_rejected: bool,
+    #[serde(default)]
+    pub active_routing: Option<crate::routing::Stamp>,
+    #[serde(default)]
+    pub routing_error: Option<String>,
+    #[serde(default)]
+    pub measurement: Option<crate::probe::Progress>,
     #[serde(default)]
     pub clock: ClockReport,
     pub phase: Phase,

@@ -1,0 +1,29 @@
+power frames 32 different annulus 32 small clusters min/median 14 19.0 long clusters min/median 2 4.0 bright pixels min 244 lime max 0 body/icon 1 1
+static reduced.png identical frames 3
+power hover/hold colours neutral
+power 2039 frames · press, seal, fault, side 5 1 1 0
+idle-eco frames 24 different annulus 24 small clusters min/median 7 15.0 long clusters min/median 2 4.0 bright pixels min 118 lime max 0 body/icon 1 1
+static static-1.png identical frames 3
+idle-eco hover/hold colours neutral
+idle-eco 1872 frames · press, seal, fault, side 3 1 1 0
+power-guard 923 frames · press, seal, fault, side 0 0 0 0
+static frozen-1.png identical frames 2
+power-modes 2203 frames · press, seal, fault, side 2 7 1 5
+power-physics 2983 frames · press, seal, fault, side 7 2 0 0
+origins [(-79.622, -9.61), (80.199, 0.42), (-28.305, 51.221), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (-80.183, 1.631)]
+wake min/max -7904.549 7928.301
+power-focus 1416 frames · press, seal, fault, side 8 1 0 0
+verify frames 2982 min mark pixels 15 frame lag 1 confirmed
+No background · idle hashes [annulus, housing, icon, caption] [1139, 1, 1, 1]
+window span 284 right drag -3.745 brake 3.24 end 0.033
+movie frames 1393 min mark pixels 36 frame lag 1 confirmed
+video frames 1116 duplicates 0
+window span 284 right drag -2.68 brake 2.302 end 0.025
+client frames 43 different annulus 43 small clusters min/median 14 19.0 long clusters min/median 2 4.0 bright pixels min 251 lime max 0 body/icon 1 1
+client fitted period 3.142 s · mean delay 0.3483 s · min/max amplitude 2.935 3.003
+demo frames 43 different annulus 43 small clusters min/median 10 14.0 long clusters min/median 2 4.0 bright pixels min 178 lime max 0 body/icon 1 1
+demo fitted period 3.148 s · mean delay 0.3559 s · min/max amplitude 2.923 3.008
+static frame-000.png identical frames 9
+demo-reduced static 9 frames, no mark displacement
+setup fitted period 3.136 s · mean delay 0.3497 s · min/max amplitude 3.169 3.367
+setup-reduced static 9 frames, no mark displacement

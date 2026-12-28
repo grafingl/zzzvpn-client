@@ -1,0 +1,6 @@
+Finished `test` profile [unoptimized] target(s) in 4.48s
+test accents::tests::strokes_slow_to_zero_at_both_ends ... ok
+test accents::tests::accents_are_bounded_continuous_and_fixed_in_reduced_mode ... ok
+test accents::tests::original_cadence_is_frame_rate_independent_and_wraps ... ok
+test accents::tests::every_frame_has_three_opaque_marks_six_slashes_and_four_card_strokes ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 46 filtered out; finished in 0.09s

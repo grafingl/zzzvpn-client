@@ -1,0 +1,67 @@
+reset
+pair 1 3
+toggle
+wait 3150
+move 756 479
+down
+up
+move 1060 665
+wait 845
+shot probe-a
+move 753 542
+down
+up
+move 1080 666
+wait 1020
+shot probe-b
+move 368 482
+down
+up
+move 1080 666
+wait 539
+shot entry
+move 635 298
+down
+up
+move 1080 660
+wait 627
+shot entry-detail
+esc
+wait 444
+shot detail-back
+close
+move 377 544
+down
+up
+move 1080 660
+wait 476
+shot exit
+move 636 525
+down
+up
+move 1080 660
+wait 560
+shot exit-detail
+close
+close
+wait 466
+shot still-active
+page 1
+wait 602
+move 229 279
+down
+up
+move 1080 667
+wait 499
+move 735 276
+down
+up
+move 1080 661
+wait 610
+shot collapsed-ping
+portrait
+wait 612
+shot after-rotation
+wait 652
+shot results
+wait 334

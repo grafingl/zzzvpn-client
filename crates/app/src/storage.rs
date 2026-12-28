@@ -156,3 +156,88 @@ fn dpapi_route_roundtrip() {
     fs::remove_file(store.file).unwrap();
     fs::remove_dir(dir).unwrap();
 }
+
+#[test]
+fn encrypted_routing_snapshot_is_independent_and_survives_reload() {
+    use zzzvpn_core::routing::{Library, Plan, Policy, load_with};
+    let dir = std::env::temp_dir().join(format!(
+        "ZZZvpn-Audit-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let storage = Storage { file: dir.join("servers.dat") };
+    let mut profile = Profile::default();
+    let input = include_str!("../../core/tests/fixtures/routing/HAPP/DEFAULT.DEEPLINK");
+    let mut entry = load_with(input, None, |url, _| {
+        Ok(if url.ends_with("/geoip.dat") {
+            include_bytes!("../../core/tests/fixtures/routing/HAPP/geoip.dat").to_vec()
+        } else {
+            include_bytes!("../../core/tests/fixtures/routing/HAPP/geosite.dat").to_vec()
+        })
+    })
+    .unwrap();
+    entry.source = Some("https://source.example/private?identity=synthetic-secret".into());
+    let id = profile.routing.install(entry.clone(), None).unwrap();
+    profile.routing.enabled = Some(id);
+    storage.save(&profile).unwrap();
+    let raw = fs::read(&storage.file).unwrap();
+    for secret in ["synthetic-secret", "RoscomVPN", "youtube", "geoip.dat"] {
+        assert!(!raw.windows(secret.len()).any(|s| s == secret.as_bytes()));
+    }
+    let restored = storage.load().unwrap();
+    assert_eq!(restored.routing.selected().unwrap().stamp(), profile.routing.selected().unwrap().stamp());
+    let mut bad = entry.clone();
+    bad.bundle.data.ips.pop();
+    assert!(Plan::compile(&bad.bundle, Policy { allow_lan: true, kill_switch: false }).is_err());
+    assert_eq!(storage.load().unwrap().routing.enabled, Some(id));
+    let mut final_profile = restored;
+    final_profile.routing.remove(id, true).unwrap();
+    storage.save(&final_profile).unwrap();
+    assert_eq!(storage.load().unwrap().routing.profiles, Library::default().profiles);
+    fs::remove_file(storage.file).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn legacy_upgrade_and_device_settings_survive_reopen_without_server_changes() {
+    use zzzvpn_core::device::{Field, Mode, Rule};
+    let dir = std::env::temp_dir().join(format!(
+        "ZZZvpn-device-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let storage = Storage { file: dir.join("servers.dat") };
+    let mut original = Profile::default();
+    original.add_servers(vec![zzzvpn_core::link::parse("trojan://synthetic@127.0.0.1:443#EXAMPLE").unwrap()]);
+    let mut old = serde_json::to_value(&original).unwrap();
+    old.as_object_mut().unwrap().remove("device");
+    fs::write(&storage.file, encrypt(&serde_json::to_vec(&old).unwrap()).unwrap()).unwrap();
+    let mut upgraded = storage.load().unwrap();
+    assert_eq!(upgraded, original);
+    assert!(!upgraded.device.enabled && !upgraded.device.browser_consent);
+    let list = &mut upgraded.device;
+    list.enabled = true;
+    list.browser_consent = true;
+    let profile = list.entries.get_mut(&1).unwrap();
+    profile.name = "Local-private-fixture".into();
+    profile.regions.insert("CA".into(), "fr-CA".into());
+    let mut rule = Rule::with(Mode::Manual, Field::Location);
+    rule.value = "48.20834 12.01234 4000".into();
+    profile.rules.insert(Field::Location, rule);
+    profile.rules.insert(Field::Rects, Rule::with(Mode::Round, Field::Rects));
+    profile.rules.get_mut(&Field::Date).unwrap().pinned = true;
+    list.validate().unwrap();
+    storage.save(&upgraded).unwrap();
+    let encrypted = fs::read(&storage.file).unwrap();
+    for text in ["Local-private-fixture", "48.20834", "synthetic", "fr-CA"] {
+        assert!(!encrypted.windows(text.len()).any(|x| x == text.as_bytes()));
+    }
+    let mut after = Storage { file: storage.file.clone() }.load().unwrap();
+    assert_eq!(after, upgraded);
+    after.device = Default::default();
+    assert_eq!(after, original);
+    fs::remove_file(storage.file).unwrap();
+    fs::remove_dir(dir).unwrap();
+}

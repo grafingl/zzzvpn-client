@@ -1,0 +1,90 @@
+reset
+no-decor
+eco
+portrait
+light
+wait 1410
+shot eco-0
+wait 344
+shot eco-1
+wait 344
+shot eco-2
+wait 344
+shot eco-3
+wait 344
+shot eco-4
+wait 344
+shot eco-5
+wait 344
+shot eco-6
+wait 344
+shot eco-7
+wait 344
+shot eco-8
+wait 344
+shot eco-9
+wait 344
+shot eco-10
+wait 344
+shot eco-11
+wait 344
+shot eco-12
+wait 344
+shot eco-13
+wait 344
+shot eco-14
+wait 344
+shot eco-15
+wait 344
+shot eco-16
+wait 344
+shot eco-17
+wait 344
+shot eco-18
+wait 344
+shot eco-19
+wait 344
+shot eco-20
+wait 344
+shot eco-21
+wait 344
+shot eco-22
+wait 344
+shot eco-23
+wait 344
+move 223 292
+wait 298
+shot hover
+down
+wait 469
+shot hold
+wait 375
+shot hold2
+up
+move 967 575
+wait 220
+ensure-started
+wait 644
+shot connecting
+wait 2186
+shot connected
+toggle
+wait 540
+shot disconnecting
+wait 881
+shot offline
+fault
+wait 350
+shot error
+wait 830
+shot error2
+esc
+wait 479
+reduced
+wait 564
+shot static-1
+wait 721
+shot static-2
+wait 629
+shot static-3
+wait 400

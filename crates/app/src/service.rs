@@ -23,20 +23,25 @@ pub struct Service {
 
 impl Service {
     pub fn request(&mut self, request: &Request) -> io::Result<Status> {
+        // Reject oversized requests before opening or dropping the live
+        // owner's channel. A local validation error cannot disconnect it.
+        let mut message = serde_json::to_vec(request)?;
+        message.push(b'\n');
+        if message.len() > MAX_MESSAGE {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput));
+        }
         let mut pipe = match self.pipe.take() {
             Some(pipe) => pipe,
             None => connect()?,
         };
-        let status = exchange(&mut pipe, request)?;
+        let status = exchange(&mut pipe, &message)?;
         self.pipe = Some(pipe);
         Ok(status)
     }
 }
 
-fn exchange(pipe: &mut BufReader<File>, request: &Request) -> io::Result<Status> {
-    let mut message = serde_json::to_vec(request)?;
-    message.push(b'\n');
-    pipe.get_mut().write_all(&message)?;
+fn exchange(pipe: &mut BufReader<File>, message: &[u8]) -> io::Result<Status> {
+    pipe.get_mut().write_all(message)?;
     let mut answer = String::new();
     pipe.by_ref().take(MAX_MESSAGE as u64).read_line(&mut answer)?;
     Ok(serde_json::from_str(&answer)?)

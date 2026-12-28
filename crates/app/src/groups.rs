@@ -3,17 +3,14 @@ use crate::{
     art::{CC, Canvas, Icon, LC, RC},
     audio::Cue,
     controller::{Action, Group, Row, View},
-    home::{fit, place},
+    home::place,
+    order::ListMode,
     physics::Kind,
     theme::*,
     window::{Page, Popup, Window},
 };
 use eframe::egui::*;
-use std::{
-    collections::{BTreeSet, HashMap},
-    sync::Arc,
-    time::SystemTime,
-};
+use std::{collections::HashMap, sync::Arc, time::SystemTime};
 use zzzvpn_core::{
     ipc::Phase,
     profile::Id as KeyId,
@@ -32,12 +29,17 @@ pub struct Directory {
     pub queries: [String; 4],
     pub drag: Option<KeyId>,
     next_scroll: Option<f32>,
+    layout_scroll: [Option<(bool, f32)>; 5],
     hover: Option<(KeyId, std::time::Instant)>,
     cache: Option<Cache>,
 }
 struct Cache {
     query: String,
-    stars: bool,
+    scope: usize,
+    order: crate::order::Order,
+    role: zzzvpn_core::probe::Role,
+    generation: u64,
+    expire_check: u64,
     revision: u64,
     blocks: Arc<Vec<Block>>,
 }
@@ -50,11 +52,17 @@ impl Directory {
     pub fn invalidate(&mut self) {
         self.cache = None;
     }
-    fn index(&mut self, v: &View, query: &str, stars: bool, favorites: &BTreeSet<u64>) -> Arc<Vec<Block>> {
+    fn index(&mut self, v: &View, query: &str, mode: ListMode<'_>) -> Arc<Vec<Block>> {
+        let stars = mode.scope == 1;
+        let time = now();
         let query = query.trim().to_lowercase();
         if let Some(cache) = &self.cache
             && cache.query == query
-            && cache.stars == stars
+            && cache.scope == mode.scope
+            && cache.order == *mode.order
+            && cache.role == mode.role
+            && cache.generation == mode.checks.generation
+            && (cache.expire_check > time || mode.pressed || mode.checks.has_run())
             && cache.revision == v.revision
         {
             return cache.blocks.clone();
@@ -71,7 +79,7 @@ impl Directory {
             })
             .collect();
         for (i, row) in v.rows.iter().enumerate() {
-            if stars && !favorites.contains(&row.id) {
+            if !mode.accept(row, v) {
                 continue;
             }
             let Some(&j) = indexes.get(&row.subscription.unwrap_or(0)) else {
@@ -85,9 +93,33 @@ impl Directory {
                 blocks[j].rows.push(i);
             }
         }
-        blocks.retain(|b| !b.rows.is_empty() || (!stars && b.owner.is_some() && match_group[indexes[&b.key]]));
+        blocks.retain(|b| {
+            !b.rows.is_empty()
+                || (!stars
+                    && mode.scope == 0
+                    && b.owner.is_some()
+                    && match_group[indexes[&b.key]]
+                    && !mode.order.only
+                    && mode.order.country.is_none())
+        });
+        for b in &mut blocks {
+            mode.sort(&mut b.rows, v);
+        }
         let blocks = Arc::new(blocks);
-        self.cache = Some(Cache { query, stars, revision: v.revision, blocks: blocks.clone() });
+        self.cache = Some(Cache {
+            query,
+            scope: mode.scope,
+            role: mode.role,
+            order: mode.order.clone(),
+            generation: mode.checks.generation,
+            expire_check: if matches!(mode.order.sort, crate::order::Sort::Fast | crate::order::Sort::Slow) {
+                time + 1
+            } else {
+                u64::MAX
+            },
+            revision: v.revision,
+            blocks: blocks.clone(),
+        });
         blocks
     }
 }
@@ -97,7 +129,7 @@ fn now() -> u64 {
 fn timestamp(t: SystemTime) -> u64 {
     t.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs()
 }
-fn local(ts: u64, clock: bool) -> String {
+pub fn local(ts: u64, clock: bool) -> String {
     use windows_sys::Win32::{
         Foundation::{FILETIME, SYSTEMTIME},
         System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTimeEx},
@@ -155,7 +187,7 @@ fn days(n: u64) -> &'static str {
         _ => "дней",
     }
 }
-fn deadline(info: &Metadata, now: u64) -> (String, String) {
+pub(crate) fn deadline(info: &Metadata, now: u64) -> (String, String) {
     let Some(end) = info.expire.filter(|&t| t > 0) else { return ("Срок не указан".into(), String::new()) };
     let remaining = end.saturating_sub(now);
     let status = if remaining == 0 {
@@ -170,7 +202,7 @@ fn deadline(info: &Metadata, now: u64) -> (String, String) {
     };
     (format!("До {}", local(end, false)), status)
 }
-fn quota(m: &Metadata) -> (String, String, Option<f32>) {
+pub(crate) fn quota(m: &Metadata) -> (String, String, Option<f32>) {
     let usage = match (m.used(), m.upload, m.download) {
         (Some(t), _, _) => amount(t),
         (_, Some(up), Some(down)) => wide_amount(u128::from(up) + u128::from(down)),
@@ -220,9 +252,70 @@ impl Window {
             usize::from(stars)
         };
         let compact = scope != 0;
-        let (x, y, w, h) = if quick { (233., 201., 655., 384.) } else { (175., 234., 835., 395.) };
-        let (search_y, sw) = if quick { (148., w - 6.) } else { (176., 607.) };
-        if !quick {
+        let tall = self.settings.vertical;
+        let height = ui.ctx().viewport_rect().height() / d.k;
+        let (x, y, w, h) = if tall {
+            let y = if quick { 228. } else { 278. };
+            (24., y, 400., (height - y - 29.).max(122.))
+        } else if quick {
+            (233., 224., 655., 356.)
+        } else {
+            (175., 253., 835., 377.)
+        };
+        let role = crate::checks::list_role(v, self.popup);
+        let (search_y, sw) = if tall {
+            (y - 92., 239.)
+        } else if quick {
+            (148., w - 192.)
+        } else {
+            (176., 422.)
+        };
+        self.sort_button(ui, d, scope, d.rect(x + sw + 12., search_y, if tall { 145. } else { 170. }, 41.));
+        let available = if self.checks.has_run() { w - 195. } else { w - 18. };
+        if let Some(fixed) = role.fixed() {
+            let name = v.rows.iter().find(|r| r.id == fixed).map_or("Выберите второй сервер", |row| row.name.as_str());
+            let (action, label) = if matches!(role, zzzvpn_core::probe::Role::Entry(_)) {
+                ("Вход A", "Выход B")
+            } else {
+                ("Выход B", "Вход A")
+            };
+            let caption = format!("Весь маршрут   /   {action}");
+            d.title(x + 7., search_y + if tall { 55. } else { 58. }, caption, 13.2 / d.font, d.c.text, LC);
+            let start = if tall { 7. } else { 205. };
+            let detail = format!("{label}   ·   {name}");
+            self.marquee(
+                ui,
+                d,
+                ("route-caption", scope),
+                (x + start, search_y + if tall { 76. } else { 58. }, available - start),
+                &detail,
+                12.7,
+                d.c.muted,
+                true,
+                false,
+            );
+        } else {
+            d.label(x + 7., search_y + 58., "Пинг  /  HTTPS через один узел", 13.1 / d.font, d.c.muted, LC);
+        }
+        if self.checks.has_run() {
+            let text = format!("{} · Отмена", self.checks.progress());
+            if self.button(
+                ui,
+                d,
+                ("stop-checks", scope),
+                d.rect(x + w - 179., search_y + if tall { 52. } else { 45. }, 161., if tall { 31. } else { 26. }),
+                &text,
+                false,
+            ) {
+                self.cancel_check();
+            }
+        }
+        if tall && !quick {
+            d.title(24., 148., self.page.name(), 22., d.c.text, LC);
+            if self.button(ui, d, "add", d.rect(274., 126., 146., 40.), "+  Добавить", true) {
+                self.open(Popup::Import);
+            }
+        } else if !quick {
             self.heading(
                 d,
                 if stars {
@@ -244,7 +337,11 @@ impl Window {
             .id(ui.make_persistent_id(("filter", scope)))
             .frame(Frame::NONE)
             .font(FontId::proportional(15. * d.k * d.font))
-            .hint_text("Подписка, страна, сервер или протокол")
+            .hint_text(if tall {
+                "Поиск"
+            } else {
+                "Подписка, страна, сервер или протокол"
+            })
             .desired_width((sw - 105.) * d.k);
         let edited = ui.place(d.rect(x + 47., search_y + 9., sw - 101., 29.), edit);
         crate::edit::feedback(&mut self.audio, &edited);
@@ -265,7 +362,7 @@ impl Window {
                 self.query.clear();
             }
         }
-        if !quick {
+        if !quick && !tall {
             let target = if stars { Page::Servers } else { Page::Stars };
             if self.button(
                 ui,
@@ -280,9 +377,22 @@ impl Window {
         }
         let query = if compact { self.directory.queries[scope - 1].clone() } else { self.query.clone() };
         let narrow = !query.trim().is_empty();
-        let blocks = self.directory.index(v, &query, stars, &self.settings.stars);
+        let blocks = self.directory.index(
+            v,
+            &query,
+            ListMode {
+                favorites: &self.settings.stars,
+                scope,
+                role,
+                order: &self.settings.order[scope],
+                checks: &self.checks,
+                pressed: ui.input(|i| i.pointer.any_down()),
+            },
+        );
         let count: usize = blocks.iter().map(|b| b.rows.len()).sum();
         if blocks.is_empty() || quick && count == 0 {
+            let shift = d.shift(if tall { -342. } else { 0. }, if tall { -25. } else { 0. });
+            let d = &shift;
             d.icon(if stars { Icon::Star } else { Icon::Server }, 566., 335., 47., d.c.accent, 0.);
             d.title(
                 566.,
@@ -303,7 +413,13 @@ impl Window {
                 d,
                 "empty-action",
                 d.rect(456., 437., 220., 42.),
-                if narrow { "Очистить поиск" } else { "Все серверы" },
+                if narrow {
+                    "Очистить поиск"
+                } else if self.settings.order[scope] != Default::default() {
+                    "Сбросить фильтры"
+                } else {
+                    "Все серверы"
+                },
                 true,
             ) {
                 if narrow {
@@ -312,6 +428,9 @@ impl Window {
                     } else {
                         self.query.clear();
                     }
+                } else if self.settings.order[scope] != Default::default() {
+                    self.settings.order[scope] = Default::default();
+                    self.directory.invalidate();
                 } else {
                     self.navigate(Page::Servers);
                 }
@@ -321,13 +440,25 @@ impl Window {
         let rect = d.rect(x - 7., y, w + 10., h);
         let mut area = ui.new_child(UiBuilder::new().id_salt(("directory", scope, narrow)).max_rect(rect));
         area.spacing_mut().item_spacing.y = 0.;
-        let stride = if quick { 62. } else { 64. };
+        let stride = if tall {
+            97.
+        } else if quick {
+            62.
+        } else {
+            64.
+        };
         let mut scroll = ScrollArea::vertical().id_salt(("groups", scope, narrow)).auto_shrink(false);
         if !compact
             && !narrow
             && let Some(y) = self.directory.next_scroll.take()
         {
             scroll = scroll.vertical_scroll_offset(y);
+        }
+        if let Some((was, offset)) = self.directory.layout_scroll[scope]
+            && was != tall
+        {
+            let ratio = if tall { 1.48 } else { 1. / 1.48 };
+            scroll = scroll.vertical_scroll_offset(offset * d.k * ratio);
         }
         let mut slots = Vec::new();
         let response = scroll.show_viewport(&mut area, |ui, visible| {
@@ -341,7 +472,9 @@ impl Window {
                 if compact && block.rows.is_empty() {
                     continue;
                 }
-                let header = if compact {
+                let header = if tall {
+                    if compact || group.is_none() { 57. } else { 138. }
+                } else if compact {
                     42.
                 } else if group.is_some() {
                     99.
@@ -361,7 +494,9 @@ impl Window {
                     slots.push((block.key, head.xy(0., 0.).y));
                 }
                 if cursor + header > low && cursor < high {
-                    if compact {
+                    if tall {
+                        self.tall_group(ui, &head, v, group, scope, open, narrow);
+                    } else if compact {
                         self.compact_header(ui, &head, v, block, scope);
                     } else {
                         self.group_header(ui, &head, v, group, block.rows.len(), fraction);
@@ -380,7 +515,11 @@ impl Window {
                     for idx in from..to {
                         let row = &v.rows[block.rows[idx]];
                         let local = rows.shift(x, offset + cursor + idx as f32 * stride + stride / 2.);
-                        self.server_line(&group_ui, &local, v, row, quick);
+                        if tall {
+                            self.tall_row(&group_ui, &local, v, row, quick);
+                        } else {
+                            self.server_line(&group_ui, &local, v, row, quick);
+                        }
                     }
                 }
                 cursor = end + if compact { 4. } else { 9. };
@@ -390,6 +529,7 @@ impl Window {
             }
             ui.set_height(cursor * d.k);
         });
+        self.directory.layout_scroll[scope] = Some((tall, response.state.clamped_offset().y / d.k));
         if !compact && self.directory.drag.is_some() {
             if narrow || !ui.input(|i| i.focused) {
                 self.directory.drag = None;
@@ -397,15 +537,15 @@ impl Window {
                 self.drag_groups(ui, d, rect, &slots, response);
             }
         }
-        if !quick {
+        if !quick && !tall {
             d.label(x, 649., format!("Серверов   /   {count:02}"), 13., d.c.muted, LC);
             d.label(
                 995.,
                 649.,
                 if v.double {
-                    "Задержка всего маршрута"
+                    "Пинг · весь маршрут через вход A"
                 } else {
-                    "Время первого HTTP-запроса"
+                    "Отклик HTTPS через выбранный узел"
                 },
                 13.,
                 d.c.muted,
@@ -431,7 +571,7 @@ impl Window {
         let empty = self.directory.queries[scope - 1].trim().is_empty();
         let key = block.key;
         let open = !empty || !self.settings.compact_collapsed[scope - 1].contains(&key);
-        let t = self.hit(ui, d, ("compact", scope, key), d.rect(0., 2., width, 36.), Kind::Nav, name);
+        let t = self.hit(ui, d, ("compact", scope, key), d.rect(0., 2., width - 153., 36.), Kind::Nav, name);
         let c = d.c;
         let emphasis = if c.light {
             BLACK
@@ -453,9 +593,33 @@ impl Window {
             if t.over() { ORANGE } else { c.text },
             if open { 0. } else { -std::f32::consts::FRAC_PI_2 },
         );
-        fit(d, 44., 19., width - 267., name, 15., c.text);
-        d.title(width - 212., 19., format!("{:02}", block.rows.len()), 12., c.muted, CC);
-        d.title(width - 19., 19., tag, 12., emphasis, RC);
+        self.marquee(
+            ui,
+            d,
+            ("compact", scope, key),
+            (41., 19., width - 347.),
+            name,
+            15.,
+            c.text,
+            active_exit || active_entry,
+            t.over(),
+        );
+        d.title(width - 282., 19., format!("{:02}", block.rows.len()), 12., c.muted, CC);
+        d.title(width - 166., 19., tag, 12. / d.font, emphasis, RC);
+        self.group_ping(ui, d, v, key, d.rect(width - 148., 3., 100., 33.), crate::checks::list_role(v, self.popup));
+        if let Some(g) = group
+            && self.icon_button(
+                ui,
+                d,
+                ("short-refresh", key),
+                d.rect(width - 43., 2., 36., 35.),
+                Icon::Refresh,
+                if g.loading { "Обновляется" } else { "Обновить подписку" },
+            )
+            && !g.loading
+        {
+            self.send(Action::Refresh(key, None));
+        }
         if t.clicked() && empty {
             let set = &mut self.settings.compact_collapsed[scope - 1];
             if !set.insert(key) {
@@ -541,7 +705,7 @@ impl Window {
             d.border(d.rect(0., 3., 816., 91.), 18., 2., ORANGE);
         }
         let full = d.k >= 0.84;
-        let r = if full { d.rect(619., 8., 131., 34.) } else { d.rect(699., 5., 49., 40.) };
+        let r = if full { d.rect(627., 8., 122., 34.) } else { d.rect(699., 5., 49., 40.) };
         if g.loading {
             let wait = ui.interact(r, ui.make_persistent_id(("refresh-group", key)), Sense::hover());
             wait.widget_info(|| WidgetInfo::labeled(Role::Button, false, "Обновление подписки"));
@@ -558,7 +722,7 @@ impl Window {
                 self.time * 4.5
             };
             let ink = if d.c.light { rgb(0xa34b00) } else { ORANGE };
-            a.icon(Icon::Refresh, if full { -46. } else { 0. }, 0., if full { 15. } else { 21. }, ink, angle);
+            a.icon(Icon::Refresh, if full { -43. } else { 0. }, 0., if full { 15. } else { 21. }, ink, angle);
             if full {
                 a.label(10., 0., "Загрузка…", 12.5, ink, CC);
             }
@@ -576,7 +740,7 @@ impl Window {
         };
         d.fill(t.rect, 14., if t.over() { YELLOW } else { d.c.plate });
         let a = Canvas { o: t.rect.center(), ..d.clone() };
-        a.icon(Icon::Refresh, if full { -46. } else { 0. }, 0., if full { 15. } else { 21. }, color, 0.);
+        a.icon(Icon::Refresh, if full { -43. } else { 0. }, 0., if full { 15. } else { 21. }, color, 0.);
         if full {
             a.label(10., 0., text, 12.5, color, CC);
         }
@@ -605,13 +769,17 @@ impl Window {
             YELLOW
         };
         let rect = d.rect(0., 3., 816., h);
-        d.plate(rect, 18., c.raised, 3.);
+        if group.is_some() {
+            self.accents.card(d, rect, 18., c.raised, 3.);
+        } else {
+            d.plate(rect, 18., c.raised, 3.);
+        }
         d.fill(d.rect(0., 17., 5., h - 26.), 4., accent);
         let t = self.hit(
             ui,
             d,
             ("expand-group", key),
-            if group.is_some() { d.rect(35., 4., 577., h - 2.) } else { d.rect(6., 4., 804., h - 2.) },
+            if group.is_some() { d.rect(35., 4., 468., h - 2.) } else { d.rect(6., 4., 497., h - 2.) },
             Kind::Nav,
             name,
         );
@@ -623,16 +791,17 @@ impl Window {
             if t.over() { ORANGE } else { c.text },
             (fraction - 1.) * std::f32::consts::FRAC_PI_2,
         );
-        let title = ellipsis(name, 23);
+        let title = name.to_string();
         let title_rect = d.p.layout_no_wrap(
             title.clone(),
             FontId::new(19. * d.k * d.font, FontFamily::Name("speed".into())),
             c.text,
         );
         let start = if group.is_some() { 73. } else { 54. };
-        fit(d, start, 25., 287., &title, 19., c.text);
+        self.marquee(ui, d, ("group-name", key), (start, 25., 232.), name, 19., c.text, enter || exit, t.over());
+        self.group_ping(ui, d, v, key, d.rect(510., 7., 108., 36.), crate::checks::list_role(v, self.popup));
         let count_text = format!("{count:02}");
-        let at = (start + title_rect.size().x / d.k + 19.).min(379.);
+        let at = (start + title_rect.size().x / d.k + 19.).min(315.);
         d.fill(d.rect(at, 14., 48., 22.), 10., c.plate);
         d.title(at + 24., 25., count_text, 13., c.text, CC);
         if enter || exit {
@@ -647,14 +816,7 @@ impl Window {
             } else {
                 "ВЫБРАНО"
             };
-            d.title(
-                if group.is_some() { 596. } else { 759. },
-                25.,
-                tag,
-                12.,
-                if active && !c.light { c.green } else { c.text },
-                RC,
-            );
+            d.title(499., 25., tag, 11.6, if active && !c.light { c.green } else { c.text }, RC);
         }
         if t.clicked() && self.query.trim().is_empty() {
             if !self.settings.collapsed.insert(key) {
@@ -745,21 +907,24 @@ impl Window {
             b.border(plate, 16., 2., if d.c.light { BLACK } else { YELLOW });
             b.poly(&[(0., -13.), (10., -9.), (5., 14.), (0., 14.)], if d.c.light { BLACK } else { YELLOW });
         }
-        let (code, country, city) = place(row, v);
+        let (code, country, _) = place(row, v);
         self.assets.flag(&b, code, 40., 0., 40.);
         let mut txt = b.clone();
         txt.font = txt.font.min(1.1);
-        let first =
-            if code.is_empty() || country == city { country.to_string() } else { format!("{country}  ·  {city}") };
+        let first = if code.is_empty() { row.name.clone() } else { format!("{country}  ·  {}", row.name) };
         let space = speed - 210.;
-        fit(&txt, 80., -9., space, &first, 16., d.c.text);
-        txt.clip(txt.rect(79., -1., space - 61., 26.)).label(
-            80.,
-            11.,
-            ellipsis(v.source(row), if quick { 20 } else { 36 }),
+        let selected = is_entry || row.is_selected;
+        self.marquee(ui, &txt, ("name", row.id), (80., -9., space), &first, 16., d.c.text, selected, t.over());
+        self.marquee(
+            ui,
+            &txt,
+            ("source", row.id),
+            (80., 11., space - 61.),
+            v.source(row),
             12.5,
             d.c.muted,
-            LC,
+            selected,
+            t.res.has_focus(),
         );
         if is_entry || row.is_selected {
             let role = if is_entry {
@@ -772,9 +937,7 @@ impl Window {
             txt.title(speed - 119., 11., role, 11.5, if d.c.light { BLACK } else { YELLOW }, RC);
         }
         self.protocol_badge(ui, &b, row, speed - 104., 0., 94.);
-        let latency = if v.double && !row.is_selected { None } else { self.delay(row, v) };
-        b.bars(speed + 8., 0., 15., latency);
-        txt.title(speed + 36., 0., latency.map_or_else(|| "—".to_string(), |n| format!("{n} мс")), 13., d.c.text, LC);
+        self.ping(ui, d, v, row, crate::checks::list_role(v, self.popup), d.rect(speed, -19., 117., 38.));
         let fav = self.hit(ui, d, ("star", row.id), d.rect(end - 53., -20., 40., 40.), Kind::Toggle, "Избранное");
         let on = self.settings.stars.contains(&row.id);
         b.icon(
@@ -808,38 +971,42 @@ impl Window {
             self.open(Popup::Delete(row.id, row.subscription));
         }
         if t.clicked() {
-            match self.popup {
-                Some(Popup::Pick(Hop::Entry)) => {
-                    if let Some(exit) = v.selected() {
-                        if exit.id == row.id {
-                            self.notify("Вход и выход должны различаться", true);
-                            return;
-                        }
-                        self.route_action(v, Action::Pair(row.id, exit.id));
-                    } else {
-                        self.notify("Сначала выберите выход", true);
+            self.select_row(v, row);
+        }
+    }
+    pub(crate) fn select_row(&mut self, v: &View, row: &Row) {
+        let is_entry = v.double && v.entry == Some(row.id);
+        match self.popup {
+            Some(Popup::Pick(Hop::Entry)) => {
+                if let Some(exit) = v.selected() {
+                    if exit.id == row.id {
+                        self.notify("Вход и выход должны различаться", true);
                         return;
                     }
-                }
-                Some(Popup::Pick(Hop::Exit)) if v.entry_row().is_some() => {
-                    if v.entry == Some(row.id) {
-                        self.notify("Этот сервер уже выбран как вход", true);
-                        return;
-                    }
-                    self.route_action(v, Action::Pair(v.entry.unwrap(), row.id));
-                }
-                _ => {
-                    if is_entry {
-                        self.notify("Выберите другой выход или поменяйте узлы местами", true);
-                        return;
-                    }
-                    self.route_action(v, Action::Select(row.id));
+                    self.route_action(v, Action::Pair(row.id, exit.id));
+                } else {
+                    self.notify("Сначала выберите выход", true);
+                    return;
                 }
             }
-            self.audio.play(Cue::Pick);
-            self.mask.clear();
-            self.navigate(Page::Home);
+            Some(Popup::Pick(Hop::Exit)) if v.entry_row().is_some() => {
+                if v.entry == Some(row.id) {
+                    self.notify("Этот сервер уже выбран как вход", true);
+                    return;
+                }
+                self.route_action(v, Action::Pair(v.entry.unwrap(), row.id));
+            }
+            _ => {
+                if is_entry {
+                    self.notify("Выберите другой выход или поменяйте узлы местами", true);
+                    return;
+                }
+                self.route_action(v, Action::Select(row.id));
+            }
         }
+        self.audio.play(Cue::Pick);
+        self.mask.clear();
+        self.navigate(Page::Home);
     }
 }
 
@@ -875,7 +1042,7 @@ impl Window {
             d.rect(x + 11., y + 113., w - 24., 29.),
             TextEdit::singleline(&mut self.directory.alias)
                 .hint_text(g.info.title.clone().unwrap_or_else(|| format!("Подписка №{id}")))
-                .char_limit(80)
+                .char_limit(2048)
                 .frame(Frame::NONE)
                 .font(FontId::proportional(16. * d.k))
                 .desired_width((w - 24.) * d.k),
@@ -922,7 +1089,7 @@ impl Window {
             self.open(Popup::DeleteGroup(id));
         }
     }
-    fn apply_group(&mut self, g: &Group, refresh: bool) {
+    pub(crate) fn apply_group(&mut self, g: &Group, refresh: bool) {
         let value = self.directory.alias.trim();
         let name = if value.is_empty() {
             None
@@ -944,8 +1111,10 @@ impl Window {
         let mut a = d.clone();
         a.font = a.font.min(1.05);
         let d = &a;
-        let x = 202.;
-        let width = 500.;
+        let (x, width) = if self.settings.vertical { (0., 365.) } else { (202., 500.) };
+        let mut scaled = d.clone();
+        scaled.font = scaled.font.min(1.);
+        let d = &scaled;
         let show = self.switch(ui, d, (x, 301., width), "Запускать ZZZvpn при входе", self.settings.launch_at_login);
         let connect =
             self.switch(ui, d, (x, 363., width), "Подключаться к последнему серверу", self.settings.connect_at_login);
@@ -1039,6 +1208,7 @@ fn large_directory_cache_is_scoped_by_search_and_source() {
     let mut rows = Vec::new();
     for i in 1..=20000 {
         rows.push(Row {
+            version: i,
             id: i,
             name: format!("DE Узел {i}"),
             subscription: None,
@@ -1053,10 +1223,100 @@ fn large_directory_cache_is_scoped_by_search_and_source() {
     }
     v.rows = Arc::new(rows);
     let mut directory = Directory::default();
-    let stars = BTreeSet::from([8123]);
-    let first = directory.index(&v, "", false, &stars);
+    let stars = std::collections::BTreeSet::from([8123]);
+    let checks = crate::checks::Checks::default();
+    let order = crate::order::Order::default();
+    let list = |scope| ListMode {
+        scope,
+        role: Default::default(),
+        favorites: &stars,
+        checks: &checks,
+        order: &order,
+        pressed: false,
+    };
+    let first = directory.index(&v, "", list(0));
     assert_eq!(first[0].rows.len(), 20000);
-    assert!(Arc::ptr_eq(&first, &directory.index(&v, "", false, &stars)));
-    assert_eq!(directory.index(&v, "узел 20000", false, &stars)[0].rows.len(), 1);
-    assert_eq!(directory.index(&v, "мои серверы", true, &stars)[0].rows, vec![8122]);
+    assert!(Arc::ptr_eq(&first, &directory.index(&v, "", list(0))));
+    assert_eq!(directory.index(&v, "узел 20000", list(0))[0].rows.len(), 1);
+    assert_eq!(directory.index(&v, "мои серверы", list(1))[0].rows, vec![8122]);
+}
+
+#[test]
+fn filters_keep_provider_order_and_restore_source_sequence_independently() {
+    use crate::{
+        checks::Checks,
+        order::{Order, Sort},
+    };
+    use std::{collections::BTreeSet, time::SystemTime};
+    let mut v = View::default();
+    let group = |id| Group {
+        id,
+        name: "Каталог".into(),
+        client: Client::Standard,
+        updated: Some(SystemTime::UNIX_EPOCH),
+        info: Default::default(),
+        alias: None,
+        failed: false,
+        loading: false,
+    };
+    v.groups = vec![group(202), group(101)];
+    let row = |id, sub, name: &str| Row {
+        id,
+        version: id,
+        name: name.into(),
+        subscription: sub,
+        is_selected: id == 3,
+        details: zzzvpn_core::server::Details { protocol: "VLESS", port: Some(443), transport: None, protection: None },
+    };
+    v.rows = Arc::new(vec![
+        row(1, Some(101), "NL Дубль"),
+        row(2, Some(202), "NL Дубль"),
+        row(3, Some(202), "DE А"),
+        row(4, Some(202), "DE Б"),
+        row(5, Some(202), "Неизвестный"),
+        row(6, Some(101), "DE В"),
+        row(7, None, "DE Ручной"),
+    ]);
+    let stars = BTreeSet::from([1, 4, 7]);
+    let checks = Checks::default();
+    let mut directory = Directory::default();
+    let mut result = |order: &Order, scope, query: &str| {
+        let blocks = directory.index(
+            &v,
+            query,
+            ListMode { scope, role: Default::default(), favorites: &stars, order, checks: &checks, pressed: false },
+        );
+        blocks.iter().map(|g| (g.key, g.rows.iter().map(|&i| v.rows[i].id).collect::<Vec<_>>())).collect::<Vec<_>>()
+    };
+    for scope in [0, 2, 3, 4] {
+        let mut order = Order::default();
+        assert_eq!(result(&order, scope, ""), vec![(202, vec![2, 3, 4, 5]), (101, vec![1, 6]), (0, vec![7])]);
+        order.sort = Sort::Country;
+        assert_eq!(result(&order, scope, "")[0], (202, vec![3, 4, 2, 5]));
+        order.sort = Sort::Reverse;
+        assert_eq!(result(&order, scope, "")[0], (202, vec![2, 3, 4, 5]));
+        order.favorites_first = true;
+        assert_eq!(result(&order, scope, "")[0], (202, vec![4, 2, 3, 5]));
+        order.country = Some("DE".into());
+        order.only = true;
+        assert_eq!(result(&order, scope, "vless"), vec![(202, vec![4]), (0, vec![7])]);
+        assert_eq!(result(&order, scope, "ручной"), vec![(0, vec![7])]);
+        assert!(result(&order, scope, "NL").is_empty());
+    }
+    assert_eq!(result(&Order::default(), 1, ""), vec![(202, vec![4]), (101, vec![1]), (0, vec![7])]);
+    assert_eq!(v.selected().unwrap().id, 3);
+}
+
+#[test]
+fn saved_sort_modes_do_not_mix_entry_exit_or_general_lists() {
+    use crate::order::Sort;
+    let mut s = crate::settings::Settings::default();
+    for (i, key) in [Sort::Fast, Sort::Original, Sort::Slow, Sort::Country, Sort::Reverse].into_iter().enumerate() {
+        s.order[i].sort = key;
+        s.order[i].favorites_first = i % 2 == 1;
+        s.order[i].only = i % 2 == 0;
+    }
+    s.vertical = true;
+    let r: crate::settings::Settings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+    assert!(r.vertical && r.order == s.order);
 }

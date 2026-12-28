@@ -17,7 +17,16 @@ pub struct Instance {
 impl Instance {
     /// `None`, если программа уже запущена: её окно получит просьбу показаться.
     pub fn acquire(plan: crate::login::Launch) -> Option<Self> {
-        let scope = if plan.demo { ".Demo" } else { "" };
+        // Each isolated demo profile owns its event. Starting a preview
+        // must never signal the real client or another user's demonstration.
+        let scope = if plan.demo {
+            use std::hash::{DefaultHasher, Hash, Hasher};
+            let mut profile = DefaultHasher::new();
+            std::env::var_os("LOCALAPPDATA").unwrap_or_default().hash(&mut profile);
+            format!(".Demo.{:016x}", profile.finish())
+        } else {
+            String::new()
+        };
         let name = wide(&format!(r"Local\{APP_NAME}{scope}.Show"));
         // SAFETY: имя завершается нулём, описателем события владеет OwnedHandle.
         unsafe {

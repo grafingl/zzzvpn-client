@@ -39,7 +39,30 @@ pub struct SavedProxy {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClockPreferences {
+    pub user_hidden: Option<u32>,
+    pub machine_hidden: Option<u32>,
+    pub seconds: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Journal {
+    #[serde(default)]
+    pub device: Option<crate::device::journal::Ledger>,
+    #[serde(default)]
+    pub zone_previous: Option<SavedTimezone>,
+    #[serde(default)]
+    pub zone_owner: Option<crate::device::journal::Owner>,
+    #[serde(default)]
+    pub proxy_previous: std::collections::BTreeMap<String, ProxySettings>,
+    #[serde(default)]
+    pub zone_planned: Option<String>,
+    #[serde(default)]
+    pub proxy_owners: std::collections::BTreeMap<String, ProxySettings>,
+    /// Read-only record. ZZZvpn owns a temporary cover and never changes
+    /// these Explorer preferences, even during recovery.
+    #[serde(default)]
+    pub clock: Option<ClockPreferences>,
     pub timezone: Option<SavedTimezone>,
     /// Тип запуска службы автоматического выбора пояса.
     pub auto_timezone: Option<u32>,
@@ -47,6 +70,61 @@ pub struct Journal {
 }
 
 impl Journal {
+    /// A prepared transaction can be interrupted on either side of the OS write.
+    /// After read-back only the exact committed target is ours.
+    pub fn owns_zone(&self, live: &SavedTimezone) -> bool {
+        self.zone_planned.as_ref().is_none_or(|key| live.key == *key && !live.dynamic_daylight_disabled)
+            || self
+                .zone_previous
+                .as_ref()
+                .is_some_and(|p| p.key == live.key && p.dynamic_daylight_disabled == live.dynamic_daylight_disabled)
+    }
+    pub fn owns_proxy(&self, sid: &str, live: &ProxySettings) -> bool {
+        self.proxy_owners.get(sid).is_none_or(|v| v == live) || self.proxy_previous.get(sid) == Some(live)
+    }
+    /// WinINet may commit just part of an option list. Keep a user-edited
+    /// bypass list or PAC URL without leaving a dead loopback proxy behind.
+    pub fn restored_proxy(&self, saved: &SavedProxy, live: &ProxySettings) -> ProxySettings {
+        let original = &saved.settings;
+        let Some(ours) = self.proxy_owners.get(&saved.user) else { return original.clone() };
+        let previous = self.proxy_previous.get(&saved.user);
+        if live.server != ours.server
+            && live.server != original.server
+            && previous.is_none_or(|v| live.server != v.server)
+        {
+            return live.clone();
+        }
+        let mut next = live.clone();
+        macro_rules! field {
+            ($name:ident) => {
+                if live.$name == ours.$name || previous.is_some_and(|p| live.$name == p.$name) {
+                    next.$name = original.$name.clone();
+                }
+            };
+        }
+        field!(server);
+        field!(bypass);
+        field!(auto_config_url);
+        if (live.flags == ours.flags || previous.is_some_and(|p| live.flags == p.flags))
+            && next.auto_config_url == original.auto_config_url
+        {
+            next.flags = original.flags;
+        }
+        next
+    }
+    pub fn forget_zone(&mut self) {
+        self.timezone = None;
+        self.zone_owner = None;
+        self.zone_previous = None;
+        self.zone_planned = None;
+        self.clock = None;
+    }
+    pub fn forget_proxy(&mut self, sid: &str) {
+        self.proxies.retain(|p| p.user != sid);
+        self.proxy_previous.remove(sid);
+        self.proxy_owners.remove(sid);
+    }
+
     pub fn is_empty(&self) -> bool {
         self == &Self::default()
     }
@@ -54,6 +132,9 @@ impl Journal {
     /// Дополняет журнал текущими настройками, не трогая уже записанные:
     /// невозвращённые с прошлого раза значения и есть исходные.
     pub fn remember(&mut self, current: Journal) {
+        if self.timezone.is_none() {
+            self.clock = current.clock;
+        }
         self.timezone = self.timezone.take().or(current.timezone);
         self.auto_timezone = self.auto_timezone.or(current.auto_timezone);
         for proxy in current.proxies {
@@ -78,11 +159,13 @@ mod tests {
                 standard: season.clone(),
                 daylight: season,
             }),
+            clock: Some(ClockPreferences { user_hidden: Some(0), machine_hidden: None, seconds: Some(1) }),
             auto_timezone: Some(3),
             proxies: vec![SavedProxy {
                 user: user.into(),
                 settings: ProxySettings { server: server.into(), ..Default::default() },
             }],
+            ..Default::default()
         }
     }
 
@@ -102,6 +185,41 @@ mod tests {
         assert_eq!(saved.proxies.len(), 2);
     }
 
+    #[test]
+    fn prepared_zone_and_proxy_distinguish_partial_and_external_changes() {
+        let mut j = journal("UTC", "S-1", "original");
+        let initial = j.timezone.clone().unwrap();
+        j.zone_previous = Some(initial.clone());
+        j.zone_planned = Some("Tokyo Standard Time".into());
+        assert!(j.owns_zone(&initial));
+        let mut now = initial.clone();
+        now.key = "Tokyo Standard Time".into();
+        assert!(j.owns_zone(&now));
+        j.zone_previous = None;
+        assert!(!j.owns_zone(&initial));
+        now.dynamic_daylight_disabled = true;
+        assert!(!j.owns_zone(&now));
+        j.forget_zone();
+        j.auto_timezone = None;
+        let current = ProxySettings {
+            flags: 3,
+            server: "127.0.0.1:29999".into(),
+            bypass: "localhost".into(),
+            auto_config_url: String::new(),
+        };
+        j.proxy_owners.insert("S-1".into(), current.clone());
+        let mut edited = current.clone();
+        edited.bypass = "user.invalid".into();
+        let saved = &j.proxies[0];
+        let back = j.restored_proxy(saved, &edited);
+        assert_eq!(back.server, "original");
+        assert_eq!(back.bypass, "user.invalid");
+        edited.server = "external.invalid:1000".into();
+        assert_eq!(j.restored_proxy(saved, &edited), edited);
+        assert_eq!(j.restored_proxy(saved, &current), saved.settings);
+        j.forget_proxy("S-1");
+        assert!(j.is_empty());
+    }
     #[test]
     fn survives_writing_to_disk() {
         let saved = journal("Russian Standard Time", "S-1", "old:8080");

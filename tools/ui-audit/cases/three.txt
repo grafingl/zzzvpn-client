@@ -1,0 +1,39 @@
+reset
+triad
+pair 1 2
+scale 1.2
+wait 586
+top
+wait 506
+shot three-entry
+edge
+wait 636
+shot three-exit
+close
+pair 2 8
+top
+wait 545
+shot same-subscription
+close
+page 1
+wait 667
+shot two-and-manual
+move 317 191
+down
+up
+type дубль
+wait 529
+move 1050 658
+shot no-results
+esc
+wait 417
+empty
+wait 530
+shot no-servers
+portrait
+wait 817
+shot no-servers-v
+page 0
+wait 647
+shot no-route
+wait 325

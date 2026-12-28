@@ -1,0 +1,7 @@
+Finished `test` profile [unoptimized] target(s) in 8.57s
+running 1 test
+test audio::music::tests::music_wraps_on_device has been running for over 60 seconds
+Music loop 1 still queued after 4225662 frames
+Music loop 2 still queued after 7810992 frames
+test audio::music::tests::music_wraps_on_device ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 45 filtered out; finished in 195.89s

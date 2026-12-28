@@ -1,0 +1,56 @@
+Finished `test` profile [unoptimized] target(s) in 6.99s
+running 53 tests
+test audio::music::tests::music_wraps_on_device ... ignored, Two actual loop boundaries on a muted XAudio2 graph
+test audio::play_every_sample ... ignored, requires a Windows playback device
+test art::accents_are_bounded_continuous_and_fixed_in_reduced_mode ... ok
+test backdrop::tests::parallel_slashes_separate ... ok
+test audio::music::tests::silent_preview_and_volume_memory ... ok
+test audio::typing_respects_levels_and_does_not_queue_bursts ... ok
+test checks::tests::generation_key_excludes_replaced_or_deleted_nodes_and_new_route ... ok
+test backdrop::tests::cursor_is_local_and_planes_return_smoothly ... ok
+test clock::overlay::no_cover_outside_clock_bounds ... ok
+test controller::subscription_test::https_profile_roundtrip ... ignored, Local TLS provider, requires PYTHON with cryptography
+test checks::tests::one_group_all_ids_cancel_no_jump_no_cross_context ... ok
+test controller::captions_do_not_echo_links ... ok
+test controller::routing_import_never_uses_subscription_parser_or_provider_agent ... ok
+test controller::save_failure_does_not_replace_the_choice_or_touch_the_servers ... ok
+test audio::check_embedded_samples ... ok
+test controller::tests::delayed_download_cannot_overwrite_a_newer_result ... ok
+test controller::tests::no_fallback_on_active_failed_or_unknown_route ... ok
+test edit::typing_requires_an_edit_and_never_uses_character_identity ... ok
+test checks::tests::large_subscription_is_split_without_losing_hidden_rows_or_accepting_old_replies ... ok
+test groups::filters_keep_provider_order_and_restore_source_sequence_independently ... ok
+test groups::tests::missing_fields_are_not_invented ... ok
+test groups::saved_sort_modes_do_not_mix_entry_exit_or_general_lists ... ok
+test login::tests::four_combinations_and_no_reconnect_on_open ... ok
+test marquee::ends_pause_and_manual_input_does_not_restart_the_name ... ok
+test mask::tests::scope_clips_immediately_and_never_reveals_all ... ok
+test groups::tests::insertion_slots_never_target_manual_entries ... ok
+test login::tests::late_service_bounded_wait_and_manual_cancel ... ok
+test audio::music::tests::unavailable_device_and_retry_do_not_restart_music ... ok
+test mask::tests::short_sweep_has_a_soft_edge ... ok
+test metrics::counter_reset_is_not_a_spike ... ok
+test layout::placement_caps_size_and_origin_after_monitor_changes ... ok
+test physics::no_window_write_when_position_is_unchanged ... ok
+test metrics::frame_timing_cannot_inflate_traffic ... ok
+test order::unavailable_is_last_even_in_reverse_and_ties_are_stable ... ok
+test physics::resize_tests::translation_and_dpi_do_not_stretch ... ok
+test controller::subscription_lifecycle_keeps_agent_metadata_and_selection ... ok
+test physics::tests::reversal_keeps_momentum ... ok
+test setup::installer_opening_is_consistent_and_preview_is_read_only ... ok
+test setup::no_false_success ... ok
+test physics::resize_tests::slow_size_change_accumulates_and_speed_matters ... ok
+test physics::tests::stable_and_frame_independent ... ok
+test physics::resize_tests::all_edges_settle_and_reverse ... ok
+test settings::fresh_settings_and_saved_choices ... ok
+test widgets::slider_roundtrips_without_nested_context_locks ... ok
+test storage::previous_profile_is_opt_in_and_never_overwritten ... ok
+test storage::dpapi_route_roundtrip ... ok
+test clock::tests::regional_fractional_offsets_follow_utc ... ok
+test clock::tests::clock_uses_utc_and_dynamic_rules ... ok
+test groups::large_directory_cache_is_scoped_by_search_and_source ... ok
+test storage::encrypted_routing_snapshot_is_independent_and_survives_reload ... ok
+test edit::same_frame_and_mask_do_not_change_request ... ok
+test demo::policy_and_mode_are_separate_from_confirmation ... ok
+test audio::music::tests::exact_music_lengths_and_continuous_edges ... ok
+test result: ok. 50 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 22.47s

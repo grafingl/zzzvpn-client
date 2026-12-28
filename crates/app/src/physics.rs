@@ -141,6 +141,7 @@ struct Gesture {
 }
 #[derive(Default)]
 pub struct Native {
+    pub min_size: Option<Vec2>,
     drag: Option<Gesture>,
     motion: Motion,
 }
@@ -188,7 +189,8 @@ impl Native {
                 let dx = cursor.x - g.cursor.x;
                 let dy = cursor.y - g.cursor.y;
                 let mut r = g.rect;
-                let (minw, minh) = ((784. * dpi).ceil() as i32, (490. * dpi).ceil() as i32);
+                let small = self.min_size.unwrap_or_else(|| crate::layout::minimum(false));
+                let (minw, minh) = ((small.x * dpi).ceil() as i32, (small.y * dpi).ceil() as i32);
                 if let Some(edge) = g.edge {
                     if matches!(edge, West | NorthWest | SouthWest) {
                         r.left = (r.left + dx).min(r.right - minw);
@@ -267,7 +269,7 @@ fn no_window_write_when_position_is_unchanged() {
 fn limit(v: Vec2, m: f32) -> Vec2 {
     v * (m / v.length().max(m))
 }
-fn handle(frame: &eframe::Frame) -> Option<HWND> {
+pub(crate) fn handle(frame: &eframe::Frame) -> Option<HWND> {
     match frame.window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(h.hwnd.get() as HWND),
         _ => None,

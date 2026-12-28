@@ -81,6 +81,8 @@ impl Default for Profile {
             entries: vec![],
             subscriptions: vec![],
             last_id: 0,
+            routing: Default::default(),
+            device: Default::default(),
         }
     }
 }
@@ -93,6 +95,10 @@ fn fresh_profile_has_no_route_or_subscriptions() {
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
+    #[serde(default)]
+    pub device: crate::device::Library,
+    #[serde(default)]
+    pub routing: crate::routing::Library,
     pub mode: Mode,
     #[serde(default = "crate::config::default_lan")]
     pub bypass_lan: bool,

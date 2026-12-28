@@ -102,6 +102,7 @@ pub fn start(
                 .enumerate()
                 .map(|(i, (n, _))| Row {
                     name: n.to_string(),
+                    version: i as u64 + 1,
                     id: i as u64 + 1,
                     details: zzzvpn_core::server::Details {
                         protocol: ["VLESS", "Trojan", "WireGuard", "Hysteria 2", "Shadowsocks", "VMess", "TUIC"][i % 7],
@@ -136,6 +137,7 @@ pub fn start(
         let mut next = Duration::ZERO;
         let mut refreshes = std::collections::BTreeMap::<u64, Instant>::new();
         let mut fail_next_refresh = false;
+        let mut simulated: Option<(zzzvpn_core::probe::Role, Vec<u64>, Instant)> = None;
         loop {
             let stamp = Instant::now();
             refreshes.retain(|id, due| {
@@ -159,11 +161,75 @@ pub fn start(
                 });
                 false
             });
+            let first = if v.double { v.entry } else { v.selected().map(|r| r.id) };
+            if let Some((role, ids, due)) = simulated.as_mut()
+                && stamp >= *due
+                && let Some(p) = v.status.measurement.as_mut()
+            {
+                use zzzvpn_core::probe::Outcome;
+                if let Some(&id) = ids.get(p.done.len()) {
+                    let (a, b) = role.pair(id);
+                    let result = if role.fixed() == Some(0) {
+                        Outcome::Missing
+                    } else if a == Some(b) {
+                        Outcome::SameNode
+                    } else if protected && (v.status.phase != Phase::Connected || first != Some(a.unwrap_or(b))) {
+                        Outcome::Protected
+                    } else if id % 17 == 0 {
+                        Outcome::Timeout
+                    } else {
+                        Outcome::Measured(
+                            14 + ((id * 17 + role.fixed().unwrap_or(0) * 13) % 92) as u32
+                                + if a.is_some() { 23 } else { 0 },
+                        )
+                    };
+                    let unix = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
+                    p.done.push((id, result, unix));
+                }
+                *due = stamp + Duration::from_millis(650);
+                if p.done.len() >= ids.len() {
+                    p.finished = true;
+                    simulated = None;
+                }
+            }
             v.status.protection = if protected {
                 if v.status.phase == Phase::Connected { Protection::Guarded } else { Protection::Blocked }
             } else {
                 Protection::Off
             };
+            if v.device.enabled {
+                use zzzvpn_core::device::report::{Network, Report};
+                if let Some(device) = v.device.active() {
+                    if v.status.phase == Phase::Connected
+                        && let Some(exit) = v.status.exit.as_ref()
+                    {
+                        if v.status.device.id != Some(device.id) || v.status.device.rows.is_empty() {
+                            let plan = v.routing.selected().and_then(|r| {
+                                zzzvpn_core::routing::Plan::compile(
+                                    &r.bundle,
+                                    zzzvpn_core::routing::Policy { allow_lan: v.bypass_lan, kill_switch: protected },
+                                )
+                                .ok()
+                            });
+                            let network = Network {
+                                tun: v.mode == zzzvpn_core::config::Mode::Tun,
+                                double: v.double,
+                                lan: v.bypass_lan,
+                                guarded: protected,
+                                direct: plan.as_ref().is_some_and(|p| p.has_direct()),
+                                blocked: plan.as_ref().is_some_and(|p| p.counts()[2] != 0),
+                            };
+                            let time =
+                                SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
+                            v.status.device = Report::simulated(&device, exit, network, time);
+                        }
+                    } else if v.status.phase == Phase::Connecting {
+                        v.status.device = Report::waiting(&device)
+                    }
+                }
+            } else {
+                v.status.device = Default::default();
+            }
             let changed = {
                 let mut out = shared.lock().unwrap_or_else(|e| e.into_inner());
                 if **out != v {
@@ -181,6 +247,7 @@ pub fn start(
                 Phase::Connected => Duration::from_millis(480),
                 _ => Duration::from_secs(3600),
             };
+            let wait = if simulated.is_some() { wait.min(Duration::from_millis(100)) } else { wait };
             let mut transition = None;
             let wait = refreshes
                 .values()
@@ -195,6 +262,62 @@ pub fn start(
                     }
                     v.notice = None;
                     match action {
+                        Action::Measure(token, role, ids) => {
+                            simulated = Some((role, ids, stamp + Duration::from_millis(500)));
+                            v.status.measurement = Some(zzzvpn_core::probe::Progress { token, ..Default::default() });
+                        }
+                        Action::CancelMeasure(token) => {
+                            if let Some(p) = v.status.measurement.as_mut()
+                                && p.token == token
+                            {
+                                p.finished = true;
+                                p.error = Some(zzzvpn_core::probe::Outcome::Cancelled);
+                                simulated = None;
+                            }
+                        }
+                        Action::Device(ticket, next) => {
+                            let result = next.validate();
+                            if result.is_ok() {
+                                v.device = Arc::new(*next);
+                                v.status.device = Default::default();
+                            }
+                            v.device_result = Some((ticket, result));
+                        }
+                        Action::VerifyDevice(ticket) => {
+                            v.status.device = Default::default();
+                            v.device_result = Some((
+                                ticket,
+                                if v.status.phase == Phase::Connected && v.device.enabled {
+                                    Ok(())
+                                } else {
+                                    Err("Демо · подключитесь с профилем.".into())
+                                },
+                            ));
+                        }
+                        Action::Routing(ticket, next) => {
+                            let selection = next.selected();
+                            let result = selection
+                                .as_ref()
+                                .map(|s| {
+                                    zzzvpn_core::routing::Plan::compile(
+                                        &s.bundle,
+                                        zzzvpn_core::routing::Policy {
+                                            allow_lan: v.bypass_lan,
+                                            kill_switch: protected,
+                                        },
+                                    )
+                                })
+                                .transpose()
+                                .map(|_| ());
+                            if result.is_ok() {
+                                v.status.device = Default::default();
+                                v.routing = Arc::new(*next);
+                                if v.status.phase == Phase::Connected {
+                                    v.status.active_routing = selection.map(|s| s.stamp());
+                                }
+                            }
+                            v.route_result = Some((ticket, result));
+                        }
                         Action::Toggle => {
                             if v.selected().is_none() || v.double && v.entry_row().is_none() {
                                 v.notice = Some(Notice {
@@ -242,7 +365,7 @@ pub fn start(
                         Action::MoveGroup(id, before) => {
                             zzzvpn_core::profile::move_before(&mut v.groups, |g| g.id, id, before);
                         }
-                        Action::Add(_, _, op) | Action::AddFromClipboard(_, op) => {
+                        Action::Add(_, _, op) => {
                             v.imported = Some(crate::controller::ImportOutcome {
                                 id: op,
                                 error: Some("В демо импорт отключён. Ссылка не отправлялась.".into()),
@@ -284,12 +407,35 @@ pub fn start(
                             }
                         }
                         Action::SetProtection(on) => {
+                            if on
+                                && v.routing
+                                    .enabled
+                                    .and_then(|id| v.routing.get(id))
+                                    .is_some_and(|p| p.bundle.model.has_direct())
+                            {
+                                v.notice = Some(Notice {
+                                    text:
+                                        "Профиль разрешает прямой трафик. Отключите его перед включением Kill Switch."
+                                            .into(),
+                                    is_error: true,
+                                });
+                                continue;
+                            }
                             protected = on;
                             if v.status.phase.is_active() {
                                 transition = Some(Phase::Connecting);
                             }
                         }
                         Action::SetLan(lan) => {
+                            if let Some(p) = v.routing.enabled.and_then(|id| v.routing.get(id))
+                                && let Err(e) = zzzvpn_core::routing::Plan::compile(
+                                    &p.bundle,
+                                    zzzvpn_core::routing::Policy { allow_lan: lan, kill_switch: protected },
+                                )
+                            {
+                                v.notice = Some(Notice { text: e, is_error: true });
+                                continue;
+                            }
                             v.bypass_lan = lan;
                             if v.status.phase.is_active() {
                                 transition = Some(Phase::Connecting);
@@ -321,15 +467,18 @@ pub fn start(
                     match v.status.phase {
                         Phase::Connecting if t >= 2.65 => {
                             let id = v.rows.iter().find(|r| r.is_selected).map_or(1, |r| r.id) as usize;
-                            let (name, delay) = SERVERS[id - 1];
+                            let (name, delay) = SERVERS[(id - 1) % SERVERS.len()];
                             let country = name[..2].to_owned();
                             v.status = Status {
                                 phase: Phase::Connected,
                                 active_mode: Some(v.mode),
+                                active_routing: v.routing.selected().map(|s| s.stamp()),
                                 active_double: v.double,
                                 active_lan: Some(v.bypass_lan),
                                 latency_ms: Some(if v.double { 68 } else { delay }),
                                 exit: Some(Exit {
+                                    location: None,
+                                    provider: None,
                                     ip: match id {
                                         2 => "2001:db8::1a".parse().unwrap(),
                                         3 => "2001:db8:abc1:abcd:9876:a123:cde0:fe12".parse().unwrap(),
@@ -381,8 +530,25 @@ pub fn start(
                 }
             }
             if let Some(phase) = transition {
+                simulated = None;
                 since = Instant::now();
-                v.status = Status { phase, ..Default::default() };
+                let device = match phase {
+                    Phase::Disconnecting if !v.status.device.rows.is_empty() => {
+                        let mut report = std::mem::take(&mut v.status.device);
+                        report.state = zzzvpn_core::device::report::State::Restoring;
+                        report.note = "Демо · имитация возврата параметров.".into();
+                        report
+                    }
+                    Phase::Disconnected if !v.status.device.rows.is_empty() => {
+                        let mut report = std::mem::take(&mut v.status.device);
+                        let time =
+                            SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
+                        report.finish_demo(time);
+                        report
+                    }
+                    _ => Default::default(),
+                };
+                v.status = Status { phase, device, ..Default::default() };
             }
         }
     });
@@ -437,4 +603,74 @@ fn policy_and_mode_are_separate_from_confirmation() {
     assert_eq!(v.status.protection, Protection::Blocked);
     tx.send(Action::SetProtection(false)).unwrap();
     assert_eq!(next().status.protection, Protection::Off);
+}
+
+#[test]
+fn connected_demo_switch_and_disable_preserve_both_hops_and_active_transport() {
+    use zzzvpn_core::device::{Field, Mode as Setting, Rule, report::State};
+    let (wake, events) = mpsc::channel();
+    let (tx, view) = start(
+        move || {
+            let _ = wake.send(());
+        },
+        &Settings::default(),
+        false,
+    );
+    let until = |check: &dyn Fn(&View) -> bool| {
+        let limit = Instant::now() + Duration::from_secs(8);
+        loop {
+            let snapshot = crate::controller::read(&view);
+            if check(&snapshot) {
+                return snapshot;
+            }
+            assert!(Instant::now() < limit);
+            let _ = events.recv_timeout(Duration::from_millis(100));
+        }
+    };
+    let dispatch = |a| tx.send(a).unwrap();
+    dispatch(Action::Pair(1, 3));
+    let before = until(&|v| v.double);
+    let mut list = (*before.device).clone();
+    list.enabled = true;
+    dispatch(Action::Device(31, Box::new(list.clone())));
+    let idle = until(&|v| v.device_result == Some((31, Ok(()))));
+    assert_eq!(idle.status.device.state, State::Off);
+    dispatch(Action::Toggle);
+    let live = until(&|v| v.status.phase == Phase::Connected && v.status.device.state == State::Partial);
+    assert_eq!(live.status.device.rows.len(), 36);
+    let observed = |v: &View| {
+        (
+            v.status.exit.clone(),
+            v.status.active_mode,
+            v.status.active_double,
+            v.entry,
+            v.selected().map(|r| r.id),
+            v.status.active_routing.clone(),
+        )
+    };
+    let a = observed(&live);
+    assert!(a.2);
+    let mut second = list.entries[&1].clone();
+    second.name = "Second".into();
+    second.rules.insert(Field::Zone, Rule::with(Setting::Manual, Field::Zone));
+    list.selected = list.add(second).unwrap();
+    dispatch(Action::Device(32, Box::new(list.clone())));
+    let switched = until(&|v| v.device_result == Some((32, Ok(()))));
+    assert_eq!(switched.status.device.id, Some(list.selected));
+    assert_eq!(switched.status.device.rows.iter().find(|r| r.field == Field::Zone).unwrap().current, "UTC");
+    assert_eq!(observed(&switched), a);
+    let mut bad = list.clone();
+    bad.selected = 999;
+    dispatch(Action::Device(33, Box::new(bad)));
+    let denied = until(&|v| matches!(v.device_result, Some((33, Err(_)))));
+    assert_eq!(*denied.device, list);
+    assert_eq!(observed(&denied), a);
+    list.enabled = false;
+    dispatch(Action::Device(34, Box::new(list)));
+    let after = until(&|v| v.device_result == Some((34, Ok(()))));
+    assert_eq!(after.status.device.state, State::Off);
+    assert_eq!(after.status.phase, Phase::Connected);
+    assert_eq!(observed(&after), a);
+    assert_eq!(after.rows, live.rows);
+    dispatch(Action::Shutdown);
 }

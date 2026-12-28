@@ -1,0 +1,81 @@
+reset
+reduced
+wait 1000
+fp-open
+wait 420
+move 462 213
+down
+up
+move 1091 548
+wait 230
+move 360 516
+down
+up
+move 1091 548
+wait 230
+wait 340
+shot enabled
+close
+toggle
+wait 3450
+shot first
+fp-open
+wait 320
+shot online
+move 807 146
+down
+up
+move 1091 548
+wait 230
+wait 400
+shot read
+move 562 206
+down
+up
+move 1091 548
+wait 230
+shot revealed
+blur
+wait 200
+shot masked
+close
+fp-open
+wait 280
+move 455 217
+down
+up
+move 1091 548
+wait 230
+shot stop-profile
+wait 250
+move 370 255
+down
+up
+move 1091 548
+wait 230
+wait 520
+shot stopped
+close
+wait 350
+shot after
+toggle
+wait 1650
+fp-open
+wait 310
+move 255 322
+down
+up
+move 1091 548
+wait 230
+move 446 375
+down
+up
+move 1091 548
+wait 230
+move 809 237
+down
+up
+move 1091 548
+wait 230
+shot manual
+wait 420

@@ -46,6 +46,18 @@ fn open(access: u32) -> io::Result<Handle> {
 
 /// Текущий тип запуска, если автоматический выбор есть в этой Windows и включён.
 pub fn enabled_start_type() -> io::Result<Option<u32>> {
+    Ok(read_start_type()?.filter(|&t| t != SERVICE_DISABLED))
+}
+pub fn observe() -> zzzvpn_core::device::report::AutoZone {
+    use zzzvpn_core::device::report::AutoZone;
+    match read_start_type() {
+        Err(_) => AutoZone::Unknown,
+        Ok(None) => AutoZone::Missing,
+        Ok(Some(SERVICE_DISABLED)) => AutoZone::Disabled,
+        Ok(Some(t)) => AutoZone::Enabled(t),
+    }
+}
+fn read_start_type() -> io::Result<Option<u32>> {
     let service = match open(SERVICE_QUERY_CONFIG) {
         Err(error) if error.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST.cast_signed()) => return Ok(None),
         service => service?,
@@ -59,7 +71,7 @@ pub fn enabled_start_type() -> io::Result<Option<u32>> {
         check(QueryServiceConfigW(service.0, config, MAX_CONFIG as u32, &mut needed))?;
         (*config).dwStartType
     };
-    Ok((start_type != SERVICE_DISABLED).then_some(start_type))
+    Ok(Some(start_type))
 }
 
 pub fn disable() -> io::Result<()> {

@@ -1,0 +1,25 @@
+format	variant	mode	chain	direct	vpn	block	paired_files	model	mihomo_syntax	traffic
+Happ	DEFAULT	Proxy	false	23396	265	743	equal	pass	pass	not run
+Happ	DEFAULT	Proxy	true	23396	265	743	equal	pass	pass	not run
+Happ	DEFAULT	Tun	false	23396	265	743	equal	pass	pass	not run
+Happ	DEFAULT	Tun	true	23396	265	743	equal	pass	pass	not run
+Happ	JSONSUB	Proxy	false	0	0	0	equal	pass	pass	not run
+Happ	JSONSUB	Proxy	true	0	0	0	equal	pass	pass	not run
+Happ	JSONSUB	Tun	false	0	0	0	equal	pass	pass	not run
+Happ	JSONSUB	Tun	true	0	0	0	equal	pass	pass	not run
+Happ	WHITELIST	Proxy	false	7332	0	743	equal	pass	pass	not run
+Happ	WHITELIST	Proxy	true	7332	0	743	equal	pass	pass	not run
+Happ	WHITELIST	Tun	false	7332	0	743	equal	pass	pass	not run
+Happ	WHITELIST	Tun	true	7332	0	743	equal	pass	pass	not run
+Incy	DEFAULT	Proxy	false	37670	265	743	equal	pass	pass	not run
+Incy	DEFAULT	Proxy	true	37670	265	743	equal	pass	pass	not run
+Incy	DEFAULT	Tun	false	37670	265	743	equal	pass	pass	not run
+Incy	DEFAULT	Tun	true	37670	265	743	equal	pass	pass	not run
+Incy	JSONSUB	Proxy	false	0	0	0	equal	pass	pass	not run
+Incy	JSONSUB	Proxy	true	0	0	0	equal	pass	pass	not run
+Incy	JSONSUB	Tun	false	0	0	0	equal	pass	pass	not run
+Incy	JSONSUB	Tun	true	0	0	0	equal	pass	pass	not run
+Incy	WHITELIST	Proxy	false	7332	0	743	equal	pass	pass	not run
+Incy	WHITELIST	Proxy	true	7332	0	743	equal	pass	pass	not run
+Incy	WHITELIST	Tun	false	7332	0	743	equal	pass	pass	not run
+Incy	WHITELIST	Tun	true	7332	0	743	equal	pass	pass	not run

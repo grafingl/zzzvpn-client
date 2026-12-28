@@ -1,0 +1,1 @@
+Demo verified. Device enabled, read back and disabled during the simulated chain. Swapped pair, simulated sign-in, disconnect and two clean exits.

@@ -1,0 +1,14 @@
+mark idle page=Главная modal=None state=Disconnected
+mark hover page=Главная modal=None state=Disconnected
+mark hold page=Главная modal=None state=Disconnected
+mark starting page=Главная modal=None state=Connecting
+mark connected page=Главная modal=None state=Connected
+mark stopping page=Главная modal=None state=Disconnecting
+mark stopped page=Главная modal=None state=Disconnected
+mark cancel-start page=Главная modal=None state=Connecting
+mark cancelled page=Главная modal=None state=Disconnected
+mark error page=Главная modal=Some(Fault) state=Failed
+mark warning page=Главная modal=None state=Failed
+mark static page=Главная modal=None state=Failed
+mark static2 page=Главная modal=None state=Failed
+mark static3 page=Главная modal=None state=Failed

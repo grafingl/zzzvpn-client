@@ -1,0 +1,60 @@
+reset
+no-decor
+move 1039 490
+wait 954
+focus-power
+wait 596
+shot focused
+key space
+keyup space
+wait 423
+shot space
+wait 2591
+shot connected
+focus-power
+wait 528
+ctrlenter
+ctrlenterup
+wait 440
+shot stop
+wait 863
+shot idle
+focus-power
+wait 290
+key enter
+keyup enter
+wait 178
+shot enter
+key esc
+keyup esc
+wait 1327
+shot cancelled
+scale 1.2
+menu
+wait 775
+shot expanded
+move 551 220
+tap
+move 984 136
+wait 156
+shot scaled-left
+key esc
+keyup esc
+wait 1224
+shot scaled-cancel
+menu
+wait 588
+size 784 490
+wait 1041
+shot small
+move 464 149
+tap
+move 719 294
+wait 122
+shot small-right
+wait 368
+key esc
+keyup esc
+wait 1270
+shot small-off
+wait 293

@@ -1,0 +1,8 @@
+client frames 43 different annulus 43 small clusters min/median 14 19.0 long clusters min/median 2 4.0 bright pixels min 251 lime max 0 body/icon 1 1
+client fitted period 3.142 s · mean delay 0.3483 s · min/max amplitude 2.935 3.003
+demo frames 43 different annulus 43 small clusters min/median 10 14.0 long clusters min/median 2 4.0 bright pixels min 178 lime max 0 body/icon 1 1
+demo fitted period 3.148 s · mean delay 0.3559 s · min/max amplitude 2.923 3.008
+static frame-000.png identical frames 9
+demo-reduced static 9 frames, no mark displacement
+setup fitted period 3.136 s · mean delay 0.3497 s · min/max amplitude 3.169 3.367
+setup-reduced static 9 frames, no mark displacement
