@@ -21,10 +21,11 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-use zonevpn_core::config::{self, Endpoints, Mode};
-use zonevpn_core::failure::Failure;
-use zonevpn_core::server::Server;
-use zonevpn_core::{http, mihomo};
+use zzzvpn_core::config::{self, Endpoints, Mode};
+use zzzvpn_core::failure::Failure;
+use zzzvpn_core::ipc::Traffic;
+use zzzvpn_core::server::Route;
+use zzzvpn_core::{http, mihomo};
 
 use crate::win::{check, install_dir};
 
@@ -38,6 +39,7 @@ const POLL: Duration = Duration::from_millis(100);
 
 pub struct Core {
     child: Child,
+    origin: Instant,
     /// При закрытии завершает ядро, даже если службу принудительно остановили.
     _job: OwnedHandle,
     endpoints: Endpoints,
@@ -49,12 +51,26 @@ pub fn executable() -> io::Result<PathBuf> {
 }
 
 impl Core {
-    pub fn start(server: &Server, mode: Mode) -> Result<Self, Failure> {
+    pub fn start(
+        route: &Route,
+        mode: Mode,
+        lan: bool,
+        endpoint: Option<&crate::bootstrap::Endpoint>,
+    ) -> Result<(Self, Option<crate::leak_guard::LeakGuard>), Failure> {
         let exe = executable().map_err(|_| Failure::DamagedInstallation)?;
         verify(&exe).map_err(|_| Failure::DamagedInstallation)?;
         let endpoints = free_endpoints().map_err(|_| Failure::CoreNotStarted)?;
-        let config = config::build(server, mode, &endpoints).to_string();
-        Self::spawn(&exe, &config, endpoints).map_err(|_| Failure::CoreNotStarted)
+        let mut config = config::build_route(route, mode, &endpoints, lan);
+        let gate = if let Some(endpoint) = endpoint {
+            if let Some(host) = &endpoint.host {
+                config::pin(&mut config, host, &endpoint.ips);
+            }
+            Some(crate::leak_guard::LeakGuard::gate(endpoints.proxy_port).map_err(|_| Failure::LeakProtection)?)
+        } else {
+            None
+        };
+        let core = Self::spawn(&exe, &config.to_string(), endpoints).map_err(|_| Failure::CoreNotStarted)?;
+        Ok((core, gate))
     }
 
     fn spawn(exe: &PathBuf, config: &str, endpoints: Endpoints) -> io::Result<Self> {
@@ -81,11 +97,39 @@ impl Core {
         if let Some(output) = child.stdout.take() {
             watch_messages(output, Arc::clone(&problem));
         }
-        Ok(Self { child, _job: job, endpoints, problem })
+        Ok(Self { child, origin: Instant::now(), _job: job, endpoints, problem })
     }
 
     pub fn proxy_port(&self) -> u16 {
         self.endpoints.proxy_port
+    }
+
+    /// Отдельный короткий запрос не задерживает отмену и управление туннелем.
+    pub fn counters(&self) -> thread::JoinHandle<Option<Traffic>> {
+        let origin = self.origin;
+        let url = self.url("connections");
+        let auth = self.authorization();
+        thread::spawn(move || {
+            let agent = http::plain_agent(None, Duration::from_millis(650));
+            let mut answer = agent.get(url).header("Authorization", auth).call().ok()?;
+            let mut traffic: Traffic = answer.body_mut().with_config().limit(8 << 20).read_json().ok()?;
+            traffic.sample_ms = origin.elapsed().as_millis() as u64;
+            Some(traffic)
+        })
+    }
+
+    pub fn on_exit(&self, notify: impl FnOnce() + Send + 'static) {
+        use std::os::windows::io::AsHandle;
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::{INFINITE, WaitForSingleObject};
+        if let Ok(process) = self.child.as_handle().try_clone_to_owned() {
+            thread::spawn(move || {
+                // SAFETY: this thread owns only a duplicate process handle, never the job object.
+                if unsafe { WaitForSingleObject(process.as_raw_handle(), INFINITE) } == WAIT_OBJECT_0 {
+                    notify();
+                }
+            });
+        }
     }
 
     pub fn is_running(&mut self) -> bool {
@@ -121,9 +165,9 @@ impl Core {
     }
 
     /// Переключает работающее ядро на другой сервер. Туннель при этом не пересоздаётся.
-    pub fn switch(&mut self, server: &Server, mode: Mode) -> Result<(), Failure> {
+    pub fn switch(&mut self, route: &Route, mode: Mode, lan: bool) -> Result<(), Failure> {
         let agent = http::plain_agent(None, CONTROL_TIMEOUT);
-        let config = config::build(server, mode, &self.endpoints).to_string();
+        let config = config::build_route(route, mode, &self.endpoints, lan).to_string();
         let result = agent
             .put(self.url("configs"))
             .header("Authorization", self.authorization())
@@ -134,7 +178,11 @@ impl Core {
             Err(_) => return Err(Failure::CoreNotStarted),
         }
         // Старые соединения идут через прежний сервер, программы откроют их заново.
-        _ = agent.delete(self.url("connections")).header("Authorization", self.authorization()).call();
+        agent
+            .delete(self.url("connections"))
+            .header("Authorization", self.authorization())
+            .call()
+            .map_err(|_| Failure::CoreNotStarted)?;
         *lock(&self.problem) = None;
         Ok(())
     }
@@ -164,7 +212,7 @@ impl Core {
 }
 
 /// Ядро запускается, только если это тот самый файл, с которым собрана программа.
-fn verify(exe: &PathBuf) -> io::Result<()> {
+pub fn verify(exe: &PathBuf) -> io::Result<()> {
     let mut hash = Sha256::new();
     io::copy(&mut File::open(exe)?, &mut hash)?;
     let hash: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
@@ -224,4 +272,37 @@ fn kill_on_close_job() -> io::Result<OwnedHandle> {
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+// Тест на настоящем ядре без регистрации службы, системного прокси и TUN.
+#[test]
+#[ignore = "set MIHOMO to the pinned Windows binary"]
+fn loopback_metrics() {
+    use std::io::Read;
+    let exe = PathBuf::from(std::env::var_os("MIHOMO").expect("MIHOMO")).canonicalize().unwrap();
+    verify(&exe).unwrap();
+    let local = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = local.local_addr().unwrap();
+    let server = zzzvpn_core::link::parse("ss://YWVzLTI1Ni1nY206cGFzcw@127.0.0.1:1/#local").unwrap();
+    let endpoints = free_endpoints().unwrap();
+    let config = config::build(&server, Mode::Proxy, &endpoints).to_string();
+    let mut core = Core::spawn(&exe, &config, endpoints).unwrap();
+    core.wait_ready(&|| false).unwrap();
+    let initial = core.counters().join().unwrap().unwrap();
+    let origin = thread::spawn(move || {
+        let (mut client, _) = local.accept().unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let mut buf = [0; 4096];
+        assert!(client.read(&mut buf).unwrap() > 0);
+        client.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 32768\r\n\r\n").unwrap();
+        client.write_all(&[b'z'; 32768]).unwrap();
+    });
+    let agent = http::plain_agent(Some(core.proxy_port()), Duration::from_secs(4));
+    let reply = http::get(&agent, &format!("http://{address}/"), "").unwrap();
+    assert_eq!(reply.body.len(), 32768);
+    origin.join().unwrap();
+    thread::sleep(Duration::from_millis(1050));
+    let updated = core.counters().join().unwrap().unwrap();
+    core.stop();
+    assert!(updated.download_total >= initial.download_total + 32768);
+    assert!(updated.upload_total > initial.upload_total);
 }

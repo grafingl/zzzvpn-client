@@ -28,7 +28,8 @@ const PROTOCOLS: [&str; 19] = [
 ];
 
 /// Поля, которые ссылаются на чужие настройки и могли бы направить трафик мимо сервера.
-const FOREIGN_FIELDS: [&str; 4] = ["name", "dialer-proxy", "interface-name", "routing-mark"];
+const FOREIGN_FIELDS: [&str; 6] =
+    ["name", "dialer-proxy", "interface-name", "routing-mark", "dialerproxy", "dialer_proxy"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ServerError {
@@ -80,7 +81,7 @@ impl Server {
             None if ranged => {}
             _ => return Err(ServerError::BadPort),
         }
-        options.retain(|field, _| !FOREIGN_FIELDS.contains(&field.as_str()));
+        options.retain(|field, _| !FOREIGN_FIELDS.iter().any(|blocked| blocked.eq_ignore_ascii_case(field.trim())));
 
         let name = name.trim();
         let name = if name.is_empty() { address.as_str() } else { name }.to_owned();
@@ -153,4 +154,197 @@ mod tests {
         let server = Server::new(" ", options.as_object().unwrap().clone()).unwrap();
         assert_eq!(server.name(), "a.example");
     }
+}
+
+/// Закрытый набор подписей. Секреты и произвольные строки из конфигурации сюда не попадают.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Details {
+    pub protocol: &'static str,
+    pub transport: Option<&'static str>,
+    pub protection: Option<&'static str>,
+    pub port: Option<u16>,
+}
+pub fn protocol_name(kind: &str) -> &'static str {
+    match kind {
+        "anytls" => "AnyTLS",
+        "http" => "HTTP",
+        "hysteria" => "Hysteria",
+        "hysteria2" => "Hysteria 2",
+        "masque" => "MASQUE",
+        "mieru" => "Mieru",
+        "naive" => "Naïve",
+        "shadowquic" => "ShadowQUIC",
+        "snell" => "Snell",
+        "socks5" => "SOCKS5",
+        "ss" => "Shadowsocks",
+        "ssr" => "ShadowsocksR",
+        "sudoku" => "Sudoku",
+        "trojan" => "Trojan",
+        "trusttunnel" => "TrustTunnel",
+        "tuic" => "TUIC",
+        "vless" => "VLESS",
+        "vmess" => "VMess",
+        "wireguard" => "WireGuard",
+        _ => "—",
+    }
+}
+impl Server {
+    pub fn details(&self) -> Details {
+        let o = self.options();
+        let kind = text(o, "type").unwrap_or_default();
+        let transport = match text(o, "network").or_else(|| text(o, "transport")) {
+            Some("tcp") => Some("TCP"),
+            Some("udp") => Some("UDP"),
+            Some("ws") => Some("WebSocket"),
+            Some("grpc") => Some("gRPC"),
+            Some("http") => Some("HTTP"),
+            Some("h2") => Some("HTTP/2"),
+            Some("xhttp") => Some("XHTTP"),
+            Some("httpupgrade") => Some("HTTP Upgrade"),
+            Some("quic") => Some("QUIC"),
+            _ => match kind {
+                "tuic" | "hysteria2" | "hysteria" | "shadowquic" => Some("QUIC"),
+                "wireguard" => Some("UDP"),
+                _ => None,
+            },
+        };
+        let protection = if o.get("reality-opts").is_some_and(Value::is_object) {
+            Some("REALITY")
+        } else if o.get("tls").and_then(Value::as_bool) == Some(true)
+            || matches!(kind, "tuic" | "hysteria" | "hysteria2" | "anytls" | "trojan")
+        {
+            if o.get("skip-cert-verify").and_then(Value::as_bool) == Some(true) {
+                Some("TLS без проверки сертификата")
+            } else {
+                Some("TLS")
+            }
+        } else {
+            None
+        };
+        Details { protocol: protocol_name(kind), transport, protection, port: o.get("port").and_then(port) }
+    }
+}
+#[test]
+fn all_protocol_names_and_details_are_safe() {
+    for kind in PROTOCOLS {
+        let options = serde_json::json!({"type":kind,"server":"example.invalid","port":443,"tls":true,"network":"ws","password":"do-not-show"});
+        let server = Server::new("other type", options.as_object().unwrap().clone()).unwrap();
+        let meta = server.details();
+        assert_ne!(meta.protocol, "—");
+        assert_eq!(meta.transport, Some("WebSocket"));
+        assert_eq!(meta.port, Some(443));
+        assert_eq!(meta.protection, Some("TLS"));
+        assert!(!format!("{meta:?}").contains("do-not-show"));
+    }
+}
+
+/// Сравнение по реальному адресу, без опоры на заголовок или номер подписки.
+impl Server {
+    pub fn endpoint(&self) -> (String, String) {
+        let address = self.options["server"].as_str().unwrap_or("").trim_matches(['[', ']']).trim_end_matches('.');
+        let host = address
+            .parse::<std::net::IpAddr>()
+            .map_or_else(|_| address.to_ascii_lowercase(), |ip| ip.to_canonical().to_string());
+        let port = self.details().port.map_or_else(
+            || text(&self.options, "ports").or_else(|| text(&self.options, "port-range")).unwrap_or("").into(),
+            |n| n.to_string(),
+        );
+        (host, port)
+    }
+    pub fn same_node(&self, other: &Self) -> bool {
+        self.endpoint() == other.endpoint()
+    }
+    fn requires_udp(&self) -> bool {
+        matches!(
+            text(&self.options, "type"),
+            Some("hysteria" | "hysteria2" | "tuic" | "wireguard" | "shadowquic" | "masque")
+        ) || matches!(text(&self.options, "network"), Some("quic" | "udp"))
+    }
+    fn carries_udp(&self) -> bool {
+        !matches!(text(&self.options, "type"), Some("http" | "naive"))
+            && self.options.get("udp").and_then(Value::as_bool).unwrap_or_else(|| {
+                self.requires_udp() || matches!(text(&self.options, "type"), Some("trojan" | "ss" | "ssr"))
+            })
+    }
+}
+
+/// Доверенная запись маршрута. Роли не зависят от порядка строк в списке.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(try_from = "RouteFields")]
+pub struct Route {
+    via: Option<Server>,
+    exit: Server,
+}
+#[derive(Deserialize)]
+struct RouteFields {
+    via: Option<Server>,
+    exit: Server,
+}
+impl TryFrom<RouteFields> for Route {
+    type Error = RouteError;
+    fn try_from(raw: RouteFields) -> Result<Self, Self::Error> {
+        match raw.via {
+            Some(a) => Self::double(a, raw.exit),
+            None => Ok(Self::single(raw.exit)),
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum RouteError {
+    #[error("Выберите сервер выхода")]
+    MissingExit,
+    #[error("Выберите сервер входа")]
+    MissingEntry,
+    #[error("Для двойного VPN нужен корректный адрес выхода")]
+    InvalidExit,
+    #[error("Вход и выход должны быть разными узлами")]
+    Same,
+    #[error("Для выхода нужен UDP. Выберите вход с поддержкой UDP.")]
+    Udp,
+}
+impl Route {
+    pub fn single(exit: Server) -> Self {
+        Self { via: None, exit }
+    }
+    pub fn double(entry: Server, exit: Server) -> Result<Self, RouteError> {
+        let host = exit.endpoint().0;
+        if host.parse::<std::net::IpAddr>().is_err()
+            && (host.len() > 253
+                || host.split('.').any(|l| {
+                    l.is_empty() || l.len() > 63 || !l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                }))
+        {
+            return Err(RouteError::InvalidExit);
+        }
+        if entry.same_node(&exit) {
+            return Err(RouteError::Same);
+        }
+        if exit.requires_udp() && !entry.carries_udp() {
+            return Err(RouteError::Udp);
+        }
+        Ok(Self { via: Some(entry), exit })
+    }
+    pub fn first(&self) -> &Server {
+        self.via.as_ref().unwrap_or(&self.exit)
+    }
+    pub fn via(&self) -> Option<&Server> {
+        self.via.as_ref()
+    }
+    pub fn exit(&self) -> &Server {
+        &self.exit
+    }
+    pub fn is_double(&self) -> bool {
+        self.via.is_some()
+    }
+}
+
+#[test]
+fn no_udp_route_means_no_second_hop() {
+    let node = |kind: &str, address: &str| {
+        Server::new("test",serde_json::json!({"type":kind,"server":address,"port":443,"dialer-proxy":"DIRECT","interface-name":"untouched","routing-mark":123,"DIALER-PROXY":"DIRECT"}).as_object().unwrap().clone()).unwrap()
+    };
+    let a = node("http", "a.example");
+    assert_eq!(a.options().len(), 3);
+    assert_eq!(Route::double(a.clone(), node("tuic", "b.example")).unwrap_err(), RouteError::Udp);
+    assert_eq!(Route::double(a, node("vless", "*.example")).unwrap_err(), RouteError::InvalidExit);
 }

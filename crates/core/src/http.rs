@@ -49,8 +49,15 @@ fn build(proxy_port: Option<u16>, timeout: Duration, user_agent: &str, https_onl
         .new_agent()
 }
 
+#[derive(Default, Clone)]
+pub struct Headers {
+    pub title: Option<String>,
+    pub usage: Option<String>,
+    pub interval: Option<String>,
+}
 pub struct Page {
     pub body: String,
+    pub fields: Headers,
     header: Option<String>,
 }
 
@@ -60,12 +67,36 @@ impl Page {
     }
 }
 
-/// Загружает страницу и один нужный заголовок. Причина неудачи не сообщается:
-/// в тексте ошибки мог бы оказаться адрес подписки с секретным ключом.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FetchError {
+    Auth,
+    Unavailable,
+    TooLarge,
+}
 pub fn get(agent: &Agent, url: &str, header: &str) -> Option<Page> {
-    let mut response = agent.get(url).call().ok()?;
-    let header = response.headers().get(header).and_then(|value| value.to_str().ok()).map(str::to_owned);
+    fetch(agent, url, header).ok()
+}
+pub fn fetch(agent: &Agent, url: &str, header: &str) -> Result<Page, FetchError> {
+    let mut response = agent.get(url).call().map_err(|e| match e {
+        ureq::Error::StatusCode(401 | 403 | 407) => FetchError::Auth,
+        _ => FetchError::Unavailable,
+    })?;
+    let read =
+        |key: &str| response.headers().get(key).and_then(|v| std::str::from_utf8(v.as_bytes()).ok()).map(str::to_owned);
+    let fields = Headers {
+        title: read("profile-title"),
+        usage: read("subscription-userinfo"),
+        interval: read(crate::subscription::INTERVAL_HEADER),
+    };
+    let header = read(header);
     let mut body = Vec::new();
-    response.body_mut().as_reader().take(MAX_BODY).read_to_end(&mut body).ok()?;
-    Some(Page { body: String::from_utf8_lossy(&body).into_owned(), header })
+    response.body_mut().as_reader().take(MAX_BODY + 1).read_to_end(&mut body).map_err(|_| FetchError::Unavailable)?;
+    if body.len() as u64 > MAX_BODY {
+        return Err(FetchError::TooLarge);
+    }
+    Ok(Page { body: String::from_utf8_lossy(&body).into_owned(), fields, header })
+}
+#[cfg(test)]
+pub(crate) fn loopback(user_agent: &str) -> Agent {
+    build(None, Duration::from_secs(3), user_agent, false)
 }

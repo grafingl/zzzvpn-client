@@ -1,13 +1,15 @@
 [package]
-name = "zonevpn-core"
+name = "zzzvpn-core"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 base64 = "0.22"
 percent-encoding = "2"
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 serde_yaml_ng = "0.10"
 rustls-native-certs = "0.8"
 thiserror.workspace = true
@@ -16,3 +18,6 @@ webpki-root-certs = "1"
 
 [lints]
 workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = {workspace=true, features=["Win32_Foundation","Win32_System_Registry","Win32_System_Com","Win32_System_Threading","Win32_Security","Win32_UI_Shell","Win32_Storage_FileSystem","Win32_System_Services"]}

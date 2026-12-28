@@ -16,6 +16,8 @@ pub enum ImportError {
     Nothing,
     #[error("Подписка должна начинаться с https://")]
     InsecureSubscription,
+    #[error("Проверьте адрес HTTPS-подписки")]
+    InvalidAddress,
     #[error("Не получилось добавить: {0}")]
     Link(#[from] LinkError),
 }
@@ -24,14 +26,23 @@ pub enum ImportError {
 pub fn recognize(text: &str) -> Result<Import, ImportError> {
     let mut import = Import::default();
     let mut problem = None;
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+    for line in text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')) {
         if let Some(link) = link::find(line) {
             match link::parse(link) {
                 Ok(server) => import.servers.push(server),
                 Err(error) => problem = problem.or(Some(error.into())),
             }
         } else if let Some(url) = find_url(line, "https://") {
-            import.subscriptions.push(url.to_owned());
+            if url.parse::<ureq::http::Uri>().ok().is_some_and(|uri| {
+                uri.host().is_some_and(|h| !h.is_empty())
+                    && uri.scheme_str().is_some_and(|s| s.eq_ignore_ascii_case("https"))
+            }) {
+                import.subscriptions.push(url.to_owned());
+            } else {
+                problem = problem.or(Some(ImportError::InvalidAddress));
+            }
+        } else if line.to_ascii_lowercase().starts_with("https:") {
+            problem = problem.or(Some(ImportError::InvalidAddress));
         } else if find_url(line, "http://").is_some() {
             problem = problem.or(Some(ImportError::InsecureSubscription));
         }
@@ -94,6 +105,14 @@ mod tests {
         assert_eq!(recognize("hy2://p@a.example/?pinSHA256=12"), Err(ImportError::Link(LinkError::BadFingerprint)));
     }
 
+    #[test]
+    fn invalid_addresses_and_preserved_case() {
+        for value in ["https://", "https:/broken", "https://[bad", "https://?q=1"] {
+            assert_eq!(recognize(value), Err(ImportError::InvalidAddress));
+        }
+        let mixed = "https://example.invalid/AbC+q=W?first=Z%2f+&second=P";
+        assert!(recognize(mixed).is_ok_and(|r| r.subscriptions == [mixed]));
+    }
     #[test]
     fn errors_do_not_reveal_secrets() {
         let error = recognize("hy2://SECRET@a.example/?pinSHA256=12").unwrap_err();

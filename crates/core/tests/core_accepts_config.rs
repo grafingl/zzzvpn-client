@@ -6,8 +6,8 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use zonevpn_core::config::{self, Endpoints, Mode};
-use zonevpn_core::{link, subscription};
+use zzzvpn_core::config::{self, Endpoints, Mode};
+use zzzvpn_core::{link, subscription};
 
 const UUID: &str = "00000000-0000-4000-8000-000000000001";
 const PIN: &str = "2f36ba5c4168001334f949a3017a6baed7a31dafe106a0d5ac3f492eb1cebcad";
@@ -52,18 +52,48 @@ fn every_link_kind_is_accepted() {
         .chain(subscription::parse(clash).unwrap());
 
     let endpoints = Endpoints { proxy_port: 7890, control_port: 9090, secret: "secret".into() };
+    let via = zzzvpn_core::server::Server::new(
+        "A",
+        serde_json::json!({"type":"socks5","server":"entry.invalid","port":4242,"udp":true})
+            .as_object()
+            .unwrap()
+            .clone(),
+    )
+    .unwrap();
+    let mut verified = 0;
     for server in servers {
         for mode in [Mode::Proxy, Mode::Tun] {
-            let mut child = Command::new(&mihomo)
-                .args(["-t", "-d", env!("CARGO_TARGET_TMPDIR"), "-f", "-"])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .spawn()
-                .unwrap();
-            let config = config::build(&server, mode, &endpoints).to_string();
-            child.stdin.take().unwrap().write_all(config.as_bytes()).unwrap();
-            let output = child.wait_with_output().unwrap();
-            assert!(output.status.success(), "{config}\n{}", String::from_utf8_lossy(&output.stdout));
+            for lan in [true, false] {
+                for guarded in [true, false] {
+                    for chain in [true, false] {
+                        let mut child = Command::new(&mihomo)
+                            .args(["-t", "-d", env!("CARGO_TARGET_TMPDIR"), "-f", "-"])
+                            .stdin(Stdio::piped())
+                            .stdout(Stdio::piped())
+                            .spawn()
+                            .unwrap();
+                        let route = if chain {
+                            zzzvpn_core::server::Route::double(via.clone(), server.clone()).unwrap()
+                        } else {
+                            zzzvpn_core::server::Route::single(server.clone())
+                        };
+                        let mut config = config::build_route(&route, mode, &endpoints, lan);
+                        if guarded {
+                            config::pin(
+                                &mut config,
+                                &route.first().endpoint().0,
+                                &["192.0.2.1".parse().unwrap(), "2001:db8::1".parse().unwrap()],
+                            );
+                        }
+                        verified += 1;
+                        let config = config.to_string();
+                        child.stdin.take().unwrap().write_all(config.as_bytes()).unwrap();
+                        let output = child.wait_with_output().unwrap();
+                        assert!(output.status.success(), "mihomo rejected a synthetic profile {mode:?}, bypass={lan}");
+                    }
+                }
+            }
         }
     }
+    assert_eq!(verified, 256);
 }

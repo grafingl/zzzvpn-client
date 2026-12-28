@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::APP_NAME;
-use crate::server::Server;
+use crate::server::{Route, Server};
 
 /// Имя сервера внутри конфигурации: пользовательское имя могло бы совпасть со служебным.
 const OUTBOUND: &str = "vpn";
@@ -39,9 +39,39 @@ pub struct Endpoints {
     pub secret: String,
 }
 
+pub const fn default_lan() -> bool {
+    true
+}
+
 pub fn build(server: &Server, mode: Mode, endpoints: &Endpoints) -> Value {
-    let mut outbound = server.options().clone();
+    build_with_lan(server, mode, endpoints, true)
+}
+
+pub fn build_with_lan(server: &Server, mode: Mode, endpoints: &Endpoints, lan: bool) -> Value {
+    build_route(&Route::single(server.clone()), mode, endpoints, lan)
+}
+pub fn build_route(route: &Route, mode: Mode, endpoints: &Endpoints, lan: bool) -> Value {
+    const INBOUND: &str = "vpn-entry";
+    let mut proxies = Vec::with_capacity(2);
+    let mut dns = dns(lan);
+    let mut outbound = route.exit().options().clone();
     outbound.insert("name".into(), OUTBOUND.into());
+    if let Some(first) = route.via() {
+        let mut a = first.options().clone();
+        a.insert("name".into(), INBOUND.into());
+        proxies.push(a);
+        outbound.insert("dialer-proxy".into(), INBOUND.into());
+        let host = route.exit().endpoint().0;
+        if host.parse::<std::net::IpAddr>().is_err() && host != first.endpoint().0 {
+            // The chain dialer normally forwards the hostname as-is. Transports which
+            // pre-resolve must also reach their resolver via A.
+            dns["proxy-server-nameserver-policy"] = json!({(host):[
+                format!("https://1.1.1.1/dns-query#{INBOUND}"),
+                format!("https://8.8.8.8/dns-query#{INBOUND}")
+            ]});
+        }
+    }
+    proxies.push(outbound);
 
     json!({
         "mixed-port": endpoints.proxy_port,
@@ -56,20 +86,26 @@ pub fn build(server: &Server, mode: Mode, endpoints: &Endpoints) -> Value {
         "find-process-mode": "off",
         "geo-auto-update": false,
         "profile": {"store-selected": false, "store-fake-ip": false},
-        "dns": dns(),
-        "tun": tun(mode),
-        "proxies": [outbound],
-        "rules": rules(),
+        "dns": dns,
+        "tun": tun(mode,lan),
+        "proxies": proxies,
+        "rules": rules(lan),
     })
 }
 
-fn dns() -> Value {
+/// Keep the profile hostname for TLS/SNI, but forbid a second bootstrap query.
+pub fn pin(config: &mut Value, hostname: &str, addresses: &[std::net::IpAddr]) {
+    config["hosts"] = json!({(hostname):addresses});
+    config["dns"]["proxy-server-nameserver"] = json!(["rcode://name_error"]);
+}
+fn dns(lan: bool) -> Value {
     let through_vpn = |address: &str| format!("https://{address}/dns-query#{OUTBOUND}");
     json!({
         "enable": true,
         // Программы получают подставные IPv4-адреса, а настоящий адрес узнаёт уже VPN-сервер.
         "ipv6": false,
         "enhanced-mode": "fake-ip",
+        "nameserver-policy": local_names(lan),
         "fake-ip-range": "198.18.0.1/16",
         // Проверка интернета в Windows и поиск внешнего адреса требуют настоящих ответов.
         "fake-ip-filter": ["+.lan", "+.local", "+.msftconnecttest.com", "+.msftncsi.com", "+.stun.*.*", "+.stun.*.*.*"],
@@ -79,7 +115,18 @@ fn dns() -> Value {
     })
 }
 
-fn tun(mode: Mode) -> Value {
+const LOCAL_NAMES: [&str; 8] =
+    ["lan", "local", "localhost", "home.arpa", "localdomain", "internal", "in-addr.arpa", "ip6.arpa"];
+fn local_names(lan: bool) -> Value {
+    let mut map = serde_json::Map::new();
+    for suffix in LOCAL_NAMES {
+        // Внешний DNS не должен видеть имена локальных узлов.
+        map.insert(format!("+.{suffix}"), json!(if lan { "system" } else { "rcode://name_error" }));
+    }
+    map.insert("*".to_string(), json!(if lan { "system" } else { "rcode://name_error" }));
+    Value::Object(map)
+}
+fn tun(mode: Mode, lan: bool) -> Value {
     match mode {
         Mode::Proxy => json!({"enable": false}),
         Mode::Tun => json!({
@@ -90,14 +137,24 @@ fn tun(mode: Mode) -> Value {
             "auto-detect-interface": true,
             "strict-route": true,
             "dns-hijack": ["any:53", "tcp://any:53"],
+            "route-exclude-address": if lan{networks().filter(|(ip,_)|*ip!="127.0.0.0" && *ip!="::1").map(|(ip,n)|format!("{ip}/{n}")).collect::<Vec<_>>()}else{vec![]},
         }),
     }
 }
 
-fn rules() -> Vec<String> {
-    let v4 = LOCAL_V4.iter().map(|(address, prefix)| format!("IP-CIDR,{address}/{prefix},DIRECT,no-resolve"));
-    let v6 = LOCAL_V6.iter().map(|(address, prefix)| format!("IP-CIDR6,{address}/{prefix},DIRECT,no-resolve"));
-    v4.chain(v6)
+fn networks() -> impl Iterator<Item = (&'static str, u8)> {
+    LOCAL_V4.into_iter().chain(LOCAL_V6)
+}
+fn rules(lan: bool) -> Vec<String> {
+    let local = if lan { "DIRECT" } else { "REJECT" };
+    let names = LOCAL_NAMES.into_iter().map(|suffix| format!("DOMAIN-SUFFIX,{suffix},{local}"));
+    names
+        .chain([format!("DOMAIN-REGEX,^[^.]+$,{local}")])
+        .chain(networks().map(|(address, prefix)| {
+            let action = if matches!(address, "127.0.0.0" | "::1") { "DIRECT" } else { local };
+            let kind = if address.contains(':') { "IP-CIDR6" } else { "IP-CIDR" };
+            format!("{kind},{address}/{prefix},{action},no-resolve")
+        }))
         .chain([
             format!("MATCH,{OUTBOUND}"),
             // Если сервер не передаёт UDP, ядро пропускает правило выше
@@ -132,7 +189,7 @@ mod tests {
 
     #[test]
     fn unsupported_traffic_is_rejected_instead_of_leaking() {
-        let rules = rules();
+        let rules = rules(true);
         assert_eq!(rules[rules.len() - 2..], ["MATCH,vpn", "MATCH,REJECT"]);
     }
 
@@ -151,5 +208,19 @@ mod tests {
             (&tun["enable"], &tun["strict-route"], &tun["device"]),
             (&json!(true), &json!(true), &json!(APP_NAME))
         );
+    }
+}
+
+#[test]
+fn bypass_is_consistent() {
+    for lan in [true, false] {
+        let rules = rules(lan);
+        for (addr, pfx) in networks() {
+            let action = if lan || matches!(addr, "127.0.0.0" | "::1") { "DIRECT" } else { "REJECT" };
+            assert!(rules.iter().any(|r| r.contains(&format!(",{addr}/{pfx},{action},no-resolve"))));
+        }
+        assert_eq!(dns(lan)["nameserver-policy"]["+.local"], if lan { "system" } else { "rcode://name_error" });
+        assert_eq!(tun(Mode::Tun, lan)["route-exclude-address"].as_array().unwrap().is_empty(), !lan);
+        assert!(rules.iter().any(|r| r.starts_with("DOMAIN-REGEX,")));
     }
 }

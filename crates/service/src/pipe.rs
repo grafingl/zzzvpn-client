@@ -20,7 +20,7 @@ use windows_sys::Win32::System::Pipes::{
     PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
-use zonevpn_core::ipc::{self, MAX_MESSAGE, Request};
+use zzzvpn_core::ipc::{self, MAX_MESSAGE, Request};
 
 use crate::manager::Handle;
 use crate::session::{UserSession, token_user};
@@ -65,18 +65,21 @@ pub fn listen(manager: Handle) -> io::Result<()> {
 fn serve(pipe: OwnedHandle, id: u64, manager: &Handle) -> io::Result<()> {
     let mut writer = File::from(pipe.try_clone()?);
     let mut reader = BufReader::new(File::from(pipe));
-    let mut verified = false;
+
     loop {
         let mut line = String::new();
         if reader.by_ref().take(MAX_MESSAGE as u64).read_line(&mut line)? == 0 {
             return Ok(());
         }
         // Windows сообщает, кто подключился, только после чтения первого сообщения.
-        if !verified && !is_current_user(&writer)? {
+        if !is_current_user(&writer, false)? {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        verified = true;
+
         let request: Request = serde_json::from_str(&line)?;
+        if matches!(request, Request::SetProtection { .. }) && !is_current_user(&writer, true)? {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         let mut answer = serde_json::to_vec(&manager.request(id, request))?;
         answer.push(b'\n');
         writer.write_all(&answer)?;
@@ -84,7 +87,7 @@ fn serve(pipe: OwnedHandle, id: u64, manager: &Handle) -> io::Result<()> {
 }
 
 /// Команды принимаются только от того, кто сейчас работает за компьютером.
-fn is_current_user(pipe: &File) -> io::Result<bool> {
+fn is_current_user(pipe: &File, elevated: bool) -> io::Result<bool> {
     // SAFETY: олицетворение снимается сразу после получения токена, до любых других действий.
     let token = unsafe {
         check(ImpersonateNamedPipeClient(pipe.as_raw_handle()))?;
@@ -96,6 +99,31 @@ fn is_current_user(pipe: &File) -> io::Result<bool> {
         check(reverted)?;
         token
     };
+    if elevated {
+        use windows_sys::Win32::Security::{
+            CheckTokenMembership, CreateWellKnownSid, GetTokenInformation, TOKEN_ELEVATION, TokenElevation,
+            WinBuiltinAdministratorsSid,
+        };
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut len = 0;
+        let mut sid = [0u32; 20];
+        let mut bytes = size_of_val(&sid) as u32;
+        let mut member = 0;
+        unsafe {
+            check(GetTokenInformation(
+                token.as_raw_handle(),
+                TokenElevation,
+                (&raw mut elevation).cast(),
+                size_of::<TOKEN_ELEVATION>() as u32,
+                &mut len,
+            ))?;
+            check(CreateWellKnownSid(WinBuiltinAdministratorsSid, null_mut(), sid.as_mut_ptr().cast(), &mut bytes))?;
+            check(CheckTokenMembership(token.as_raw_handle(), sid.as_mut_ptr().cast(), &mut member))?;
+        }
+        if elevation.TokenIsElevated == 0 || member == 0 {
+            return Ok(false);
+        }
+    }
     Ok(token_user(&token)? == UserSession::active()?.user)
 }
 

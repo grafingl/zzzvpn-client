@@ -7,14 +7,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use windows_service::service::{
-    Service, ServiceAccess, ServiceAction, ServiceActionType, ServiceControl, ServiceControlAccept,
+    PowerEventParam, Service, ServiceAccess, ServiceAction, ServiceActionType, ServiceControl, ServiceControlAccept,
     ServiceErrorControl, ServiceExitCode, ServiceFailureActions, ServiceFailureResetPeriod, ServiceInfo,
     ServiceStartType, ServiceState, ServiceStatus, ServiceType, SessionChangeReason,
 };
 use windows_service::service_control_handler::{self, ServiceControlHandlerResult, ServiceStatusHandle};
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_service::{define_windows_service, service_dispatcher};
-use zonevpn_core::APP_NAME;
+use zzzvpn_core::APP_NAME;
 
 use crate::settings::Settings;
 use crate::{manager, pipe};
@@ -57,6 +57,10 @@ fn work() -> Outcome {
     let (handler_events, session_manager) = (events.clone(), manager.clone());
     let status = service_control_handler::register(APP_NAME, move |control| {
         match control {
+            ServiceControl::PowerEvent(PowerEventParam::Suspend) => session_manager.sleeping(true),
+            ServiceControl::PowerEvent(
+                PowerEventParam::ResumeAutomatic | PowerEventParam::ResumeSuspend | PowerEventParam::ResumeCritical,
+            ) => session_manager.sleeping(false),
             ServiceControl::Stop | ServiceControl::Preshutdown => _ = handler_events.send(Event::StopRequested),
             ServiceControl::SessionChange(change) if change.reason == SessionChangeReason::SessionLogon => {
                 session_manager.session_changed();
@@ -88,7 +92,10 @@ fn work() -> Outcome {
 fn report(handle: &ServiceStatusHandle, state: ServiceState, exit_code: ServiceExitCode) -> Outcome {
     let accepted = match state {
         ServiceState::Running => {
-            ServiceControlAccept::STOP | ServiceControlAccept::PRESHUTDOWN | ServiceControlAccept::SESSION_CHANGE
+            ServiceControlAccept::STOP
+                | ServiceControlAccept::PRESHUTDOWN
+                | ServiceControlAccept::SESSION_CHANGE
+                | ServiceControlAccept::POWER_EVENT
         }
         _ => ServiceControlAccept::empty(),
     };
@@ -122,13 +129,18 @@ pub fn install() -> Outcome {
         account_name: None,
         account_password: None,
     };
-    let access = ServiceAccess::CHANGE_CONFIG | ServiceAccess::START | ServiceAccess::QUERY_STATUS;
+    let access =
+        ServiceAccess::CHANGE_CONFIG | ServiceAccess::START | ServiceAccess::QUERY_STATUS | ServiceAccess::QUERY_CONFIG;
     let service = match manager.open_service(APP_NAME, access) {
         Ok(service) => {
+            ensure_owned(&service)?;
             service.change_config(&info)?;
             service
         }
-        Err(_) => manager.create_service(&info, access)?,
+        Err(windows_service::Error::Winapi(e)) if e.raw_os_error() == Some(NO_SERVICE) => {
+            manager.create_service(&info, access)?
+        }
+        Err(e) => return Err(e.into()),
     };
     // Служба работает и без этих дополнений, поэтому их ошибки не мешают установке.
     _ = service.set_description(DESCRIPTION);
@@ -151,14 +163,24 @@ fn restart_after_failure(service: &Service) -> windows_service::Result<()> {
 }
 
 /// Останавливает службу, дождавшись возврата настроек, и удаляет её.
-pub fn uninstall() -> Outcome {
+pub fn uninstall(full: bool) -> Outcome {
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
-    let access = ServiceAccess::STOP | ServiceAccess::QUERY_STATUS | ServiceAccess::DELETE;
+    let access =
+        ServiceAccess::STOP | ServiceAccess::QUERY_STATUS | ServiceAccess::QUERY_CONFIG | ServiceAccess::DELETE;
     let service = match manager.open_service(APP_NAME, access) {
-        Err(windows_service::Error::Winapi(error)) if error.raw_os_error() == Some(NO_SERVICE) => return Ok(()),
+        Err(windows_service::Error::Winapi(error)) if error.raw_os_error() == Some(NO_SERVICE) => {
+            if full {
+                crate::leak_guard::set_policy(false)?;
+            }
+            return Ok(());
+        }
         service => service?,
     };
+    ensure_owned(&service)?;
     reach(&service, ServiceState::Stopped, || service.stop().map(drop))?;
+    if full {
+        crate::leak_guard::set_policy(false)?;
+    }
     Ok(service.delete()?)
 }
 
@@ -178,4 +200,55 @@ fn reach(service: &Service, target: ServiceState, command: impl Fn() -> windows_
         }
         thread::sleep(STATE_POLL);
     }
+}
+
+/// Обновление не удаляет службу и не снимает постоянную блокировку.
+pub fn stop_for_update() -> Outcome {
+    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
+    match manager
+        .open_service(APP_NAME, ServiceAccess::STOP | ServiceAccess::QUERY_STATUS | ServiceAccess::QUERY_CONFIG)
+    {
+        Err(windows_service::Error::Winapi(error)) if error.raw_os_error() == Some(NO_SERVICE) => Ok(()),
+        Ok(service) => {
+            ensure_owned(&service)?;
+            reach(&service, ServiceState::Stopped, || service.stop().map(drop))
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+fn ensure_owned(service: &Service) -> Outcome {
+    let config = service.query_config()?;
+    let actual = config.executable_path.to_string_lossy();
+    let expected = zzzvpn_core::installed::directory()?.join("ZZZvpn Service.exe");
+    if !actual.trim_matches('"').eq_ignore_ascii_case(&expected.to_string_lossy())
+        || config.service_type != ServiceType::OWN_PROCESS
+    {
+        return Err("Служба не принадлежит ZZZvpn".into());
+    }
+    Ok(())
+}
+pub fn verify_running() -> Outcome {
+    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
+    let service = manager.open_service(APP_NAME, ServiceAccess::QUERY_STATUS | ServiceAccess::QUERY_CONFIG)?;
+    ensure_owned(&service)?;
+    if service.query_status()?.current_state != ServiceState::Running {
+        return Err("служба не запущена".into());
+    }
+    crate::core_process::verify(&crate::core_process::executable()?)?;
+    crate::leak_guard::read_policy()?;
+    Ok(())
+}
+/// Offline administrator recovery. Never depends on a working service, pipe, GUI or DNS.
+pub fn recover_network() -> Outcome {
+    let stopped = stop_for_update();
+    crate::leak_guard::set_policy(false)?;
+    if stopped.is_ok() {
+        let mut settings = Settings::load()?;
+        settings.recover_current_user()?;
+        settings.restore();
+        if settings.needs_restore() {
+            return Err("в журнале остались настройки другого сеанса".into());
+        }
+    }
+    stopped
 }

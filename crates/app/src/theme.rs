@@ -1,125 +1,158 @@
-//! Цвета и шрифты. Светлое или тёмное оформление выбирает Windows.
-
-use std::path::PathBuf;
-use std::sync::Arc;
-
-use eframe::egui::{
-    Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle, Theme, Visuals,
-};
-use zonevpn_core::ipc::Phase;
-
-pub const STRONG: &str = "strong";
-
+//! Локальные шрифты, две палитры и радиальная смена темы.
+use eframe::egui::{epaint::text::VariationCoords, *};
+use std::sync::{Arc, mpsc};
+pub type Ink = Color32;
+pub const fn rgb(v: u32) -> Ink {
+    Ink::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+pub const BLACK: Ink = rgb(0x0b0b0d);
+pub const PURE: Ink = rgb(0xffffff);
+pub const LIME: Ink = rgb(0xb2ff00);
+pub const WHITE: Ink = rgb(0xfaf9f4);
+pub const YELLOW: Ink = rgb(0xf4ff00);
+pub const ORANGE: Ink = rgb(0xff8400);
+pub const RED: Ink = rgb(0xff3443);
+pub fn alpha(c: Ink, t: f32) -> Ink {
+    c.gamma_multiply(t.clamp(0., 1.))
+}
 #[derive(Clone, Copy)]
 pub struct Palette {
-    pub background: Color32,
-    pub surface: Color32,
-    pub hovered: Color32,
-    pub border: Color32,
-    pub text: Color32,
-    pub muted: Color32,
-    pub accent: Color32,
-    pub on_accent: Color32,
-    pub success: Color32,
-    pub waiting: Color32,
-    pub danger: Color32,
+    pub light: bool,
+    pub bg: Ink,
+    pub plate: Ink,
+    pub raised: Ink,
+    pub edge: Ink,
+    pub text: Ink,
+    pub muted: Ink,
+    pub green: Ink,
+    pub accent: Ink,
+    pub warning: Ink,
 }
-
-const LIGHT: Palette = Palette {
-    background: Color32::from_rgb(0xF4, 0xF6, 0xF9),
-    surface: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-    hovered: Color32::from_rgb(0xE9, 0xEE, 0xF5),
-    border: Color32::from_rgb(0xD5, 0xDC, 0xE6),
-    text: Color32::from_rgb(0x16, 0x21, 0x33),
-    muted: Color32::from_rgb(0x55, 0x62, 0x77),
-    accent: Color32::from_rgb(0x1F, 0x4E, 0x8C),
-    on_accent: Color32::WHITE,
-    success: Color32::from_rgb(0x12, 0x84, 0x5A),
-    waiting: Color32::from_rgb(0xA8, 0x62, 0x00),
-    danger: Color32::from_rgb(0xBF, 0x2F, 0x2F),
-};
-
-const DARK: Palette = Palette {
-    background: Color32::from_rgb(0x12, 0x18, 0x22),
-    surface: Color32::from_rgb(0x1B, 0x23, 0x30),
-    hovered: Color32::from_rgb(0x26, 0x30, 0x40),
-    border: Color32::from_rgb(0x33, 0x3F, 0x52),
-    text: Color32::from_rgb(0xEC, 0xF0, 0xF6),
-    muted: Color32::from_rgb(0x9D, 0xAA, 0xBD),
-    accent: Color32::from_rgb(0x4C, 0x8B, 0xDB),
-    on_accent: Color32::from_rgb(0x0B, 0x12, 0x20),
-    success: Color32::from_rgb(0x2F, 0xB9, 0x82),
-    waiting: Color32::from_rgb(0xE3, 0xA0, 0x3C),
-    danger: Color32::from_rgb(0xF0, 0x75, 0x75),
-};
-
 impl Palette {
-    pub fn of(visuals: &Visuals) -> Self {
-        if visuals.dark_mode { DARK } else { LIGHT }
-    }
-
-    pub fn phase(&self, phase: Phase) -> Color32 {
-        match phase {
-            Phase::Disconnected => self.accent,
-            Phase::Connecting | Phase::Disconnecting => self.waiting,
-            Phase::Connected => self.success,
-            Phase::Failed => self.danger,
+    pub fn new(light: bool) -> Self {
+        if light {
+            Self {
+                light,
+                bg: rgb(0xf8f7f4),
+                plate: rgb(0xfffefb),
+                raised: rgb(0xecebe6),
+                edge: rgb(0xd0cec7),
+                text: rgb(0x111113),
+                muted: rgb(0x5c5b5c),
+                green: rgb(0x85cb00),
+                accent: rgb(0xf9d900),
+                warning: rgb(0xc1192b),
+            }
+        } else {
+            Self {
+                light,
+                bg: rgb(0x101012),
+                plate: rgb(0x202023),
+                raised: rgb(0x303035),
+                edge: rgb(0x424246),
+                text: WHITE,
+                muted: rgb(0xafafb4),
+                green: rgb(0xafff00),
+                accent: YELLOW,
+                warning: rgb(0xff5360),
+            }
         }
     }
 }
-
-pub fn apply(context: &Context) {
-    context.set_fonts(fonts());
-    for (theme, palette) in [(Theme::Light, LIGHT), (Theme::Dark, DARK)] {
-        context.style_mut_of(theme, |style| {
-            style.text_styles = [
-                (TextStyle::Heading, FontId::new(20.0, FontFamily::Name(STRONG.into()))),
-                (TextStyle::Body, FontId::proportional(14.0)),
-                (TextStyle::Button, FontId::proportional(14.0)),
-                (TextStyle::Small, FontId::proportional(12.5)),
-                (TextStyle::Monospace, FontId::monospace(13.0)),
-            ]
-            .into();
-            style.interaction.selectable_labels = false;
-            let visuals = &mut style.visuals;
-            visuals.panel_fill = palette.background;
-            visuals.window_fill = palette.surface;
-            visuals.window_stroke = Stroke::new(1.0, palette.border);
-            visuals.text_edit_bg_color = Some(palette.surface);
-            visuals.override_text_color = Some(palette.text);
-            visuals.weak_text_color = Some(palette.muted);
-            visuals.selection.bg_fill = palette.accent.gamma_multiply(0.35);
-            visuals.selection.stroke = Stroke::new(1.5, palette.accent);
-            for widget in [&mut visuals.widgets.inactive, &mut visuals.widgets.hovered, &mut visuals.widgets.active] {
-                widget.corner_radius = CornerRadius::same(6);
-                widget.bg_stroke = Stroke::new(1.0, palette.border);
-                widget.weak_bg_fill = palette.surface;
-            }
-            visuals.widgets.hovered.weak_bg_fill = palette.hovered;
+pub fn install(ctx: &Context) {
+    let mut f = FontDefinitions::default();
+    let fallback = f.families[&FontFamily::Proportional].clone();
+    for (name, data, weight) in [
+        ("speed", include_bytes!("../assets/fonts/russoone.ttf").as_slice(), 400.),
+        ("impact", include_bytes!("../assets/fonts/unbounded.ttf").as_slice(), 890.),
+        ("golos", include_bytes!("../assets/fonts/golostext.ttf").as_slice(), 580.),
+    ] {
+        let mut face = FontData::from_static(data);
+        face.tweak.coords = VariationCoords::new([(b"wght", weight)]);
+        f.font_data.insert(name.into(), Arc::new(face));
+        let family = if name == "golos" { FontFamily::Proportional } else { FontFamily::Name(name.into()) };
+        f.families.insert(family, std::iter::once(name.into()).chain(fallback.clone()).collect());
+    }
+    ctx.set_fonts(f);
+    for theme in [Theme::Light, Theme::Dark] {
+        let c = Palette::new(theme == Theme::Light);
+        ctx.style_mut_of(theme, |s| {
+            s.interaction.selectable_labels = false;
+            s.visuals.window_fill = c.plate;
+            s.visuals.window_stroke = Stroke::new(1.5, c.edge);
+            s.visuals.selection.bg_fill = rgb(0x776b00);
+            s.visuals.override_text_color = Some(c.text);
+            s.visuals.text_edit_bg_color = Some(c.raised);
+            s.text_styles.insert(TextStyle::Body, FontId::proportional(15.));
         });
     }
 }
-
-/// Системный шрифт Windows; если файла нет, остаётся встроенный с кириллицей.
-fn fonts() -> FontDefinitions {
-    let mut fonts = FontDefinitions::default();
-    let regular = install(&mut fonts, "segoeui.ttf");
-    let strong = install(&mut fonts, "seguisb.ttf");
-    let symbols = install(&mut fonts, "seguisym.ttf");
-
-    let fallback = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-    let family = |first: Option<String>| {
-        first.into_iter().chain(symbols.clone()).chain(fallback.iter().cloned()).collect::<Vec<_>>()
-    };
-    let strong = family(strong.or_else(|| regular.clone()));
-    fonts.families.insert(FontFamily::Proportional, family(regular));
-    fonts.families.insert(FontFamily::Name(STRONG.into()), strong);
-    fonts
+/// Снимок прежнего кадра существует только в памяти на время перехода.
+#[derive(Default)]
+pub struct Wave {
+    capture: Option<mpsc::Receiver<Arc<ColorImage>>>,
+    old: Option<TextureHandle>,
+    center: Pos2,
+    age: f32,
 }
-
-fn install(fonts: &mut FontDefinitions, file: &str) -> Option<String> {
-    let windows = PathBuf::from(std::env::var_os("WINDIR")?);
-    let data = std::fs::read(windows.join("Fonts").join(file)).ok()?;
-    fonts.font_data.insert(file.into(), Arc::new(FontData::from_owned(data)));
-    Some(file.into())
+impl Wave {
+    pub fn active(&self) -> bool {
+        self.capture.is_some() || self.old.is_some()
+    }
+    pub fn start(&mut self, ctx: &Context, origin: Pos2, reduced: bool, light: &mut bool) {
+        if reduced {
+            *light = !*light;
+            return;
+        }
+        self.old = None;
+        self.center = origin;
+        self.age = 0.;
+        let (tx, rx) = mpsc::channel();
+        let wake = ctx.clone();
+        ctx.request_screenshot(move |pixels| {
+            let _ = tx.send(pixels);
+            wake.request_repaint();
+        });
+        self.capture = Some(rx);
+    }
+    pub fn update(&mut self, ctx: &Context, dt: f32, light: &mut bool) {
+        self.age += dt;
+        if let Some(rx) = &self.capture {
+            if let Ok(data) = rx.try_recv() {
+                self.old = Some(ctx.load_texture("wave", data, TextureOptions::LINEAR));
+            } else if self.age < 0.24 {
+                ctx.request_repaint();
+                return;
+            }
+            self.capture = None;
+            self.age = 0.;
+            *light = !*light;
+        }
+    }
+    pub fn draw(&mut self, p: &Painter, bounds: Rect) {
+        let Some(old) = &self.old else { return };
+        let t = (self.age / 0.61).min(1.);
+        if t >= 1. {
+            self.old = None;
+            return;
+        }
+        let radius = bounds.size().length() * (1. - (1. - t).powf(2.2));
+        let mut mesh = Mesh::with_texture(old.id());
+        for i in 0..=124 {
+            let v = Vec2::angled(std::f32::consts::TAU * i as f32 / 124.);
+            for r in [radius, bounds.size().length() * 1.1] {
+                let pos = self.center + v * r;
+                let uv = ((pos - bounds.min) / bounds.size()).to_pos2();
+                mesh.vertices.push(epaint::Vertex { pos, uv, color: Ink::WHITE });
+            }
+            if i > 0 {
+                let n = i * 2;
+                mesh.add_triangle(n - 2, n - 1, n);
+                mesh.add_triangle(n, n - 1, n + 1);
+            }
+        }
+        p.add(mesh);
+        p.circle_stroke(self.center, radius, Stroke::new(5. * (1. - t), alpha(YELLOW, 1. - t)));
+        p.ctx().request_repaint();
+    }
 }

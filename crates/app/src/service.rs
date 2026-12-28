@@ -12,8 +12,8 @@ use windows_sys::Win32::System::Services::{
     CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO,
     SERVICE_QUERY_STATUS, SERVICE_STATUS_PROCESS,
 };
-use zonevpn_core::APP_NAME;
-use zonevpn_core::ipc::{self, MAX_MESSAGE, PIPE_ACCESS, Request, Status};
+use zzzvpn_core::APP_NAME;
+use zzzvpn_core::ipc::{self, MAX_MESSAGE, PIPE_ACCESS, Request, Status};
 
 /// Соединение держится открытым, пока работает окно: когда оно закроется, служба выключит VPN.
 #[derive(Default)]
@@ -88,4 +88,30 @@ fn service_process() -> io::Result<u32> {
 
 fn check(success: i32) -> io::Result<()> {
     if success == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// Пассивная подсказка Windows, без дополнительной проверки сайта.
+/// В некоторых сборках Windows этого экспорта нет, тогда оставляем причину ядра.
+pub fn no_network() -> bool {
+    use windows_sys::Win32::{
+        Foundation::FreeLibrary,
+        Networking::WinSock::{NL_NETWORK_CONNECTIVITY_HINT, NetworkConnectivityLevelHintNone},
+        System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
+    };
+    type Hint = unsafe extern "system" fn(*mut NL_NETWORK_CONNECTIVITY_HINT) -> u32;
+    // SAFETY: загрузка только из System32, символ вызывается до выгрузки библиотеки.
+    unsafe {
+        let module =
+            LoadLibraryExW(windows_sys::w!("iphlpapi.dll"), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if module.is_null() {
+            return false;
+        }
+        let result = GetProcAddress(module, c"GetNetworkConnectivityHint".as_ptr().cast()).is_some_and(|p| {
+            let query: Hint = std::mem::transmute(p);
+            let mut hint = NL_NETWORK_CONNECTIVITY_HINT::default();
+            query(&mut hint) == 0 && hint.ConnectivityLevel == NetworkConnectivityLevelHintNone
+        });
+        FreeLibrary(module);
+        result
+    }
 }

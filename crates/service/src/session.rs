@@ -19,8 +19,8 @@ use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, PROCESS_INFORMATION, STARTUPINFOW,
     TerminateProcess, WaitForSingleObject,
 };
-use zonevpn_core::APP_NAME;
-use zonevpn_core::journal::ProxySettings;
+use zzzvpn_core::APP_NAME;
+use zzzvpn_core::journal::ProxySettings;
 
 use crate::agent::{self, Task};
 use crate::pipe;

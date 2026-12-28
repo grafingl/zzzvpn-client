@@ -23,8 +23,8 @@ use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE, WM_TIMECHANGE,
 };
-use zonevpn_core::ipc::PIPE_ACCESS;
-use zonevpn_core::journal::ProxySettings;
+use zzzvpn_core::ipc::PIPE_ACCESS;
+use zzzvpn_core::journal::ProxySettings;
 
 use crate::win::{check, flush_registry, from_wide, wide};
 
@@ -47,11 +47,15 @@ pub enum Task {
     AnnounceTimezone,
 }
 
-pub fn local_proxy(port: u16) -> ProxySettings {
+pub fn local_proxy(port: u16, lan: bool) -> ProxySettings {
     ProxySettings {
         flags: PROXY_TYPE_DIRECT | PROXY_TYPE_PROXY,
         server: format!("127.0.0.1:{port}"),
-        bypass: BYPASS.into(),
+        bypass: if lan {
+            format!("{BYPASS};[::1];[fc*];[fd*];[fe8*];[fe9*];[fea*];[feb*];*.lan;*.local;*.home.arpa")
+        } else {
+            "localhost;127.*;[::1]".into()
+        },
         auto_config_url: String::new(),
     }
 }
@@ -78,7 +82,7 @@ pub fn run(pipe: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn read_proxy() -> io::Result<ProxySettings> {
+pub(crate) fn read_proxy() -> io::Result<ProxySettings> {
     // FLAGS_UI возвращает то, что выбрал пользователь, а не текущий результат автоопределения.
     let mut options = [
         INTERNET_PER_CONN_FLAGS_UI,
@@ -111,7 +115,7 @@ fn query(options: &mut [INTERNET_PER_CONN_OPTIONW]) -> io::Result<()> {
     })
 }
 
-fn write_proxy(settings: &ProxySettings) -> io::Result<()> {
+pub(crate) fn write_proxy(settings: &ProxySettings) -> io::Result<()> {
     let [mut server, mut bypass, mut auto_config] =
         [&settings.server, &settings.bypass, &settings.auto_config_url].map(wide);
     let text = |value: &mut Vec<u16>| INTERNET_PER_CONN_OPTIONW_0 { pszValue: value.as_mut_ptr() };
@@ -169,4 +173,13 @@ fn announce_timezone() {
             SendMessageTimeoutW(HWND_BROADCAST, message, 0, detail, SMTO_ABORTIFHUNG, NOTIFY_TIMEOUT_MS, &mut zeroed());
         }
     }
+}
+
+#[test]
+fn bypass_retains_loopback_only_when_disabled() {
+    let local = local_proxy(9000, true);
+    let closed = local_proxy(9000, false);
+    assert_eq!(local.server, closed.server);
+    assert!(local.bypass.contains("192.168.*") && local.bypass.contains("<local>") && local.bypass.contains("[fd*]"));
+    assert_eq!(closed.bypass, "localhost;127.*;[::1]");
 }

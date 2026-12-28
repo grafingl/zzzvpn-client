@@ -23,7 +23,25 @@ pub fn pipe_path() -> String {
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum Request {
     Status,
-    Connect { mode: Mode, server: Server },
+    Clock {
+        generation: u64,
+        proof: ClockProof,
+    },
+    Connect {
+        mode: Mode,
+        server: Server,
+        #[serde(default = "crate::config::default_lan")]
+        bypass_lan: bool,
+    },
+    /// Separate verb: an old service cannot silently ignore the chain.
+    ConnectRoute {
+        mode: Mode,
+        route: crate::server::Route,
+        bypass_lan: bool,
+    },
+    SetProtection {
+        enabled: bool,
+    },
     Disconnect,
 }
 
@@ -38,6 +56,28 @@ pub enum Phase {
     Failed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Protection {
+    #[default]
+    Unknown,
+    Off,
+    Blocked,
+    Guarded,
+}
+impl Protection {
+    pub fn enabled(self) -> bool {
+        matches!(self, Self::Blocked | Self::Guarded)
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Постоянная блокировка выключена",
+            Self::Blocked => "Сеть заблокирована",
+            Self::Guarded => "Защита активна",
+            Self::Unknown => "Состояние защиты неизвестно",
+        }
+    }
+}
 impl Phase {
     /// Туннель включён или включается: выбор другого сервера сразу переключает на него.
     pub fn is_active(self) -> bool {
@@ -45,15 +85,71 @@ impl Phase {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClockProof {
+    Covered,
+    AlreadyHidden,
+    Unsupported,
+}
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClockState {
+    #[default]
+    Idle,
+    Waiting,
+    Same,
+    Covered,
+    AlreadyHidden,
+    Preserved,
+    Restoring,
+}
+impl ClockState {
+    pub fn needs_display(self) -> bool {
+        matches!(self, Self::Waiting | Self::Covered | Self::AlreadyHidden | Self::Restoring)
+    }
+}
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClockReport {
+    pub generation: u64,
+    pub state: ClockState,
+    pub home: Option<crate::journal::SavedTimezone>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
+    #[serde(default)]
+    pub clock: ClockReport,
     pub phase: Phase,
+    #[serde(default)]
+    pub protection: Protection,
+    /// Только то, что подтвердила служба после проверки подключения.
+    #[serde(default)]
+    pub active_mode: Option<Mode>,
+    #[serde(default)]
+    pub active_double: bool,
+    #[serde(default)]
+    pub active_lan: Option<bool>,
     /// Пояснение для пользователя: причина ошибки или что происходит сейчас.
     pub message: Option<String>,
     pub exit: Option<Exit>,
     pub timezone: CurrentZone,
     /// Локальный порт, через который окно обновляет подписки по VPN.
     pub proxy_port: Option<u16>,
+    /// Время первого успешного HTTP-запроса через сервер, включая установку соединения.
+    #[serde(default)]
+    pub latency_ms: Option<u32>,
+    #[serde(default)]
+    pub traffic: Option<Traffic>,
+}
+
+/// Только суммарные счётчики mihomo. Адреса и приложения остаются в ядре.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Traffic {
+    pub download_total: u64,
+    pub upload_total: u64,
+    /// Монотонная метка измерения, не зависит от задержки доставки кадра.
+    #[serde(default)]
+    pub sample_ms: u64,
 }
 
 #[cfg(test)]

@@ -1,0 +1,480 @@
+//! Пружины в логических координатах окна. События меняют цель, не сбрасывая скорость.
+use crate::settings::Settings;
+use eframe::egui::{Context, Id, Vec2, vec2};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::collections::HashMap;
+use windows_sys::Win32::{
+    Foundation::{HWND, POINT, RECT},
+    UI::WindowsAndMessaging::{
+        GetCursorPos, GetWindowRect, IsZoomed, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOREDRAW, SWP_NOSENDCHANGING,
+        SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
+    },
+};
+
+#[derive(Default, Debug, Clone, Copy)]
+pub struct Spring {
+    pub x: f32,
+    v: f32,
+}
+impl Spring {
+    pub fn at(x: f32) -> Self {
+        Self { x, v: 0. }
+    }
+    pub fn kick(&mut self, v: f32) {
+        self.v += v;
+    }
+    pub fn step(&mut self, goal: f32, dt: f32, mass: f32, k: f32, damping: f32) -> f32 {
+        if self.x == goal && self.v == 0. {
+            return goal;
+        }
+        if dt < 0. || dt > 0.3 {
+            *self = Self::at(goal);
+            return goal;
+        }
+        let count = (dt * 240.).ceil().max(1.) as usize;
+        let h = dt / count as f32;
+        for _ in 0..count {
+            self.v += ((goal - self.x) * k - self.v * damping) * h / mass;
+            self.x += self.v * h;
+        }
+        if (goal - self.x).abs() < 0.0007 && self.v.abs() < 0.015 {
+            *self = Self::at(goal);
+        }
+        self.x
+    }
+    pub fn moving(&self) -> bool {
+        self.v != 0.
+    }
+}
+
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Forces {
+    pub near: Vec2,
+    pub far: Vec2,
+}
+impl Forces {
+    pub fn at(self, position: Vec2) -> Vec2 {
+        self.near + (self.far - self.near) * position.clamp(Vec2::ZERO, Vec2::splat(1.))
+    }
+}
+#[derive(Clone, Copy)]
+struct Bounds {
+    min: Vec2,
+    max: Vec2,
+    dpi: f32,
+}
+#[derive(Default)]
+struct Motion {
+    last: Option<Bounds>,
+    origin: Option<Bounds>,
+    still: f32,
+    velocities: Forces,
+    pulse: Forces,
+}
+impl Motion {
+    fn sample(&mut self, now: Bounds, dt: f32) -> Forces {
+        let size = now.max - now.min;
+        if size.x <= 0. || size.y <= 0. || now.min.x < -30000. || now.min.y < -30000. || now.dpi <= 0. {
+            *self = Self::default();
+            return Forces::default();
+        }
+        let Some(last) = self.last.replace(now) else { return Forces::default() };
+        if (last.dpi - now.dpi).abs() > 0.01 {
+            *self = Self { last: Some(now), ..Self::default() };
+            return Forces::default();
+        }
+        let dt = dt.clamp(1. / 300., 0.05);
+        let a = (now.min - last.min) / now.dpi;
+        let b = (now.max - last.max) / now.dpi;
+        let changed = (b - a).length_sq() > 0.001;
+        if changed {
+            self.still = 0.;
+            self.origin.get_or_insert(last);
+        } else {
+            self.still += dt;
+            if self.still > 0.085 {
+                self.origin = None;
+            }
+        }
+        let base = self.origin.unwrap_or(now);
+        // Translation is common to both edges. Count it once, never as stretch.
+        let span = (base.max - base.min).max(Vec2::splat(1.));
+        let scale = (size - span) / span;
+        let common = |x: f32, y: f32| if x * y > 0. { x.abs().min(y.abs()).copysign(x) } else { 0. };
+        let common_vec = |a: Vec2, b: Vec2| vec2(common(a.x, b.x), common(a.y, b.y));
+        let displacement = common_vec(a, b);
+        let skipped = displacement.length() > 540. && !changed;
+        let start = now.min - base.min;
+        let end = now.max - base.max;
+        let translation = common_vec(start, end);
+        let edge = |delta: Vec2, offset: Vec2, speed: &mut Vec2, pulse: &mut Vec2| {
+            let prev = *speed;
+            let filtered = if skipped { Vec2::ZERO } else { limit(delta / dt, 3700.) };
+            *speed += (filtered - *speed) * (1. - (-dt * 32.).exp());
+            let accel = (*speed - prev) / dt;
+            let e = (offset - translation) / span;
+            let ext = vec2(e.x.signum() * scale.x.abs().min(e.x.abs()), e.y.signum() * scale.y.abs().min(e.y.abs()));
+            let travel = limit(-ext * 26., 14.);
+            // A snap can complete in one frame. Preserve its impulse after the jump.
+            if changed && (delta - displacement).length() > 38. {
+                *pulse = limit(*pulse - (delta - displacement) * 0.041, 16.);
+            }
+            *pulse *= (-dt * 12.).exp();
+            limit(-accel * 0.00034 - *speed * 0.0038 + travel + *pulse, 24.)
+        };
+        Forces {
+            near: edge(a, start, &mut self.velocities.near, &mut self.pulse.near),
+            far: edge(b, end, &mut self.velocities.far, &mut self.pulse.far),
+        }
+    }
+    fn active(&self) -> bool {
+        self.origin.is_some()
+            || self.velocities.near.length_sq() + self.velocities.far.length_sq() > 0.5
+            || self.pulse.near.length_sq() + self.pulse.far.length_sq() > 0.0001
+    }
+}
+struct Gesture {
+    cursor: POINT,
+    dpi: Option<f32>,
+    rect: RECT,
+    edge: Option<eframe::egui::ResizeDirection>,
+}
+#[derive(Default)]
+pub struct Native {
+    drag: Option<Gesture>,
+    motion: Motion,
+}
+impl Native {
+    pub fn begin(&mut self, frame: &eframe::Frame) {
+        self.grab(frame, None);
+    }
+    pub fn grab(&mut self, frame: &eframe::Frame, edge: Option<eframe::egui::ResizeDirection>) {
+        let Some(hwnd) = handle(frame) else { return };
+        let mut cursor = POINT::default();
+        let mut rect = RECT::default();
+        unsafe {
+            if IsZoomed(hwnd) == 0 && GetWindowRect(hwnd, &mut rect) != 0 && GetCursorPos(&mut cursor) != 0 {
+                self.drag = Some(Gesture { cursor, rect, edge, dpi: None });
+            }
+        }
+    }
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+    pub fn suspend(&mut self) {
+        *self = Self::default();
+    }
+    /// Both gestures stay in the normal winit pump. The physical Win32 rectangle,
+    /// not the requested position, drives every sample (including maximize/Snap).
+    pub fn sample(&mut self, ctx: &Context, frame: &eframe::Frame, dt: f32) -> Forces {
+        let Some(hwnd) = handle(frame) else { return Forces::default() };
+        if !ctx.input(|i| i.pointer.primary_down() && i.focused) {
+            self.drag = None;
+        }
+        let dpi = ctx.pixels_per_point();
+        let mut rect = RECT::default();
+        if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+            self.suspend();
+            return Forces::default();
+        }
+        if let Some(g) = &mut self.drag {
+            use eframe::egui::ResizeDirection::*;
+            let mut cursor = POINT::default();
+            if unsafe { GetCursorPos(&mut cursor) } != 0 {
+                if g.dpi.replace(dpi).is_some_and(|last| (last - dpi).abs() > 0.01) {
+                    g.rect = rect;
+                    g.cursor = cursor;
+                }
+                let dx = cursor.x - g.cursor.x;
+                let dy = cursor.y - g.cursor.y;
+                let mut r = g.rect;
+                let (minw, minh) = ((784. * dpi).ceil() as i32, (490. * dpi).ceil() as i32);
+                if let Some(edge) = g.edge {
+                    if matches!(edge, West | NorthWest | SouthWest) {
+                        r.left = (r.left + dx).min(r.right - minw);
+                    }
+                    if matches!(edge, East | NorthEast | SouthEast) {
+                        r.right = (r.right + dx).max(r.left + minw);
+                    }
+                    if matches!(edge, North | NorthWest | NorthEast) {
+                        r.top = (r.top + dy).min(r.bottom - minh);
+                    }
+                    if matches!(edge, South | SouthWest | SouthEast) {
+                        r.bottom = (r.bottom + dy).max(r.top + minh);
+                    }
+                } else {
+                    r.left += dx;
+                    r.top += dy;
+                }
+                if changed_bounds(&rect, &r, g.edge.is_some())
+                    && unsafe {
+                        SetWindowPos(
+                            hwnd,
+                            std::ptr::null_mut(),
+                            r.left,
+                            r.top,
+                            r.right - r.left,
+                            r.bottom - r.top,
+                            // The composited surface supplies the complete next frame. A pure
+                            // translation must not also copy and synchronously repaint the old one.
+                            SWP_NOZORDER
+                                | SWP_NOACTIVATE
+                                | if g.edge.is_none() {
+                                    SWP_NOSIZE | SWP_NOCOPYBITS | SWP_NOREDRAW | SWP_NOSENDCHANGING
+                                } else {
+                                    0
+                                },
+                        ) != 0
+                    }
+                {
+                    unsafe {
+                        GetWindowRect(hwnd, &mut rect);
+                    }
+                }
+            }
+            ctx.request_repaint();
+        }
+        let f = self.motion.sample(
+            Bounds {
+                min: vec2(rect.left as f32, rect.top as f32),
+                max: vec2(rect.right as f32, rect.bottom as f32),
+                dpi,
+            },
+            dt,
+        );
+        if self.motion.active() {
+            ctx.request_repaint();
+        }
+        f
+    }
+}
+
+fn changed_bounds(real: &RECT, requested: &RECT, resize: bool) -> bool {
+    (real.left, real.top) != (requested.left, requested.top)
+        || (resize && (real.right, real.bottom) != (requested.right, requested.bottom))
+}
+#[test]
+fn no_window_write_when_position_is_unchanged() {
+    let a = RECT { left: 10, top: 15, right: 1100, bottom: 750 };
+    let mut b = a;
+    assert!(!changed_bounds(&a, &b, false) && !changed_bounds(&a, &b, true));
+    b.bottom += 1;
+    assert!(!changed_bounds(&a, &b, false) && changed_bounds(&a, &b, true));
+    b.left += 1;
+    assert!(changed_bounds(&a, &b, false) && changed_bounds(&a, &b, true));
+}
+
+fn limit(v: Vec2, m: f32) -> Vec2 {
+    v * (m / v.length().max(m))
+}
+fn handle(frame: &eframe::Frame) -> Option<HWND> {
+    match frame.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get() as HWND),
+        _ => None,
+    }
+}
+#[derive(Clone, Copy)]
+pub enum Kind {
+    Nav,
+    Power,
+    Core,
+    Card,
+    Toggle,
+    Sticker,
+    Dialog,
+    Text,
+}
+impl Kind {
+    fn spec(self) -> (f32, f32, f32, f32) {
+        match self {
+            Self::Nav => (0.75, 510., 26., 0.85),
+            Self::Power => (2.2, 410., 39., 1.05),
+            Self::Core => (1.25, 340., 22., 1.36),
+            Self::Card => (1.25, 440., 32., 0.91),
+            Self::Toggle => (0.65, 660., 23., 0.77),
+            Self::Sticker => (0.95, 255., 15., 1.65),
+            Self::Dialog => (1.8, 380., 37., 0.76),
+            Self::Text => (0.85, 480., 29., 0.61),
+        }
+    }
+}
+#[derive(Default)]
+struct Body {
+    hover: Spring,
+    press: Spring,
+    x: Spring,
+    y: Spring,
+    tilt: Spring,
+    inner: Spring,
+    was_hover: bool,
+    was_down: bool,
+    seen: u64,
+}
+#[derive(Default, Clone, Copy)]
+pub struct Pose {
+    pub delta: Vec2,
+    pub angle: f32,
+    pub hover: f32,
+    pub press: f32,
+    pub lag: f32,
+    pub entered: bool,
+    pub pushed: bool,
+    pub released: bool,
+}
+impl Pose {
+    pub fn scale(self) -> f32 {
+        1. + self.hover * 0.025 - self.press * 0.075
+    }
+}
+#[derive(Default)]
+pub struct World {
+    bodies: HashMap<Id, Body>,
+    sliders: HashMap<Id, Spring>,
+    force: Forces,
+    tick: u64,
+    pub dt: f32,
+    pub active: bool,
+}
+impl World {
+    pub fn begin(&mut self, dt: f32, force: Forces, s: &Settings) {
+        self.dt = if s.motion() { dt.min(0.044) * s.speed } else { -1. };
+        self.force = if s.motion() { force } else { Forces::default() };
+        self.tick += 1;
+        self.active = false;
+        if self.tick.is_multiple_of(150) {
+            self.bodies.retain(|_, b| b.seen + 150 >= self.tick);
+        }
+    }
+    pub fn offset(&self, id: Id) -> Vec2 {
+        self.bodies.get(&id).map_or(Vec2::ZERO, |body| vec2(body.x.x, body.y.x))
+    }
+    pub fn value(&mut self, id: Id, goal: f32) -> f32 {
+        let sp = self.sliders.entry(id).or_insert(Spring::at(goal));
+        let v = sp.step(goal, self.dt, 0.65, 545., 25.);
+        self.active |= sp.moving();
+        v
+    }
+    pub fn pose(&mut self, id: Id, kind: Kind, position: Vec2, input: (bool, bool, Vec2), s: &Settings) -> Pose {
+        let (over, down, pointer) = input;
+        let b = self.bodies.entry(id).or_default();
+        b.seen = self.tick;
+        let (mass, k, c, strength) = kind.spec();
+        let m = mass * s.inertia;
+        let push = if s.motion() { s.bounce } else { 0. };
+        let (entered, pushed, released) = (over && !b.was_hover, down && !b.was_down, !down && b.was_down);
+        b.was_hover = over;
+        b.was_down = down;
+        let hover = b.hover.step(f32::from(over), self.dt, m, k, c);
+        let press = b.press.step(f32::from(down), self.dt, m * 0.7, k * 1.35, c);
+        let tilt = if over { pointer.clamp(Vec2::splat(-1.), Vec2::splat(1.)) * push } else { Vec2::ZERO };
+        let d = self.force.at(position) * strength * s.swing * s.bounce.sqrt();
+        let x = b.x.step(d.x + tilt.x * 2.7, self.dt, m, k, c);
+        let y = b.y.step(d.y + tilt.y * 2., self.dt, m, k, c);
+        let angle = b.tilt.step((d.x * 0.006 + tilt.x * 0.049).clamp(-0.15, 0.15), self.dt, m * 1.3, k, c);
+        let lag = b.inner.step((press * 4. - hover * 2.) * push, self.dt, m * 1.45, k, c);
+        self.active |= [b.hover, b.press, b.x, b.y, b.tilt, b.inner].iter().any(Spring::moving);
+        Pose {
+            delta: limit(vec2(x, y + (3.8 * press - 2.6 * hover) * push), 15. * strength),
+            angle: angle.clamp(-0.15, 0.15),
+            hover: hover * push,
+            press: press * push,
+            lag,
+            entered,
+            pushed,
+            released,
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stable_and_frame_independent() {
+        let mut results = vec![];
+        for hz in [30, 60, 120, 144, 240] {
+            let mut spring = Spring::default();
+            for _ in 0..(hz / 6) {
+                spring.step(1., 1. / hz as f32, 1., 400., 25.);
+            }
+            results.push(spring.x);
+            for _ in 0..hz {
+                spring.step(0., 1. / hz as f32, 1., 400., 25.);
+            }
+            assert!(!spring.moving());
+            assert_eq!(spring.x, 0.);
+        }
+        assert!(results.iter().all(|n| (n - results[0]).abs() < 0.02));
+    }
+    #[test]
+    fn reversal_keeps_momentum() {
+        let mut s = Spring::default();
+        s.step(1., 0.05, 1., 355., 21.);
+        let x = s.x;
+        assert!(s.step(0., 0.003, 1., 355., 21.) > x);
+    }
+}
+
+#[cfg(test)]
+mod resize_tests {
+    use super::*;
+    fn rect(l: f32, t: f32, r: f32, b: f32) -> Bounds {
+        Bounds { min: vec2(l, t), max: vec2(r, b), dpi: 1. }
+    }
+    fn sweep(growth: f32, frames: u32) -> Forces {
+        let mut m = Motion::default();
+        let mut f = Forces::default();
+        for n in 0..=frames {
+            f = m.sample(rect(0., 0., 1000. + growth * n as f32 / frames as f32, 700.), 1. / 60.);
+        }
+        f
+    }
+    #[test]
+    fn slow_size_change_accumulates_and_speed_matters() {
+        let small = sweep(4., 120);
+        let large = sweep(500., 120);
+        let fast = sweep(500., 18);
+        assert!(large.far.x.abs() > small.far.x.abs() * 15.);
+        assert!(large.far.x < 0. && fast.far.x < large.far.x);
+        assert_eq!(fast.near.x, 0.);
+        assert!(sweep(-300., 30).far.x > 0.);
+    }
+    #[test]
+    fn all_edges_settle_and_reverse() {
+        for hz in [30, 60, 144, 240] {
+            let dt = 1. / hz as f32;
+            for (l, t, r, b) in [
+                (-220., 0., 0., 0.),
+                (0., 0., 220., 0.),
+                (0., -220., 0., 0.),
+                (0., 0., 0., 220.),
+                (-160., -190., 0., 0.),
+                (0., -190., 160., 0.),
+                (-160., 0., 0., 190.),
+                (0., 0., 160., 190.),
+            ] {
+                let mut m = Motion::default();
+                m.sample(rect(0., 0., 1000., 700.), dt);
+                let current = rect(l, t, 1000. + r, 700. + b);
+                let f = m.sample(current, dt);
+                assert!(f.near.dot(vec2(l, t)) + f.far.dot(vec2(r, b)) < 0.);
+                assert!(f.far.length() < 24.01 && f.near.length() < 24.01);
+                m.sample(rect(0., 0., 1000., 700.), dt);
+                for _ in 0..hz * 2 {
+                    m.sample(current, dt);
+                }
+                assert!(!m.active());
+            }
+        }
+    }
+    #[test]
+    fn translation_and_dpi_do_not_stretch() {
+        let mut m = Motion::default();
+        m.sample(rect(0., 0., 1000., 700.), 0.015);
+        let f = m.sample(rect(25., 10., 1025., 710.), 0.015);
+        assert_eq!(f.near, f.far);
+        let b = Bounds { dpi: 2., ..rect(0., 0., 2000., 1400.) };
+        assert_eq!(m.sample(b, 0.015).far, Vec2::ZERO);
+        m.sample(rect(-32000., -32000., -32000., -32000.), 0.02);
+        assert_eq!(m.sample(b, 0.015).near, Vec2::ZERO);
+    }
+}

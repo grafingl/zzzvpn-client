@@ -16,4 +16,17 @@ pub mod subscription;
 pub mod timezone;
 
 /// Название программы. Отсюда его берут окно, служба, канал, папки и установщик.
-pub const APP_NAME: &str = "ZoneVPN";
+pub const APP_NAME: &str = "ZZZvpn";
+
+/// Cargo owns the numeric version. The UI omits a zero patch.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub fn display_version() -> &'static str {
+    if env!("CARGO_PKG_VERSION_PATCH") == "0" {
+        concat!(env!("CARGO_PKG_VERSION_MAJOR"), ".", env!("CARGO_PKG_VERSION_MINOR"))
+    } else {
+        VERSION
+    }
+}
+
+#[cfg(windows)]
+pub mod installed;

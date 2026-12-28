@@ -1,278 +1,746 @@
-//! Единственное окно программы.
-
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
-
-use eframe::egui::{
-    self, Align, CentralPanel, Context, Event, Frame, Key, Label, Layout, Margin, Panel, RawInput, RichText,
-    ScrollArea, TextEdit, Ui, ViewportBuilder, ViewportCommand, ViewportEvent, ViewportId, vec2,
+//! Связь между оконным циклом и независимым от графики контроллером.
+use crate::{
+    art::{Assets, Canvas},
+    audio::{Audio, Cue},
+    controller::{self, Action, Notice, SharedView, View},
+    instance::Instance,
+    metrics::Metrics,
+    physics::{Native, Spring, World},
+    settings::Settings,
+    theme::{self, Wave},
+    tray::{Command, Tray},
 };
-use eframe::{CreationContext, NativeOptions};
-use zonevpn_core::config::Mode;
-use zonevpn_core::country;
-use zonevpn_core::ipc::{Phase, Status};
-use zonevpn_core::profile::Id;
-use zonevpn_core::{APP_NAME, import};
+use eframe::{CreationContext, NativeOptions, egui::*};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::Sender,
+    },
+    time::{Duration, Instant},
+};
+use zzzvpn_core::{APP_NAME, ipc::Phase, profile::Id as ServerId};
 
-use crate::controller::{self, Action, Notice, SharedView, View};
-use crate::instance::Instance;
-use crate::theme::{self, Palette};
-use crate::tray::{Command, Tray};
-use crate::widgets::{power_button, server_row, switch, wide_button};
-
-const SIZE: [f32; 2] = [420.0, 660.0];
-const MIN_SIZE: [f32; 2] = [380.0, 520.0];
-const MARGIN: i8 = 18;
-const NOTICE_HEIGHT: f32 = 38.0;
-
-const EMPTY_LIST: &str = "Скопируйте ссылку на сервер или подписку и нажмите «Добавить сервер»";
-const INPUT_HINT: &str = "Вставьте сюда ссылку";
-
-/// Просьбы, которые приходят из других потоков и выполняются в потоке окна.
 #[derive(Default)]
 struct Requests {
     show: AtomicBool,
     quit: AtomicBool,
 }
-
-struct Window {
-    view: SharedView,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Home,
+    Servers,
+    Stars,
+    Stats,
+    Settings,
+    About,
+}
+pub const PAGES: [Page; 6] = [Page::Home, Page::Servers, Page::Stars, Page::Stats, Page::Settings, Page::About];
+impl Page {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Home => "Главная",
+            Self::Servers => "Серверы",
+            Self::Stars => "Избранное",
+            Self::Stats => "Статистика",
+            Self::Settings => "Настройки",
+            Self::About => "О программе",
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Popup {
+    Quick,
+    Pick(crate::groups::Hop),
+    Manage(ServerId),
+    DeleteGroup(ServerId),
+    Details(ServerId),
+    Protection,
+    Import,
+    Delete(ServerId, Option<ServerId>),
+    Fault,
+    Diagnostics,
+    Demo,
+    Reset,
+}
+pub struct Toast {
+    pub text: String,
+    pub error: bool,
+    pub age: f32,
+}
+pub struct Window {
+    shared: SharedView,
     actions: Sender<Action>,
     tray: Tray,
     requests: Arc<Requests>,
     close_clicked: bool,
-    /// Сервер, к которому список уже прокручен.
-    scrolled_to: Option<Id>,
-    input: String,
+    closing: Option<Instant>,
+    hidden: bool,
+    last: Instant,
+    phase: Phase,
+    last_notice: Option<Notice>,
+    work_at: f32,
+    pub demo: bool,
+    pub settings: Settings,
+    saved: Settings,
+    pub audio: Audio,
+    pub assets: Assets,
+    pub world: World,
+    pub native: Native,
+    pub wave: Wave,
+    pub metrics: Metrics,
+    pub mask: crate::mask::Mask,
+    pub bg_springs: crate::backdrop::Backdrop,
+    pub pending_route: Option<u64>,
+    pub pending_mode: Option<(zzzvpn_core::config::Mode, u64)>,
+    pub page: Page,
+    pub target: Page,
+    pub tab: usize,
+    pub query: String,
+    pub input: String,
+    pub popup: Option<Popup>,
+    pub pop_age: f32,
+    pub toast: Option<Toast>,
+    pub elapsed: f32,
+    pub phase_age: f32,
+    pub page_age: f32,
+    pub time: f32,
+    pub side: Spring,
+    pub marker: Spring,
+    pub impact: Spring,
+    pub spin: f32,
+    pub unlock: Spring,
+    pub prev_timer: String,
+    pub roll_age: f32,
+    pub timer: String,
+    pub old_rate: [f32; 2],
+    pub rate_age: f32,
+    pub attempted: bool,
+    pub lost: bool,
+    pub tip: Option<(Rect, String)>,
+    pub preview_age: f32,
+    pub last_error: String,
+    pub pending_import: Option<u64>,
+    pub import_id: u64,
+    pub import_error: Option<String>,
+    pub show_link: bool,
+    pub focus_link: bool,
+    clear_link_history: bool,
+    pub directory: crate::groups::Directory,
+    pub chain: Spring,
+    reveal_error: bool,
 }
-
-pub fn run(instance: Instance) -> eframe::Result {
-    let options = NativeOptions {
-        viewport: ViewportBuilder::default()
-            .with_title(APP_NAME)
-            .with_inner_size(SIZE)
-            .with_min_inner_size(MIN_SIZE)
-            .with_maximize_button(false),
-        centered: true,
-        ..Default::default()
+pub fn run(instance: Instance, plan: crate::login::Launch, prefs: Settings) -> eframe::Result {
+    let demo = plan.demo;
+    let title = if demo { "ZZZvpn · ДЕМО" } else { APP_NAME };
+    let artwork = crate::art::png(include_bytes!("../assets/ZZZvpn-alpha.png"));
+    let icon = IconData {
+        width: artwork.resolution()[0] as _,
+        height: artwork.resolution()[1] as _,
+        rgba: artwork.pixels().iter().flat_map(|p| p.to_srgba_unmultiplied()).collect(),
     };
-    eframe::run_native(APP_NAME, options, Box::new(|creation| Ok(Box::new(Window::new(creation, instance)?))))
+    let viewport = ViewportBuilder::default()
+        .with_title(title)
+        .with_transparent(true)
+        .with_visible(!plan.hidden)
+        .with_icon(icon)
+        .with_decorations(false)
+        .with_inner_size([1120., 700.])
+        .with_min_inner_size([784., 490.])
+        .with_resizable(true);
+    // DirectComposition keeps the GPU surface independent from HWND translation.
+    // egui-wgpu falls back to its normal surface on unsupported adapters.
+    let config = egui_wgpu::WgpuConfiguration { present_above_child_windows: true, ..Default::default() };
+    let options = NativeOptions { viewport, wgpu_options: config, centered: true, ..Default::default() };
+    eframe::run_native(title, options, Box::new(move |cc| Ok(Box::new(Window::new(cc, instance, plan, prefs)?))))
 }
-
 impl Window {
-    fn new(creation: &CreationContext, instance: Instance) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let context = creation.egui_ctx.clone();
-        theme::apply(&context);
-
-        let repaint = context.clone();
-        let (actions, view) = controller::start(move || repaint.request_repaint());
-
+    fn new(
+        cc: &CreationContext,
+        instance: Instance,
+        plan: crate::login::Launch,
+        settings: Settings,
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let ctx = cc.egui_ctx.clone();
+        let demo = plan.demo;
+        theme::install(&ctx);
+        ctx.set_theme(if settings.light { Theme::Light } else { Theme::Dark });
+        let wake = ctx.clone();
+        let repaint = move || wake.request_repaint();
+        let (actions, shared) = if demo {
+            crate::demo::start(repaint, &settings, plan.connect)
+        } else {
+            controller::start(repaint, plan.connect)
+        };
         let requests = Arc::<Requests>::default();
-        let (show_requests, show_context) = (Arc::clone(&requests), context.clone());
-        instance.on_show_request(move || {
-            show_requests.show.store(true, Ordering::SeqCst);
-            show_context.request_repaint();
-        });
-
-        let (tray_requests, tray_actions) = (Arc::clone(&requests), actions.clone());
-        let tray = Tray::new(move |command| {
+        let (show, context) = (requests.clone(), ctx.clone());
+        let (stop, refresh) = (requests.clone(), ctx.clone());
+        instance.on_show_request(
+            move || {
+                show.show.store(true, Ordering::SeqCst);
+                context.request_repaint();
+            },
+            move || {
+                stop.quit.store(true, Ordering::SeqCst);
+                refresh.request_repaint();
+            },
+        );
+        let (req, sender, wake) = (requests.clone(), actions.clone(), ctx.clone());
+        let tray = Tray::new(demo, move |command| {
             match command {
-                Command::Show => tray_requests.show.store(true, Ordering::SeqCst),
-                Command::Quit => tray_requests.quit.store(true, Ordering::SeqCst),
-                Command::Toggle => _ = tray_actions.send(Action::Toggle),
+                Command::Show => req.show.store(true, Ordering::SeqCst),
+                Command::Quit => req.quit.store(true, Ordering::SeqCst),
+                Command::Toggle => _ = sender.send(Action::Toggle),
             }
-            context.request_repaint();
+            wake.request_repaint();
         })
-        .map_err(|error| error.to_string())?;
-        Ok(Self { view, actions, tray, requests, close_clicked: false, scrolled_to: None, input: String::new() })
+        .map_err(|e| e.to_string())?;
+        let mut initial_audio = settings.clone();
+        if plan.hidden {
+            initial_audio.mute = true;
+        }
+        let audio = Audio::new(&initial_audio);
+        let side = Spring::at(f32::from(settings.expanded));
+        let assets = Assets::new(&ctx);
+        Ok(Self {
+            shared,
+            actions,
+            tray,
+            requests,
+            close_clicked: plan.hidden,
+            closing: None,
+            hidden: plan.hidden,
+            reveal_error: plan.connect,
+            directory: Default::default(),
+            chain: Spring::default(),
+            last: Instant::now(),
+            phase: Phase::Disconnected,
+            last_notice: None,
+            work_at: 0.,
+            demo,
+            saved: settings.clone(),
+            settings,
+            audio,
+            assets,
+            native: Native::default(),
+            world: World::default(),
+            wave: Wave::default(),
+            metrics: Metrics::default(),
+            mask: Default::default(),
+            bg_springs: Default::default(),
+            pending_route: None,
+            pending_mode: None,
+            page: Page::Home,
+            target: Page::Home,
+            tab: 0,
+            query: String::new(),
+            input: String::new(),
+            popup: None,
+            pop_age: 0.,
+            toast: None,
+            elapsed: 0.,
+            phase_age: 10.,
+            page_age: 0.,
+            time: 0.,
+            side,
+            marker: Spring::at(166.),
+            impact: Spring::default(),
+            spin: 0.,
+            unlock: Spring::default(),
+            timer: "00:00:00".into(),
+            prev_timer: String::new(),
+            roll_age: 1.,
+            old_rate: [0.; 2],
+            rate_age: 1.,
+            attempted: false,
+            lost: false,
+            tip: None,
+            preview_age: 10.,
+            last_error: String::new(),
+            pending_import: None,
+            import_id: 0,
+            import_error: None,
+            show_link: false,
+            focus_link: false,
+            clear_link_history: false,
+        })
     }
-
-    fn send(&self, action: Action) {
-        // Поток управления работает, пока открыта программа.
-        _ = self.actions.send(action);
+    pub fn route_action(&mut self, v: &View, a: Action) {
+        self.pending_route = Some(self.pending_route.unwrap_or(v.route_epoch).wrapping_add(1));
+        self.mask.clear();
+        self.send(a);
     }
-
-    fn connection(&self, ui: &mut Ui, view: &View) {
-        let palette = Palette::of(ui.visuals());
-        ui.with_layout(Layout::top_down(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ui.add_space(6.0);
-            if power_button(ui, view.status.phase).clicked() {
-                self.send(Action::Toggle);
+    pub fn send(&self, a: Action) {
+        let _ = self.actions.send(a);
+    }
+    pub fn notify(&mut self, text: impl Into<String>, error: bool) {
+        self.toast = Some(Toast { text: text.into(), error, age: 0. });
+        self.audio.play(if error { Cue::Jam } else { Cue::Notify });
+    }
+    pub fn navigate(&mut self, page: Page) {
+        if self.target != page {
+            self.audio.play(Cue::Nav(page as usize));
+            self.target = page;
+            self.mask.clear();
+            self.page_age = 0.;
+            self.directory.drag = None;
+            if !self.settings.pinned {
+                self.settings.expanded = false;
             }
-            ui.add_space(12.0);
-            ui.label(RichText::new(state(view.status.phase)).heading().color(palette.phase(view.status.phase)));
-            ui.add_space(4.0);
-            ui.add(Label::new(RichText::new(details(&view.status)).small().color(palette.muted)).wrap());
-            ui.add_space(6.0);
-            // Место под сообщение занято всегда, чтобы список не прыгал, когда оно появляется.
-            ui.allocate_ui(vec2(ui.available_width(), NOTICE_HEIGHT), |ui| {
-                ui.set_min_height(NOTICE_HEIGHT);
-                if let Some(notice) = notice(view) {
-                    let color = if notice.is_error { palette.danger } else { palette.muted };
-                    ui.add(Label::new(RichText::new(notice.text).color(color)).wrap());
-                }
-            });
-            ui.add_space(8.0);
-            if let Some(mode) = switch(ui, view.mode, [(Mode::Proxy, "Прокси"), (Mode::Tun, "TUN")]) {
-                self.send(Action::SetMode(mode));
-            }
-            ui.add_space(12.0);
-        });
+        }
+        self.dismiss();
     }
-
-    fn servers(&mut self, ui: &mut Ui, view: &View) {
-        let palette = Palette::of(ui.visuals());
-        if view.rows.is_empty() {
-            ui.with_layout(Layout::top_down(Align::Center), |ui| {
-                ui.add_space(20.0);
-                ui.set_max_width(270.0);
-                ui.add(Label::new(RichText::new(EMPTY_LIST).color(palette.muted)).wrap());
-            });
+    pub fn dismiss(&mut self) {
+        if let Some(p) = self.popup.take() {
+            if p == Popup::Import {
+                self.clear_link_history = true;
+                self.input = String::new();
+                self.focus_link = false;
+                self.show_link = false;
+                self.import_error = None;
+                self.pending_import = None;
+            }
+            self.audio.play(Cue::Close);
+        }
+    }
+    pub fn open(&mut self, p: Popup) {
+        if self.popup == Some(Popup::Import) && p != Popup::Import {
+            self.dismiss();
+        }
+        if matches!(p, Popup::Protection | Popup::Import) {
+            self.toast = None;
+        }
+        if p == Popup::Import {
+            self.directory.client = Default::default();
+            self.focus_link = true;
+        }
+        self.popup = Some(p);
+        self.pop_age = 0.;
+        if p != Popup::Fault {
+            self.audio.play(Cue::Open);
+        }
+    }
+    pub fn toggle(&mut self, v: &View) {
+        self.dismiss();
+        if v.auto_pending {
+            self.send(Action::Toggle);
             return;
         }
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            for row in &view.rows {
-                let mark = palette.phase(view.status.phase);
-                let response = server_row(ui, &row.name, row.is_selected, mark);
-                if row.is_selected && self.scrolled_to.replace(row.id) != Some(row.id) {
-                    response.scroll_to_me(None);
-                }
-                if response.clicked() && !row.is_selected {
-                    self.send(Action::Select(row.id));
-                }
-                response.context_menu(|ui| {
-                    if ui.button("Удалить сервер").clicked() {
-                        self.send(Action::RemoveServer(row.id));
-                        ui.close();
-                    }
-                    if let Some(subscription) = row.subscription
-                        && ui.button("Удалить всю подписку").clicked()
-                    {
-                        self.send(Action::RemoveSubscription(subscription));
-                        ui.close();
-                    }
-                });
+        if v.status.phase == Phase::Disconnecting {
+            return;
+        }
+        if v.rows.is_empty() && !v.status.phase.is_active() {
+            self.navigate(Page::Servers);
+            self.open(Popup::Import);
+            return;
+        }
+        if !v.status.phase.is_active() && v.selected().is_none() {
+            if v.double {
+                self.open(Popup::Pick(crate::groups::Hop::Exit));
+            } else {
+                self.navigate(Page::Servers);
             }
-        });
+            return;
+        }
+        if v.double && !v.status.phase.is_active() && v.entry_row().is_none() {
+            self.open(Popup::Pick(crate::groups::Hop::Entry));
+            return;
+        }
+        self.attempted = true;
+        if v.status.phase == Phase::Failed && self.last_error.contains("Служба") {
+            self.open(Popup::Fault);
+        }
+        self.send(Action::Toggle);
     }
-
-    fn adding(&mut self, ui: &mut Ui, view: &View) {
-        if view.input_visible {
-            self.link_input(ui);
-            ui.add_space(8.0);
+    pub fn theme(&mut self, d: &Canvas, center: Pos2) {
+        self.audio.play(if self.settings.light { Cue::Dark } else { Cue::Light });
+        self.wave.start(d.p.ctx(), center, self.settings.reduced, &mut self.settings.light);
+    }
+    pub fn star(&mut self, id: ServerId) {
+        self.directory.invalidate();
+        let now = self.settings.stars.insert(id);
+        if !now {
+            self.settings.stars.remove(&id);
+        }
+        self.audio.play(Cue::Favorite(now));
+    }
+    fn observe(&mut self, v: &View, now: Instant) {
+        if self.pending_route == Some(v.route_epoch) {
+            self.pending_route = None;
+        }
+        if let Some((_, epoch)) = self.pending_mode
+            && v.mode_epoch == epoch
+        {
+            self.pending_mode = None;
+        }
+        let phase = v.status.phase;
+        let old = self.phase;
+        if self.demo
+            && let Some(row) = v.rows.iter().find(|r| r.is_selected)
+        {
+            self.settings.demo_double = v.double;
+            if !self.settings.demo_order.iter().copied().eq(v.groups.iter().map(|g| g.id)) {
+                self.settings.demo_order = v.groups.iter().map(|g| g.id).collect();
+            }
+            self.settings.demo_entry = v.entry;
+            self.settings.demo_server = row.id;
+            self.settings.demo_mode = v.mode;
+            self.settings.demo_lan = v.bypass_lan;
+            self.settings.demo_protection = v.status.protection.enabled();
+        }
+        if phase != old || (phase == Phase::Failed && v.status.message.as_ref().is_some_and(|s| *s != self.last_error))
+        {
+            self.phase_age = 0.;
+            self.phase = phase;
+            if old == Phase::Connecting {
+                self.audio.stop_work();
+            }
+            match phase {
+                Phase::Connecting => {
+                    self.work_at = 0.36;
+                    self.lost = old == Phase::Connected
+                        && v.status.message.as_deref().is_some_and(|s| s.contains("прервалась"));
+                    if self.lost {
+                        self.notify("Связь прервалась. Восстанавливаем соединение…", true);
+                        self.audio.play(Cue::Lost);
+                    } else {
+                        self.audio.play(if old == Phase::Failed { Cue::Retry } else { Cue::Power });
+                    }
+                    if self.popup == Some(Popup::Fault) {
+                        self.popup = None;
+                    }
+                }
+                Phase::Connected => {
+                    self.last_error.clear();
+                    self.audio.play(Cue::Online);
+                    self.impact.kick(17.);
+                    self.spin = 0.;
+                    self.lost = false;
+                }
+                Phase::Disconnecting => self.audio.play(if old == Phase::Connecting { Cue::Cancel } else { Cue::Off }),
+                Phase::Disconnected => {
+                    if old == Phase::Connected {
+                        self.audio.play(Cue::Off);
+                    }
+                    self.attempted = false;
+                }
+                Phase::Failed => {
+                    self.last_error = v.status.message.clone().unwrap_or_else(|| "Связь прервалась".into());
+                    self.lost = self.last_error.contains("прервалась")
+                        || self.last_error.contains("сбоя")
+                        || (!self.demo && old == Phase::Connected);
+                    if !v.auto_pending && (self.attempted || !self.last_error.contains("Служба") || old.is_active())
+                    {
+                        self.open(Popup::Fault);
+                        self.audio.play(Cue::Jam);
+                        self.audio.play(if self.lost { Cue::Lost } else { Cue::Error });
+                        self.impact.kick(-21.);
+                    }
+                }
+            }
+        }
+        let speeds = self.metrics.speed;
+        self.metrics.sample(&v.status, now);
+        if self.metrics.speed != speeds {
+            self.old_rate = speeds;
+            self.rate_age = 0.;
+        }
+        let timer = if phase == Phase::Connected { self.metrics.timer() } else { "00:00:00".into() };
+        if timer != self.timer {
+            self.prev_timer = std::mem::replace(&mut self.timer, timer);
+            self.roll_age = 0.;
+        }
+        if self.last_notice != v.notice {
+            self.last_notice = v.notice.clone();
+            if let Some(n) = &v.notice {
+                self.notify(&n.text, n.is_error);
+            }
+        }
+        if let (Some(wait), Some(result)) = (self.pending_import, &v.imported)
+            && result.id == wait
+            && self.popup == Some(Popup::Import)
+        {
+            self.pending_import = None;
+            if let Some(message) = &result.error {
+                self.import_error = Some(message.clone());
+                self.toast = None;
+                self.audio.play(Cue::Error);
+            } else {
+                self.dismiss();
+            }
+        }
+    }
+    fn save(&mut self) {
+        if self.saved != self.settings {
+            if self.settings.save(self.demo).is_err() {
+                self.notify("Не удалось сохранить настройки", true);
+            }
+            self.saved = self.settings.clone();
+        }
+    }
+    fn keys(&mut self, ui: &Ui, v: &View) {
+        if ui.input(|i| i.key_pressed(Key::Escape)) {
+            if self.popup.is_some() {
+                self.dismiss();
+            } else if v.auto_pending || v.status.phase == Phase::Connecting {
+                self.toggle(v);
+            } else if self.directory.drag.take().is_some() {
+                self.audio.play(Cue::Cancel);
+            } else if self.page == Page::Stars && !self.directory.queries[0].is_empty() {
+                self.directory.queries[0].clear();
+            } else if self.page == Page::Servers && !self.query.is_empty() {
+                self.query.clear();
+            } else {
+                self.navigate(Page::Home);
+            }
+            return;
+        }
+        if self.popup.is_some() {
+            return;
+        }
+        for (page, key) in PAGES.into_iter().zip([Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6]) {
+            if ui.input(|i| i.modifiers.ctrl && i.key_pressed(key)) {
+                self.navigate(page);
+            }
+        }
+        if ui.input(|i| i.modifiers.ctrl && i.key_pressed(Key::B)) {
+            self.expand();
+        }
+        if ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter)) {
+            self.toggle(v);
+        }
+        if self.page == Page::Home && ui.input(|i| i.key_pressed(Key::Space)) && ui.memory(|m| m.focused().is_none()) {
+            self.toggle(v);
+        }
+        if self.demo && ui.input(|i| i.key_pressed(Key::F8)) {
+            self.open(Popup::Demo);
+        }
+    }
+    fn render(&mut self, ui: &mut Ui, frame: &mut eframe::Frame, v: &View, dt: f32) {
+        let force = self.native.sample(ui.ctx(), frame, dt);
+        self.world.begin(dt, force, &self.settings);
+        self.tip = None;
+        let step = dt.min(0.06) * self.settings.speed;
+        self.time += if dt > 0.4 { 0. } else { dt * self.settings.speed };
+        self.elapsed += step;
+        self.page_age += step;
+        self.pop_age += step;
+        self.preview_age += step;
+        self.phase_age += dt;
+        self.roll_age += step;
+        self.rate_age += step;
+        if let Some(t) = &mut self.toast {
+            t.age += dt;
+            if t.age > 4.5 {
+                self.toast = None;
+            }
+        }
+        if v.status.phase == Phase::Connecting && self.phase_age >= self.work_at {
+            self.work_at = self.phase_age + 1.3;
+            self.audio.play(Cue::Working);
+        }
+        let goal = match v.status.phase {
+            Phase::Connecting => 1.,
+            Phase::Disconnecting => 0.7,
+            _ => 0.,
+        };
+        self.unlock.step(goal, self.world.dt, 1.3, 210., 22.);
+        self.impact.step(0., self.world.dt, 1.1, 340., 20.);
+        if v.status.phase == Phase::Connecting {
+            self.spin += step * (1. + self.phase_age.min(1.7) * 3.);
+        }
+        if v.status.phase == Phase::Disconnecting {
+            self.spin += step * 4. * (1. - self.phase_age).max(0.);
+        }
+        if v.status.phase == Phase::Disconnected {
+            self.spin *= (-step * 11.).exp();
+        }
+        self.chain.step(f32::from(v.double), self.world.dt, 1.3, 350., 31.);
+        self.side.step(f32::from(self.settings.expanded), self.world.dt, 1.25, 370., 30.);
+        self.wave.update(ui.ctx(), step, &mut self.settings.light);
+        if ui.ctx().theme() == Theme::Light && !self.settings.light
+            || ui.ctx().theme() == Theme::Dark && self.settings.light
+        {
+            ui.ctx().set_theme(if self.settings.light { Theme::Light } else { Theme::Dark });
+        }
+        self.keys(ui, v);
+        let screen = ui.max_rect();
+        let d = Canvas::new(ui, &self.settings);
+        let cursor = ui
+            .input(|i| i.pointer.hover_pos().filter(|_| i.focused && !i.pointer.any_down()))
+            .map(|p| (p - screen.min) / screen.size() * vec2(1120., 700.));
+        let offset = force.at(Vec2::splat(0.52)) * self.settings.swing;
+        let planes = self.bg_springs.tick(dt, &self.settings, cursor, offset);
+        let pulse = match v.status.phase {
+            Phase::Connecting => Some(self.phase_age / 0.85),
+            Phase::Connected => Some(0.65 + self.phase_age * 0.65),
+            Phase::Disconnecting => Some(1. - self.phase_age / 0.8),
+            _ => None,
+        };
+        d.background(
+            screen,
+            &self.settings,
+            &self.assets,
+            crate::art::Background {
+                time: self.time,
+                offset,
+                planes: Some(planes),
+                pulse,
+                connected: v.status.phase == Phase::Connected,
+                target: Some(d.xy(crate::home::CENTER_X + self.side.x * 78., 220.)),
+            },
+        );
+        self.header(ui, frame, &d, v, screen);
+        let mut layer = ui.new_child(UiBuilder::new().id_salt("content").max_rect(screen));
+        if self.popup.is_some() {
+            layer.disable();
+        }
+        self.sidebar(&layer, &d);
+        let leave = self.page != self.target;
+        let reduced = self.settings.reduced;
+        if leave && (self.page_age >= 0.105 || reduced) {
+            self.page = self.target;
+            self.page_age = 0.;
+        }
+        let leaving = self.page != self.target;
+        let t = if reduced {
+            1.
+        } else if leaving {
+            1. - self.page_age / 0.106
         } else {
-            self.input.clear();
+            (self.page_age / 0.34).min(1.)
+        };
+        let content = d
+            .shift(self.side.x * 78. + if leaving { -42. } else { 38. } * (1. - t).powi(3), 0.)
+            .fade((t * 1.6).min(1.));
+        if leaving {
+            layer.disable();
         }
-        if wide_button(ui, "Добавить сервер").clicked() {
-            self.send(Action::AddFromClipboard);
+        match self.page {
+            Page::Home => self.home(&layer, &content, v),
+            Page::Servers | Page::Stars => self.servers(&mut layer, &content, v, false),
+            Page::Stats => self.stats(&layer, &content, v),
+            Page::Settings => self.preferences(&layer, &content, v),
+            Page::About => self.about(&layer, &content, v),
         }
-    }
-
-    /// Поле появляется, только если в буфере обмена не нашлось ссылки.
-    /// Вставленная ссылка добавляется сразу, без нажатия кнопок.
-    fn link_input(&mut self, ui: &mut Ui) {
-        let id = egui::Id::unique("link");
-        let first_frame = ui.ctx().read_response(id).is_none();
-        let (pasted, confirmed, cancelled) = ui.input(|input| {
-            let pasted = input.events.iter().any(|event| matches!(event, Event::Paste(_)));
-            (pasted, input.key_pressed(Key::Enter), input.key_pressed(Key::Escape))
-        });
-        let field = TextEdit::multiline(&mut self.input)
-            .id(id)
-            .desired_rows(2)
-            .desired_width(f32::INFINITY)
-            .margin(vec2(10.0, 8.0))
-            .hint_text(INPUT_HINT);
-        let response = ScrollArea::vertical().max_height(60.0).show(ui, |ui| ui.add(field)).inner;
-        if first_frame {
-            response.request_focus();
+        if let Some(popup) = self.popup {
+            self.dialog(ui, &d, v, popup, screen);
         }
-        if cancelled {
-            self.send(Action::CloseInput);
-        } else if confirmed || (pasted && import::recognize(&self.input).is_ok()) {
-            let text = std::mem::take(&mut self.input);
-            self.send(Action::Add(text));
+        self.overlays(&d, screen);
+        self.wave.draw(&d.p, screen);
+        self.audio.sync(&self.settings);
+        if !ui.input(|i| i.pointer.any_down()) {
+            self.save();
+        }
+        let fast = self.chain.moving()
+            || self.world.active
+            || self.side.moving()
+            || self.marker.moving()
+            || self.impact.moving()
+            || self.unlock.moving()
+            || self.page_age < 0.56
+            || self.elapsed < 0.85
+            || self.pop_age < 1.15
+            || self.preview_age < 1.2
+            || self.toast.as_ref().is_some_and(|t| t.age < 0.4 || t.age > 4.26)
+            || v.status.phase == Phase::Connecting
+            || v.status.phase == Phase::Disconnecting
+            || (v.status.phase == Phase::Connected
+                && (self.rate_age < 0.44 || self.roll_age < 0.26 || self.phase_age < 1.));
+        let live_backdrop = self.settings.decor > 0.001 && !self.settings.reduced && !self.settings.eco;
+        if self.native.dragging() || live_backdrop || (fast && !self.settings.eco) {
+            ui.ctx().request_repaint();
+        } else {
+            let ms = if fast {
+                33
+            } else if self.settings.eco || self.settings.reduced {
+                1000
+            } else {
+                600
+            };
+            ui.ctx().request_repaint_after(Duration::from_millis(ms));
         }
     }
 }
-
 impl eframe::App for Window {
-    /// Вызывается и тогда, когда окно скрыто в трей.
-    fn logic(&mut self, context: &Context, _frame: &mut eframe::Frame) {
-        self.tray.show_phase(controller::read(&self.view).status.phase);
+    fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        let v = controller::read(&self.shared);
+        self.tray.show_phase(v.status.phase);
         if self.requests.quit.load(Ordering::SeqCst) {
-            // Служба заметит, что окно закрылось, выключит VPN и вернёт настройки Windows.
-            context.send_viewport_cmd(ViewportCommand::Close);
+            if self.closing.is_none() {
+                self.save();
+                self.closing = Some(Instant::now());
+                if !self.demo {
+                    self.send(Action::Shutdown);
+                }
+            }
+            if self.demo || v.stopped || self.closing.is_some_and(|t| t.elapsed() > Duration::from_secs(24)) {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(90));
+            }
             return;
+        }
+        if self.reveal_error && v.startup_failed {
+            self.reveal_error = false;
+            self.close_clicked = false;
+            self.requests.show.store(true, Ordering::SeqCst);
+            self.navigate(Page::Servers);
+            self.notify("Маршрут не восстановлен. Проверьте выбор серверов и состояние службы.", true);
         }
         if self.requests.show.swap(false, Ordering::SeqCst) {
-            context.send_viewport_cmd(ViewportCommand::Visible(true));
-            context.send_viewport_cmd(ViewportCommand::Minimized(false));
-            context.send_viewport_cmd(ViewportCommand::Focus);
+            self.hidden = false;
+            ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
         }
         if std::mem::take(&mut self.close_clicked) {
-            context.send_viewport_cmd(ViewportCommand::Visible(false));
+            self.hidden = true;
+            self.save();
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        }
+        self.observe(&v, Instant::now());
+        if std::mem::take(&mut self.clear_link_history) {
+            crate::edit::clear_history(ctx);
         }
     }
-
-    /// Нажатие на крестик прячет окно в трей, а не закрывает программу.
-    fn raw_input_hook(&mut self, _context: &Context, input: &mut RawInput) {
+    fn raw_input_hook(&mut self, _: &Context, input: &mut RawInput) {
         if self.requests.quit.load(Ordering::SeqCst) {
             return;
         }
-        if let Some(viewport) = input.viewports.get_mut(&ViewportId::ROOT) {
-            let events = viewport.events.len();
-            viewport.events.retain(|event| *event != ViewportEvent::Close);
-            self.close_clicked |= viewport.events.len() != events;
+        if let Some(v) = input.viewports.get_mut(&ViewportId::ROOT) {
+            let count = v.events.len();
+            v.events.retain(|e| *e != ViewportEvent::Close);
+            self.close_clicked |= count != v.events.len();
         }
     }
-
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let view = controller::read(&self.view);
-        let palette = Palette::of(ui.visuals());
-        let frame = |top, bottom| {
-            Frame::new().fill(palette.background).inner_margin(Margin { left: MARGIN, right: MARGIN, top, bottom })
-        };
-        Panel::bottom("adding")
-            .show_separator_line(false)
-            .frame(frame(10, MARGIN))
-            .show(ui, |ui| self.adding(ui, &view));
-        CentralPanel::default().frame(frame(MARGIN, 0)).show(ui, |ui| {
-            self.connection(ui, &view);
-            self.servers(ui, &view);
-        });
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        if self.closing.is_some() {
+            return;
+        }
+        if self.hidden || ui.input(|i| !i.focused || i.viewport().minimized == Some(true)) {
+            self.show_link = false;
+        }
+        if self.hidden || ui.input(|i| i.viewport().minimized == Some(true)) {
+            self.native.suspend();
+            self.mask.clear();
+            self.last = Instant::now();
+            return;
+        }
+        let now = Instant::now();
+        let dt = (now - self.last).as_secs_f32();
+        self.last = now;
+        let v = controller::read(&self.shared);
+        CentralPanel::default().frame(Frame::NONE).show(ui, |ui| self.render(ui, frame, &v, dt));
     }
 }
-
-fn state(phase: Phase) -> &'static str {
-    match phase {
-        Phase::Disconnected => "Отключено",
-        Phase::Connecting => "Подключение…",
-        Phase::Connected => "Подключено",
-        Phase::Disconnecting => "Отключение…",
-        Phase::Failed => "Ошибка",
+impl Window {
+    pub fn hide(&mut self, ctx: &Context) {
+        self.close_clicked = true;
+        ctx.request_repaint();
     }
-}
-
-/// Строка статуса: страна, внешний IP и часовой пояс Windows.
-fn details(status: &Status) -> String {
-    let mut parts = Vec::new();
-    if let Some(exit) = &status.exit {
-        parts.push(country::russian_name(&exit.country).unwrap_or(&exit.country).to_owned());
-        parts.push(exit.ip.to_string());
+    pub fn quit(&self, ctx: &Context) {
+        self.requests.quit.store(true, Ordering::SeqCst);
+        ctx.request_repaint();
     }
-    if !status.timezone.name.is_empty() {
-        parts.push(status.timezone.to_string());
-    }
-    parts.join("  ·  ")
-}
-
-fn notice(view: &View) -> Option<Notice> {
-    view.notice.clone().or_else(|| {
-        let text = view.status.message.clone()?;
-        Some(Notice { text, is_error: view.status.phase == Phase::Failed })
-    })
 }

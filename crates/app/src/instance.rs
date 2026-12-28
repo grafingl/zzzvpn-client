@@ -5,9 +5,9 @@ use std::ptr::{null, null_mut};
 use std::thread;
 
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, WAIT_OBJECT_0};
-use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForSingleObject};
+use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
 use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, MB_ICONERROR, MessageBoxW};
-use zonevpn_core::APP_NAME;
+use zzzvpn_core::APP_NAME;
 
 pub struct Instance {
     /// Событие «покажи окно», общее для всех копий в сеансе пользователя.
@@ -16,8 +16,9 @@ pub struct Instance {
 
 impl Instance {
     /// `None`, если программа уже запущена: её окно получит просьбу показаться.
-    pub fn acquire() -> Option<Self> {
-        let name = wide(&format!(r"Local\{APP_NAME}.Show"));
+    pub fn acquire(plan: crate::login::Launch) -> Option<Self> {
+        let scope = if plan.demo { ".Demo" } else { "" };
+        let name = wide(&format!(r"Local\{APP_NAME}{scope}.Show"));
         // SAFETY: имя завершается нулём, описателем события владеет OwnedHandle.
         unsafe {
             let event = CreateEventW(null(), 0, 0, name.as_ptr());
@@ -27,6 +28,9 @@ impl Instance {
             }
             let show = OwnedHandle::from_raw_handle(event);
             if already_running {
+                if plan.origin == crate::login::Origin::Login {
+                    return None;
+                }
                 AllowSetForegroundWindow(ASFW_ANY);
                 SetEvent(show.as_raw_handle());
                 return None;
@@ -35,11 +39,20 @@ impl Instance {
         }
     }
 
-    pub fn on_show_request(self, show_window: impl Fn() + Send + 'static) {
+    pub fn on_show_request(self, show_window: impl Fn() + Send + 'static, quit: impl Fn() + Send + 'static) {
         thread::spawn(move || {
             // SAFETY: описатель события живёт, пока работает поток.
-            while unsafe { WaitForSingleObject(self.show.as_raw_handle(), INFINITE) } == WAIT_OBJECT_0 {
-                show_window();
+            loop {
+                let signal = unsafe { WaitForSingleObject(self.show.as_raw_handle(), 650) };
+                if zzzvpn_core::installed::removing() {
+                    quit();
+                    return;
+                }
+                if signal == WAIT_OBJECT_0 {
+                    show_window();
+                } else if signal != windows_sys::Win32::Foundation::WAIT_TIMEOUT {
+                    return;
+                }
             }
         });
     }

@@ -1,160 +1,266 @@
-//! Элементы окна, которых нет в egui.
-
-use std::f32::consts::{FRAC_PI_2, TAU};
-
-use eframe::egui::text::{LayoutJob, TextWrapping};
-use eframe::egui::{
-    Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Painter, Pos2, Rect, Response, Role, Sense, Shape,
-    Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+use crate::{
+    art::{Canvas, Icon},
+    audio::Cue,
+    physics::{Kind, Pose},
+    theme::*,
+    window::Window,
 };
-use zonevpn_core::ipc::Phase;
+use eframe::egui::*;
+use std::hash::Hash;
 
-use crate::theme::{Palette, STRONG};
-use crate::tray;
-
-const POWER_DIAMETER: f32 = 172.0;
-const ROW_HEIGHT: f32 = 40.0;
-const SPIN_SECONDS: f64 = 1.4;
-const RADIUS: CornerRadius = CornerRadius::same(8);
-
-/// Главная кнопка: цвет показывает состояние, подпись — что произойдёт при нажатии.
-pub fn power_button(ui: &mut Ui, phase: Phase) -> Response {
-    let palette = Palette::of(ui.visuals());
-    let enabled = phase != Phase::Disconnecting;
-    let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(POWER_DIAMETER), sense);
-    let label = tray::label(phase);
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
-
-    let color = palette.phase(phase);
-    let center = rect.center();
-    let radius = POWER_DIAMETER / 2.0;
-    let hover = ui.ctx().animate_bool(response.id, response.hovered() && enabled);
-    let pressed = if response.is_pointer_button_down_on() { 2.0 } else { 0.0 };
-
-    let painter = ui.painter();
-    painter.circle_filled(center, radius, color.gamma_multiply(0.10 + 0.08 * hover));
-    let disc = radius - 15.0 - pressed;
-    painter.circle_filled(center, disc, color);
-    painter.circle_filled(center, disc, Color32::WHITE.gamma_multiply(0.07 * hover));
-
-    let ring = radius - 4.0;
-    match phase {
-        Phase::Connecting | Phase::Disconnecting => {
-            let turn = (ui.input(|input| input.time) / SPIN_SECONDS).fract() as f32 * TAU;
-            arc(painter, center, ring, turn, TAU * 0.28, Stroke::new(4.0, color));
-            ui.ctx().request_repaint();
+/// Expose the same percentage shown in the UI to keyboard and Windows UI
+/// Automation users. A focus-only request never modifies the slider.
+pub fn percent_slider(ui: &Ui, r: &Response, label: &str, value: f32, min: f32, max: f32) -> f32 {
+    use eframe::egui::accesskit::{Action, ActionData};
+    let mut next = value;
+    let focused = r.has_focus();
+    if r.enabled() {
+        ui.input(|input| {
+            if input.accesskit_action_requests(r.id, Action::Increment).next().is_some() {
+                next += 1.;
+            }
+            if input.accesskit_action_requests(r.id, Action::Decrement).next().is_some() {
+                next -= 1.;
+            }
+            for req in input.accesskit_action_requests(r.id, Action::SetValue) {
+                if let Some(ActionData::NumericValue(n)) = req.data
+                    && n.is_finite()
+                {
+                    next = n as f32;
+                }
+            }
+            if focused {
+                if input.key_pressed(Key::Home) {
+                    next = min;
+                }
+                if input.key_pressed(Key::End) {
+                    next = max;
+                }
+            }
+        });
+    }
+    let next = next.round().clamp(min, max);
+    r.widget_info(|| WidgetInfo::slider(r.enabled(), next as f64, label));
+    ui.ctx().accesskit_node_builder(r.id, |node| {
+        node.set_min_numeric_value(min as f64);
+        node.set_max_numeric_value(max as f64);
+        node.set_numeric_value_step(1.);
+        if r.enabled() {
+            node.add_action(Action::SetValue);
+            if next < max {
+                node.add_action(Action::Increment);
+            }
+            if next > min {
+                node.add_action(Action::Decrement);
+            }
         }
-        Phase::Connected => _ = painter.circle_stroke(center, ring, Stroke::new(3.0, color)),
-        Phase::Disconnected | Phase::Failed => {}
-    }
-    if response.has_focus() {
-        painter.circle_stroke(center, radius, Stroke::new(1.5, palette.text));
-    }
-
-    power_glyph(painter, center - vec2(0.0, 16.0), palette.on_accent);
-    let font = FontId::new(17.0, FontFamily::Name(STRONG.into()));
-    painter.text(center + vec2(0.0, 32.0), Align2::CENTER_CENTER, label, font, palette.on_accent);
-    if enabled { response.on_hover_cursor(CursorIcon::PointingHand) } else { response }
+    });
+    next
 }
-
-fn power_glyph(painter: &Painter, center: Pos2, color: Color32) {
-    const GAP: f32 = 0.75;
-    let stroke = Stroke::new(5.0, color);
-    arc(painter, center, 18.0, GAP - FRAC_PI_2, TAU - 2.0 * GAP, stroke);
-    let stem = [center - vec2(0.0, 23.0), center - vec2(0.0, 3.0)];
-    painter.line_segment(stem, stroke);
-    for end in stem {
-        painter.circle_filled(end, stroke.width / 2.0, color);
+pub struct Touch {
+    pub res: Response,
+    pub pose: Pose,
+    pub rect: Rect,
+}
+impl Touch {
+    pub fn clicked(&self) -> bool {
+        self.res.clicked()
+    }
+    pub fn over(&self) -> bool {
+        self.res.hovered() || self.res.has_focus()
     }
 }
-
-fn arc(painter: &Painter, center: Pos2, radius: f32, start: f32, length: f32, stroke: Stroke) {
-    const STEPS: u16 = 48;
-    let point = |step: u16| {
-        let angle = start + length * f32::from(step) / f32::from(STEPS);
-        center + radius * vec2(angle.cos(), angle.sin())
-    };
-    let points: Vec<Pos2> = (0..=STEPS).map(point).collect();
-    for end in [points[0], points[points.len() - 1]] {
-        painter.circle_filled(end, stroke.width / 2.0, stroke.color);
+impl Window {
+    pub fn body(&mut self, key: impl Hash + std::fmt::Debug, kind: Kind) -> Pose {
+        self.world.pose(Id::unique(key), kind, Vec2::splat(0.5), (false, false, Vec2::ZERO), &self.settings)
     }
-    painter.add(Shape::line(points, stroke));
-}
-
-/// Переключатель из двух положений. Возвращает новое значение, если его выбрали.
-pub fn switch<T: Copy + PartialEq>(ui: &mut Ui, current: T, options: [(T, &str); 2]) -> Option<T> {
-    let palette = Palette::of(ui.visuals());
-    let size = vec2(220.0, 36.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect(rect, RADIUS, palette.surface, Stroke::new(1.0, palette.border), StrokeKind::Inside);
-
-    let mut chosen = None;
-    for (index, (value, label)) in options.into_iter().enumerate() {
-        let half = vec2(size.x / 2.0, size.y);
-        let cell = Rect::from_min_size(rect.min + vec2(half.x * index as f32, 0.0), half).shrink(3.0);
-        let response =
-            ui.interact(cell, ui.scope_id().with(label), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        let selected = value == current;
-        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, label));
-
-        let (fill, text) = match (selected, response.hovered()) {
-            (true, _) => (palette.accent, palette.on_accent),
-            (false, true) => (palette.hovered, palette.text),
-            (false, false) => (Color32::TRANSPARENT, palette.muted),
-        };
-        let border = if response.has_focus() { palette.text } else { Color32::TRANSPARENT };
-        ui.painter().rect(cell, CornerRadius::same(6), fill, Stroke::new(1.5, border), StrokeKind::Inside);
-        ui.painter().text(cell.center(), Align2::CENTER_CENTER, label, FontId::proportional(14.0), text);
-        if response.clicked() && !selected {
-            chosen = Some(value);
+    pub fn hit(
+        &mut self,
+        ui: &Ui,
+        d: &Canvas,
+        key: impl Hash + std::fmt::Debug,
+        r: Rect,
+        kind: Kind,
+        label: &str,
+    ) -> Touch {
+        let id = ui.make_persistent_id(key);
+        let view = ui.ctx().viewport_rect();
+        let position = (r.center() - view.min) / view.size();
+        let zone = r.translate(self.world.offset(id) * d.k);
+        let res = ui.interact(zone, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        res.widget_info(|| WidgetInfo::labeled(Role::Button, res.enabled(), label));
+        let offset = res.hover_pos().map_or(Vec2::ZERO, |p| (p - r.center()) / r.size() * 2.);
+        let pose = self.world.pose(
+            id,
+            kind,
+            position,
+            (res.hovered(), res.is_pointer_button_down_on(), offset),
+            &self.settings,
+        );
+        if pose.entered && self.settings.hover {
+            self.audio.play(Cue::Hover);
+        }
+        if pose.pushed {
+            self.audio.play(Cue::Down);
+        }
+        if pose.released {
+            self.audio.play(Cue::Up);
+        }
+        let rect = Rect::from_center_size(r.center() + pose.delta * d.k, r.size() * pose.scale());
+        if res.has_focus() && !res.hovered() {
+            d.border(r.expand(d.k * 2.), 12., 2., ORANGE);
+        }
+        Touch { res, pose, rect }
+    }
+    pub fn tooltip(&mut self, t: &Touch, label: impl Into<String>) {
+        if t.over() {
+            self.tip = Some((t.rect, label.into()));
         }
     }
-    chosen
-}
-
-/// Строка списка серверов.
-pub fn server_row(ui: &mut Ui, name: &str, selected: bool, mark: Color32) -> Response {
-    let palette = Palette::of(ui.visuals());
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, selected, name));
-    if ui.is_rect_visible(rect) {
-        let fill = match (selected, response.hovered() || response.context_menu_opened()) {
-            (true, _) => palette.surface,
-            (false, true) => palette.hovered,
-            (false, false) => Color32::TRANSPARENT,
-        };
-        let border = match (response.has_focus(), selected) {
-            (true, _) => palette.text,
-            (false, true) => palette.border,
-            (false, false) => Color32::TRANSPARENT,
-        };
-        ui.painter().rect(rect, RADIUS, fill, Stroke::new(1.0, border), StrokeKind::Inside);
-
-        let dot = pos2(rect.left() + 18.0, rect.center().y);
-        if selected {
-            ui.painter().circle_filled(dot, 5.0, mark);
+    pub fn danger_button(
+        &mut self,
+        ui: &Ui,
+        d: &Canvas,
+        key: impl Hash + std::fmt::Debug,
+        r: Rect,
+        label: &str,
+        _primary: bool,
+    ) -> bool {
+        let t = self.hit(ui, d, key, r, Kind::Card, label);
+        d.sticker(t.rect, if t.over() { RED } else { d.c.raised }, 2.4 - t.pose.press * 2.);
+        let at = Canvas { o: t.rect.center(), ..d.clone() };
+        at.title(
+            0.,
+            0.,
+            label,
+            15. / d.font.max(1.),
+            if t.over() { BLACK } else { d.c.warning },
+            Align2::CENTER_CENTER,
+        );
+        t.clicked()
+    }
+    pub fn button(
+        &mut self,
+        ui: &Ui,
+        d: &Canvas,
+        key: impl Hash + std::fmt::Debug,
+        r: Rect,
+        label: &str,
+        primary: bool,
+    ) -> bool {
+        let t = self.hit(ui, d, key, r, Kind::Card, label);
+        let col = if primary || t.over() { YELLOW } else { d.c.raised };
+        let ink = if col == YELLOW {
+            BLACK
+        } else if col == BLACK {
+            WHITE
         } else {
-            ui.painter().circle_stroke(dot, 4.5, Stroke::new(1.5, palette.border));
-        }
-        let color = if selected { palette.text } else { palette.muted };
-        let left = dot.x + 16.0;
-        let mut text = LayoutJob::simple_singleline(name.into(), FontId::proportional(14.0), color);
-        text.wrap = TextWrapping::truncate_at_width(rect.right() - 12.0 - left);
-        let text = ui.painter().layout_job(text);
-        ui.painter().galley(pos2(left, rect.center().y - text.size().y / 2.0), text, color);
+            d.c.text
+        };
+        d.sticker(t.rect, col, 3. + t.pose.hover * 2. - t.pose.press * 3.);
+        let ctr = t.rect.center();
+        let size = (r.width() / d.k / (label.chars().count() as f32 * 0.63 + 1.6) / d.font).min(16.);
+        let local = Canvas { o: ctr, ..d.clone() };
+        local.title(0., t.pose.lag * 0.38, label, size, ink, Align2::CENTER_CENTER);
+        t.clicked()
     }
-    response.on_hover_cursor(CursorIcon::PointingHand)
+    pub fn switch(&mut self, ui: &Ui, d: &Canvas, row_pos: (f32, f32, f32), label: &str, on: bool) -> bool {
+        let (x, y, w) = row_pos;
+        let row = d.rect(x, y - 20., w, 40.);
+        let t = self.hit(ui, d, ("switch", label), row, Kind::Toggle, label);
+        t.res.widget_info(|| WidgetInfo::selected(Role::Switch, t.res.enabled(), on, label));
+        let position = self.world.value(t.res.id.with("handle"), f32::from(on));
+        d.label(x, y, label, 16., if t.over() { d.c.text } else { alpha(d.c.text, 0.9) }, Align2::LEFT_CENTER);
+        let cx = x + w - 25. + t.pose.delta.x;
+        let cy = y + t.pose.delta.y * 0.6;
+        let rect = d.rect(cx - 24., cy - 12., 48., 24.);
+        d.fill(rect, 14., if on { YELLOW } else { d.c.edge });
+        if d.c.light {
+            d.border(rect, 14., 1.4, BLACK);
+        }
+        d.dot(cx - 12. + 24. * position, cy, 9.3, if on || d.c.light { BLACK } else { WHITE });
+        if t.clicked() {
+            self.audio.play(Cue::Switch(!on));
+            !on
+        } else {
+            on
+        }
+    }
+    pub fn slider(
+        &mut self,
+        ui: &Ui,
+        d: &Canvas,
+        row_pos: (f32, f32, f32),
+        label: &str,
+        value: f32,
+        range: (f32, f32),
+    ) -> f32 {
+        let (x, y, w) = row_pos;
+        let track = d.rect(x + w * 0.48, y - 15., w * 0.38, 30.);
+        let id = ui.make_persistent_id(("scale", label));
+        let r = ui
+            .interact(track.expand2(vec2(d.k * 7., 0.)), id, Sense::click_and_drag())
+            .on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal);
+        let mut v = value;
+        if let Some(pos) = r.interact_pointer_pos() {
+            v = range.0 + (range.1 - range.0) * (pos.x - track.left()) / track.width();
+        }
+        if r.has_focus() {
+            v += ui.input(|i| {
+                (i32::from(i.key_pressed(Key::ArrowRight)) - i32::from(i.key_pressed(Key::ArrowLeft))) as f32
+            }) * 0.05;
+        }
+        v = percent_slider(ui, &r, label, v * 100., range.0 * 100., range.1 * 100.) / 100.;
+        if (v - value).abs() > 0.0001 {
+            self.audio.play(Cue::Slide);
+        }
+        let t = self.world.value(id, (v - range.0) / (range.1 - range.0));
+        let a = x + w * 0.48;
+        let b = a + w * 0.38 * t;
+        let color = if d.c.light { BLACK } else { YELLOW };
+        d.label(x, y, label, 15., d.c.text, Align2::LEFT_CENTER);
+        d.fill(d.rect(a, y - 3., w * 0.38, 6.), 3., d.c.edge);
+        d.fill(d.rect(a, y - 3., (b - a).max(0.), 6.), 3., color);
+        d.dot(b, y, if r.dragged() { 8. } else { 10. }, if r.hovered() || r.has_focus() { ORANGE } else { color });
+        d.dot(b, y, 4., if d.c.light { YELLOW } else { BLACK });
+        d.title(x + w, y, format!("{:.0}%", v * 100.), 14., d.c.muted, Align2::RIGHT_CENTER);
+        v
+    }
+    pub fn icon_button(
+        &mut self,
+        ui: &Ui,
+        d: &Canvas,
+        key: impl Hash + std::fmt::Debug,
+        r: Rect,
+        what: Icon,
+        label: &str,
+    ) -> bool {
+        let t = self.hit(ui, d, key, r, Kind::Nav, label);
+        let center = (t.rect.center() - d.o) / d.k;
+        if t.over() {
+            d.fill(t.rect, 50., if what == Icon::Close { RED } else { YELLOW });
+        }
+        d.icon(
+            what,
+            center.x,
+            center.y,
+            r.height() * 0.54 / d.k * t.pose.scale(),
+            if t.over() { BLACK } else { d.c.text },
+            t.pose.angle,
+        );
+        self.tooltip(&t, label);
+        t.clicked()
+    }
 }
 
-/// Кнопка во всю ширину окна.
-pub fn wide_button(ui: &mut Ui, label: &str) -> Response {
-    let palette = Palette::of(ui.visuals());
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-    let fill = if response.hovered() { palette.hovered } else { palette.surface };
-    let border = if response.has_focus() { palette.text } else { palette.border };
-    ui.painter().rect(rect, RADIUS, fill, Stroke::new(1.0, border), StrokeKind::Inside);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(14.5), palette.text);
-    response.on_hover_cursor(CursorIcon::PointingHand)
+#[test]
+fn slider_roundtrips_without_nested_context_locks() {
+    let ctx = Context::default();
+    let mut frame = ctx.run_ui(RawInput::default(), |ui| {
+        let hit = ui.interact(ui.max_rect(), Id::unique("mock-level"), Sense::click_and_drag());
+        hit.request_focus();
+        assert_eq!(percent_slider(ui, &hit, "Музыка", 5., 0., 100.), 5.);
+        assert_eq!(percent_slider(ui, &hit, "Музыка", 120., 0., 100.), 100.);
+    });
+    frame.textures_delta.clear();
 }

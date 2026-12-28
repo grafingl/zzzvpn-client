@@ -16,8 +16,8 @@ use windows_sys::Win32::System::Time::{
     DYNAMIC_TIME_ZONE_INFORMATION, EnumDynamicTimeZoneInformation, GetDynamicTimeZoneInformation,
     SetDynamicTimeZoneInformation, TIME_ZONE_ID_INVALID,
 };
-use zonevpn_core::journal::{SavedTimezone, Season};
-use zonevpn_core::timezone::CurrentZone;
+use zzzvpn_core::journal::{SavedTimezone, Season};
+use zzzvpn_core::timezone::CurrentZone;
 
 use crate::win::{check, from_wide};
 
@@ -54,7 +54,12 @@ pub fn restore(saved: &SavedTimezone) -> io::Result<()> {
     zone.DaylightDate = date(saved.daylight.starts);
     copy_text(&mut zone.TimeZoneKeyName, &saved.key);
     zone.DynamicDaylightTimeDisabled = saved.dynamic_daylight_disabled;
-    write(&zone)
+    write(&zone)?;
+    let checked = save()?;
+    if checked.key != saved.key || checked.dynamic_daylight_disabled != saved.dynamic_daylight_disabled {
+        return Err(io::Error::other("Не удалось вернуть часовой пояс"));
+    }
+    Ok(())
 }
 
 /// Устанавливает пояс по его имени в Windows вместе с правилами перехода на летнее время.
