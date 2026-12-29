@@ -42,6 +42,89 @@ def verify(case, folder):
             assert not any(token in picture(name) for token in [b"example.invalid", b"fixture@"])
 
     stem = case.stem
+    if stem in {"mode-picker", "mode-live", "mode-sizes"}:
+        from PIL import Image, ImageChops
+
+        def mode(key, selected, epoch, opened=False, page="Главная"):
+            state(key, "page=" + page, " mode=" + selected + " ", f"mode_epoch={epoch} ",
+                  "mode_menu=" + str(opened).lower())
+            badge = "Режим соединения · " + ("TUN" if selected == "Tun" else "Прокси")
+            requires(key, badge)
+            for option in ("Выбрать TUN", "Выбрать Прокси"):
+                assert (option in labels(key)) == opened, (key, option)
+            if not opened or not states[key].startswith("shot "):
+                return
+            coords = {title: (float(x), float(y)) for x,y,title in
+                      (line.split(" ", 2) for line in controls(key))}
+            a, b = [coords[title] for title in ("Выбрать TUN", "Выбрать Прокси")]
+            assert a[0] < b[0] and a[1] == b[1] and 35 < coords[badge][1] - a[1] < 78
+            scale = float(re.search(r"ppp=([0-9.]+)", states[key])[1])
+            with Image.open(folder/(key + ".png")) as im:
+                def yellow(p):
+                    x, y = [round(v*scale) for v in p]
+                    dx, dy = round((b[0]-a[0])*scale*0.36), round(10*scale)
+                    assert 0 < x-dx < x+dx < im.width and 0 < y-dy < y+dy < im.height
+                    return sum(r>220 and g>204 and blue<65 for r,g,blue,*_
+                               in im.crop((x-dx,y-dy,x+dx,y+dy)).getdata())
+                active, other = (a,b) if selected == "Tun" else (b,a)
+                assert yellow(active)>180 and yellow(other)<10, (key, selected)
+
+        if stem == "mode-picker":
+            for key in expected:
+                state(key,"state=Disconnected","modal=None")
+            for key in ["initial", "badge-drag", "tun", "stretched", "option-drag"]:
+                mode(key, "Tun", 0, key in ("tun", "stretched", "option-drag"))
+            for key in ["proxy-closed","proxy","same","toggled","outside","escape","blurred","blank"]:
+                mode(key, "Proxy", 1, key=="proxy")
+            mode("reversed","Proxy",1,True)
+            mode("shortcut","Tun",3,page="Серверы")
+            mode("restored", "Proxy", 0)
+            mode("keyboard", "Tun", 1)
+            mode("reopened", "Tun", 1, True)
+            mode("tabbed", "Proxy", 2)
+            mode("in-settings", "Proxy", 2, page="Настройки")
+            mode("from-settings", "Tun", 3, page="Настройки")
+            mode("finished", "Tun", 3)
+            assert controls("tun")==controls("stretched")==controls("option-drag")
+            with Image.open(folder/"tun.png") as at_rest, Image.open(folder/"stretched.png") as pulled:
+                def edge(im):
+                    return min(range(263,277),key=lambda x:im.getpixel((x,747))[0])
+                assert 3 <= edge(pulled)-edge(at_rest) <= 7
+        elif stem=="mode-live":
+            for key in expected:
+                state(key, "A=Some(10) B=Some(1) double=true")
+            for key in ("still-connecting","connected","unchanged"):
+                mode(key,"Tun",0)
+            state("still-connecting","state=Connecting")
+            for key in ("connected","unchanged"):
+                state(key,"state=Connected","active_mode=Some(Tun)")
+            for key in ("switching","confirmed","still-connected","stopped"):
+                mode(key,"Proxy",1)
+            state("switching","state=Connecting")
+            for key in ("confirmed","still-connected"):
+                state(key,"state=Connected","active_mode=Some(Proxy)")
+            state("stopped","state=Disconnected")
+            mode("on-servers","Tun",2,page="Серверы")
+            mode("pick","Tun",2)
+            mode("after-escape","Tun",2)
+            mode("pick-proxy","Proxy",3)
+            for key in ("pick","after-escape","pick-proxy"):
+                state(key,"modal=Some(Pick(Entry))")
+            mode("home","Proxy",3)
+            state("home","modal=None")
+        else:
+            for name,selected,epoch,dpi in [
+                ("small","Tun",0,1.0),("wide","Proxy",1,1.0),("tall125","Proxy",1,1.25),
+                ("wide150","Tun",2,1.5),("quiet200","Tun",2,2.),("eco200","Proxy",3,2.)
+            ]:
+                mode(name,selected,epoch,True)
+                state(name,f"ppp={dpi:.2f}","state=Disconnected")
+            for key in ("quiet200","eco200"):
+                with Image.open(folder/(key+".png")) as im, Image.open(folder/(key+"-next.png")) as later:
+                    assert ImageChops.difference(im.convert("RGB"),later.convert("RGB")).getbbox() is None
+            mode("chosen","Proxy",3)
+            mode("closed","Proxy",3)
+            mode("final","Tun",4)
     if stem == "motion-wide":
         from PIL import Image, ImageChops
         for key in ("initial", "half", "pair", "back"):
@@ -238,7 +321,7 @@ def verify(case, folder):
         assert controls("reference")[-1].endswith("Настройки")
         assert struct.unpack('>II',picture('reference')[16:24])==(872,1802)
         state("reference","state=Disconnected","double=false","B=Some(1)","mode=Tun","light=false")
-        requires("reference","Страна · Германия","Настройки TUN","Kill Switch · Выкл.")
+        requires("reference","Страна · Германия","Режим соединения · TUN","Kill Switch · Выкл.")
     if stem=="landscape":
         state("wide","viewport=[944.0 636.0]")
         state("pair","double=true","A=None B=Some(1)")

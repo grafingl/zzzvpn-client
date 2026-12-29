@@ -19,6 +19,9 @@ import capture
 SECTIONS = {
     "idle": "В покое",
     "stretch": "Растяжение и отскок",
+    "mode": "Выбор режима",
+    "proxy": "Переход на прокси",
+    "tun": "Возврат к TUN",
     "pair": "Двойной VPN",
     "exchange": "Обмен серверов",
     "one": "Обычный режим",
@@ -70,12 +73,17 @@ def timeline(folder):
     assert {round(float(row[8])) for row in data} == {0, 1, 2, 3}
     marks = {r.split()[1]: r for r in (folder / "check.log").read_text(encoding="utf-8").splitlines() if r.startswith("mark ")}
     for key, text in {
+        "picker": "mode_menu=true mode_epoch=0", "mode-held": "mode_menu=true mode_epoch=0",
+        "proxy": "mode_menu=false mode_epoch=1", "tun": "mode_menu=false mode_epoch=2",
         "start": "double=false", "double": "A=Some(10) B=Some(1) double=true",
         "swapped": "A=Some(1) B=Some(10) double=true", "single": "double=false",
         "working": "state=Connecting", "connected": "state=Connected", "offline": "state=Disconnected",
         "open": "folds={}", "menu": "sort=Some(0)", "zone": "section=Some(Zone)", "finish": "page=Главная",
     }.items():
         assert text in marks[key], (key, marks[key])
+    for key in ("picker", "mode-held", "proxy", "tun"):
+        assert "page=Главная modal=None state=Disconnected" in marks[key]
+        assert (" mode=Proxy " if key == "proxy" else " mode=Tun ") in marks[key]
     gaps = [b - a for a, b in zip(times, times[1:])]
     assert min(gaps) > 0
     assert max(gaps) < 100_000, "Recording interrupted"

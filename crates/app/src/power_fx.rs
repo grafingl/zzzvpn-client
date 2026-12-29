@@ -296,7 +296,11 @@ impl Window {
         let Some(force) = self.power_fx.prepare(ctx.pixels_per_point(), d.k, ctx.viewport_rect(), d.o) else {
             return;
         };
-        let accepts = self.popup.is_none() && self.sort_open.is_none() && self.target == Page::Home && actionable(v);
+        let accepts = !self.scene.mode_picker.open()
+            && self.popup.is_none()
+            && self.sort_open.is_none()
+            && self.target == Page::Home
+            && actionable(v);
         let input = sample(ui, d, hit, accepts);
         self.power_fx.react(input, phase, force, &self.settings);
         // Active phases and moving springs are scheduled by Window. At rest

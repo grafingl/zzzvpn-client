@@ -22,6 +22,39 @@ swipe 403 564 175
 swipe 429 608 85
 up
 wait 290
+fade mode
+swipe 72 807 540
+down
+up
+swipe 107 704 340
+wait 340
+mark picker
+swipe 235 746 345
+down
+swipe 293 705 185
+wait 135
+swipe 220 746 185
+up
+wait 275
+mark mode-held
+fade proxy
+swipe 210 746 135
+down
+up
+swipe 316 676 375
+wait 400
+mark proxy
+fade tun
+swipe 80 807 435
+down
+up
+swipe 86 746 375
+wait 205
+down
+up
+swipe 256 678 425
+wait 400
+mark tun
 fade pair
 swipe 334 474 410
 down

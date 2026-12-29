@@ -19,6 +19,7 @@ pub(crate) fn stiffness(s: &Settings) -> f32 {
 #[derive(Default)]
 pub(crate) struct Scene {
     pub route: Route,
+    pub mode_picker: crate::mode_picker::Picker,
     pub folds: std::collections::HashMap<u64, Fold>,
     pub nav: Navigation,
     pub trigger: Option<Pos2>,

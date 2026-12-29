@@ -208,8 +208,6 @@ impl Window {
         let extra = if wide { (viewport.width() / root.k - 448.).min(690.) } else { 0. };
         let d = &root.shift(-extra * 0.5, y);
         let c = d.c;
-        let mode = self.pending_mode.map_or(v.mode, |m| m.0);
-        let mode_text = if mode == Mode::Tun { "TUN" } else { "Прокси" };
         let protection = if v.applying {
             "Проверка…"
         } else {
@@ -226,16 +224,7 @@ impl Window {
             Protection::Guarded => rgb(0x397900),
             _ => c.muted,
         };
-        let net_w = if mode == Mode::Tun { 92.5 } else { 112. };
-        let t = self.hit(ui, d, "network-mode", d.rect(14., 1., net_w, 41.), Kind::Nav, "Настройки TUN и прокси");
-        let tag = d.rect(12.5, 2.8, net_w + 1.4, 34.8);
-        d.elastic(tag, t.pose, || d.tag(tag, if t.over() { c.raised } else { c.plate }, 1.6, 2.));
-        t.icon(d).icon(Icon::Connection, 40., 20.2, 19.5, if c.light { BLACK } else { YELLOW }, 0.);
-        t.content(d).word(55.6, 20.2, mode_text, 13.8 * d.font, net_w - 55., c.text, LC, Face::Heading);
-        self.tooltip(&t, "Режим соединения");
-        if t.clicked() {
-            self.open_connection(false);
-        }
+        let net_w = self.mode_button(ui, d, v);
         let full = format!("Kill Switch · {protection}");
         let fs = 14. * d.font.min(1.14);
         let width = (d.lettering(&full, Face::Control, fs, 260.).mesh_bounds.width() / d.k + 53.)
@@ -255,7 +244,7 @@ impl Window {
         t.content(d).word(x + 46. + (a + 5.) * fit, 20., &value, fs * fit, b * fit + 1., tint, LC, Face::Control);
         self.tooltip(&t, v.status.protection.label());
         if t.clicked() {
-            self.open_connection(true);
+            self.open_protection();
         }
         let screen = ui.max_rect();
         let nav = Rect::from_min_max(pos2(screen.left(), d.xy(0., 45.5).y), screen.max);
@@ -361,7 +350,8 @@ impl Window {
             d.icon(if t.error { Icon::Warn } else { Icon::Info }, 44., y + h / 2., 18., YELLOW, 0.);
             d.p.galley(r.left_top() + vec2(43., 12.) * d.k, g, WHITE);
         }
-        if let Some((r, text)) = &self.tip
+        if !self.scene.mode_picker.visible()
+            && let Some((r, text)) = &self.tip
             && d.p
                 .ctx()
                 .input(|i| !i.pointer.any_down() && i.pointer.is_still() && i.pointer.time_since_last_movement() > 0.45)

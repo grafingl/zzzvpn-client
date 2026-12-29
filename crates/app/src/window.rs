@@ -304,6 +304,7 @@ impl Window {
         self.focus_kill = false;
     }
     pub fn navigate(&mut self, page: Page) {
+        self.scene.mode_picker.dismiss();
         self.sort_open = None;
         while self.popup.is_some() {
             self.dismiss();
@@ -374,6 +375,7 @@ impl Window {
         self.audio.play(Cue::Open);
     }
     pub(crate) fn start_menu(&mut self) {
+        self.scene.mode_picker.dismiss();
         self.scene.menu_age = 0.;
         self.scene.menu_origin = self.scene.trigger.take();
     }
@@ -553,6 +555,9 @@ impl Window {
     fn keys(&mut self, ui: &Ui, v: &View) {
         if ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::O)) {
             self.rotate_window(ui.ctx());
+            return;
+        }
+        if self.mode_keys(ui, v) {
             return;
         }
         if self.sort_open.is_some() {
@@ -807,6 +812,7 @@ impl eframe::App for Window {
         }
         if self.hidden || ui.input(|i| !i.focused || i.viewport().minimized == Some(true)) {
             self.show_link = false;
+            self.scene.mode_picker.dismiss();
         }
         if self.hidden || ui.input(|i| i.viewport().minimized == Some(true)) {
             self.native.suspend();

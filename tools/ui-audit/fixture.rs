@@ -207,7 +207,14 @@ impl Window {
                 self.qa.frames,
                 self.qa.prev.elapsed().as_millis()
             );
-            writeln!(log, "{cmd} {state}").unwrap();
+            writeln!(
+                log,
+                "{cmd} {state} mode_menu={} mode_epoch={} active_mode={:?}",
+                self.scene.mode_picker.open(),
+                v.mode_epoch,
+                v.status.active_mode
+            )
+            .unwrap();
             let key = cmd.split_whitespace().nth(1).unwrap();
             assert!(key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_'));
             std::fs::write(
@@ -365,7 +372,10 @@ impl Window {
                     "enter" => Key::Enter,
                     "space" => Key::Space,
                     "tab" => Key::Tab,
-                    "arrow" => Key::ArrowRight,
+                    "arrow" | "right" => Key::ArrowRight,
+                    "left" => Key::ArrowLeft,
+                    "up" => Key::ArrowUp,
+                    "down" => Key::ArrowDown,
                     "esc" => Key::Escape,
                     "f8" => Key::F8,
                     "back" => Key::Backspace,

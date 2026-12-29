@@ -1,0 +1,76 @@
+size 364 524
+scale 1.2
+light
+wait 460
+pair 10 1
+move 2 2
+wait 470
+click Режим соединения
+move 2 2
+wait 350
+shot small
+click Выбрать Прокси
+wait 360
+size 754 558
+wait 460
+click Режим соединения
+move 1 1
+wait 370
+shot wide
+esc
+wait 470
+zoom 1.25
+wait 530
+size 448 926
+dark
+wait 490
+click Режим соединения
+move 2 2
+wait 390
+shot tall125
+click Выбрать TUN
+wait 410
+zoom 1.5
+wait 540
+size 696 524
+wait 430
+click Режим соединения
+move 2 2
+wait 420
+shot wide150
+click Режим соединения
+wait 390
+zoom 2
+wait 450
+size 364 524
+wait 510
+reduced
+move 2 2
+click Режим соединения
+move 1 1
+shot quiet200
+wait 580
+shot quiet200-next
+click Выбрать Прокси
+move 2 2
+mark chosen
+click Режим соединения
+move 3 3
+wait 200
+esc
+mark closed
+off
+eco
+size 754 558
+wait 460
+light
+click Режим соединения
+move 2 2
+wait 630
+shot eco200
+wait 430
+shot eco200-next
+click Выбрать TUN
+wait 410
+mark final
+wait 340

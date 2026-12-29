@@ -145,9 +145,9 @@ impl Window {
         }
         false
     }
-    pub fn open_connection(&mut self, protection: bool) {
+    pub fn open_protection(&mut self) {
         self.navigate(Page::Settings);
-        self.focus_kill = protection;
+        self.focus_kill = true;
         self.preview_age = 0.;
     }
     pub fn preferences(&mut self, ui: &mut Ui, d: &Canvas, v: &View) {
@@ -269,9 +269,6 @@ impl Window {
         let c = d.c;
         d.word(0., 13., "Режим работы", 14.6 * d.font, 300., c.muted, LC, Face::Caption);
         d.panel(d.rect(0., 34., width, 46.), 23., c.plate, 2., 1.6);
-        if self.preview_age < 1.1 && !self.focus_kill && !self.settings.reduced {
-            d.border(d.rect(0., 34., width, 46.), 23., 1.4, alpha(ORANGE, 1. - self.preview_age));
-        }
         for (i, (value, label)) in [(Mode::Tun, "TUN"), (Mode::Proxy, "Прокси")].into_iter().enumerate() {
             let x = 4. + i as f32 * 184.;
             let t = self.hit(ui, d, ("mode", i), d.rect(x, 38., 184., 38.), Kind::Toggle, label);

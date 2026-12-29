@@ -1,7 +1,8 @@
 size 448 926
 wait 300
-click Настройки TUN
+click 1|Настройки
 move 2 2
+wait 300
 shot connection
 click Часовой пояс
 move 3 3

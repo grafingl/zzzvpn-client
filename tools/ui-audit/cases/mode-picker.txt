@@ -1,0 +1,113 @@
+size 448 926
+background 0
+wait 430
+move 2 2
+shot initial
+move 107 807
+down
+swipe 167 770 185
+swipe 107 807 140
+up
+move 3 3
+wait 390
+mark badge-drag
+click Режим соединения
+move 2 2
+wait 410
+shot tun
+move 244 746
+down
+swipe 302 708 185
+wait 140
+shot stretched
+swipe 244 746 130
+up
+move 3 3
+wait 400
+mark option-drag
+click Выбрать Прокси
+move 2 2
+wait 450
+shot proxy-closed
+click Режим соединения
+move 3 3
+wait 400
+shot proxy
+click Выбрать Прокси
+move 1 1
+wait 370
+mark same
+click Режим соединения
+click Режим соединения
+move 3 3
+wait 430
+mark toggled
+click Режим соединения
+wait 200
+move 224 264
+tap
+move 3 3
+wait 370
+mark outside
+move 80 807
+tap 74
+tap 85
+tap 80
+move 2 2
+wait 480
+mark reversed
+move 180 811
+tap
+move 2 2
+wait 420
+mark blank
+click Режим соединения
+wait 240
+esc
+wait 350
+mark escape
+click Режим соединения
+move 2 2
+wait 200
+blur
+wait 370
+mark blurred
+restart
+size 448 926
+wait 380
+mark restored
+click Режим соединения
+wait 320
+key left
+keyup left
+key enter
+keyup enter
+move 3 3
+wait 420
+mark keyboard
+key space
+keyup space
+wait 320
+mark reopened
+key tab
+keyup tab
+key space
+keyup space
+wait 450
+mark tabbed
+click Настройки
+wait 420
+mark in-settings
+click TUN
+move 2 2
+wait 500
+mark from-settings
+click Главная
+wait 350
+mark finished
+click Режим соединения
+wait 260
+ctrl 2
+wait 410
+mark shortcut
+wait 350

@@ -50,6 +50,8 @@ mod marquee;
 #[cfg(windows)]
 mod mask;
 #[cfg(windows)]
+mod mode_picker;
+#[cfg(windows)]
 mod order;
 #[cfg(windows)]
 mod pages;

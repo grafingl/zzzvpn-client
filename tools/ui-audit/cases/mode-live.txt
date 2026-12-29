@@ -1,0 +1,65 @@
+size 448 926
+wait 530
+pair 10 1
+wait 580
+click Подключить
+wait 390
+click Режим соединения
+wait 220
+esc
+wait 180
+mark still-connecting
+wait 2080
+mark connected
+click Режим соединения
+wait 270
+click Выбрать TUN
+move 3 3
+wait 410
+mark unchanged
+click Режим соединения
+wait 340
+click Выбрать Прокси
+move 2 2
+wait 200
+shot switching
+wait 3070
+shot confirmed
+click Режим соединения
+wait 210
+move 223 239
+tap
+move 2 2
+wait 400
+mark still-connected
+click Отключить
+wait 1340
+mark stopped
+click Серверы
+wait 450
+click Режим соединения
+wait 390
+click Выбрать TUN
+move 3 3
+wait 420
+mark on-servers
+click Главная
+wait 380
+click Вход ·
+wait 410
+mark pick
+click Режим соединения
+wait 250
+esc
+wait 390
+mark after-escape
+click Режим соединения
+wait 250
+click Выбрать Прокси
+move 3 3
+wait 410
+mark pick-proxy
+click Назад
+wait 370
+mark home
+wait 380
