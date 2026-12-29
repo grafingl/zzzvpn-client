@@ -1,4 +1,4 @@
-//! Автономный стенд. Не создаёт Service или Storage и не отправляет сетевых запросов.
+//! Автономный стенд. У проверочной сборки нет рабочего сетевого транспорта.
 use crate::controller::{Action, Group, Notice, Row, SharedView, View};
 use crate::settings::Settings;
 use std::time::SystemTime;
@@ -12,21 +12,21 @@ use std::{
 };
 use zzzvpn_core::{
     geo::Exit,
-    ipc::{Phase, Protection, Status, Traffic},
+    ipc::{Phase, Protection, Status},
     timezone::CurrentZone,
 };
 
 pub const SERVERS: [(&str, u32); 10] = [
-    ("DE Франкфурт", 24),
+    ("🇩🇪 Frankfurt", 24),
     ("NL Амстердам", 31),
     ("JP Токио", 112),
     ("FI Хельсинки", 39),
     ("FR Париж", 42),
     ("US Нью-Йорк", 95),
     ("SG Сингапур", 153),
-    ("DE Франкфурт", 48),
-    ("GB Лондон", 67),
-    ("SE Стокгольм", 39),
+    ("🇩🇪 Frankfurt", 48),
+    ("👩🏽‍💻 Тест · Резервный сервер с очень длинным названием для проверки прокрутки", 67),
+    ("🇸🇪 Стокгольм 🚀", 39),
 ];
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Fault {
@@ -42,6 +42,18 @@ impl Fault {
             Self::Lost => "Связь с сервером прервалась. Возможно, изменилась сеть или сервер перезапустился.",
         }
     }
+}
+fn test_hop(i: usize) -> zzzvpn_core::server::Hop {
+    let kind = match i {
+        2 => "wireguard",
+        3 => "hysteria2",
+        6 => "tuic",
+        8 => "http",
+        _ => "trojan",
+    };
+    let options = serde_json::json!({"type":kind,"server":format!("n{i}.invalid"),"port":443});
+    let node = zzzvpn_core::server::Server::new("synthetic", options.as_object().unwrap().clone()).unwrap();
+    zzzvpn_core::server::Hop::from_server(&node, i as u64 + 1)
 }
 fn groups() -> Vec<Group> {
     use zzzvpn_core::subscription::{Client, Metadata};
@@ -60,7 +72,7 @@ fn groups() -> Vec<Group> {
     vec![
         group(
             101,
-            "Север",
+            "⚡️ Север",
             Client::Standard,
             Some(6_400_000_000),
             Some(32_000_000_000),
@@ -85,6 +97,10 @@ pub fn start(
     settings: &Settings,
     autoconnect: bool,
 ) -> (Sender<Action>, SharedView) {
+    #[cfg(feature = "ui-audit")]
+    if std::env::var_os("QA_LOCAL_PROFILE").is_some() {
+        return crate::controller::fixture_profile::start(repaint);
+    }
     let mode = settings.demo_mode;
     let selected = settings.demo_server;
     let lan = settings.demo_lan;
@@ -92,6 +108,8 @@ pub fn start(
     let (tx, rx) = mpsc::channel();
     let mut v = View {
         mode,
+        auto_zone: settings.demo_zone,
+        saved_pair: settings.demo_pair,
         double: settings.demo_double,
         entry: settings.demo_entry,
         groups: groups(),
@@ -102,10 +120,18 @@ pub fn start(
                 .enumerate()
                 .map(|(i, (n, _))| Row {
                     name: n.to_string(),
+                    country: zzzvpn_core::country::code(n).unwrap_or(""),
+                    hop: test_hop(i),
                     version: i as u64 + 1,
                     id: i as u64 + 1,
                     details: zzzvpn_core::server::Details {
-                        protocol: ["VLESS", "Trojan", "WireGuard", "Hysteria 2", "Shadowsocks", "VMess", "TUIC"][i % 7],
+                        protocol: if i == 8 {
+                            "HTTP"
+                        } else if i == 9 {
+                            "Trojan"
+                        } else {
+                            ["VLESS", "Trojan", "WireGuard", "Hysteria 2", "Shadowsocks", "VMess", "TUIC"][i % 7]
+                        },
                         transport: Some(["WebSocket", "TCP", "UDP", "QUIC", "TCP", "gRPC", "QUIC"][i % 7]),
                         port: Some([443, 443, 51820, 443, 8388, 8443, 443][i % 7]),
                         protection: [Some("TLS"), Some("TLS"), None, Some("TLS"), None, Some("TLS"), Some("TLS")]
@@ -113,7 +139,7 @@ pub fn start(
                     },
                     subscription: match i {
                         0 | 3 => Some(101),
-                        1 | 2 | 7 => Some(102),
+                        1 | 2 | 7 | 9 => Some(102),
                         5 => Some(103),
                         6 => Some(104),
                         _ => None,
@@ -126,6 +152,8 @@ pub fn start(
     };
     v.groups.sort_by_key(|g| settings.demo_order.iter().position(|&id| id == g.id).unwrap_or(usize::MAX));
     Arc::make_mut(&mut v.rows).sort_by_key(|r| r.subscription.unwrap_or(u64::MAX));
+    #[cfg(feature = "ui-audit")]
+    crate::fixture::populate(&mut v);
     let shared = SharedView::default();
     if autoconnect && (!v.double || v.entry_row().is_some()) {
         let _ = tx.send(Action::Toggle);
@@ -133,8 +161,6 @@ pub fn start(
     let result = Arc::clone(&shared);
     thread::spawn(move || {
         let mut since = Instant::now();
-        let mut seed = 187_u32;
-        let mut next = Duration::ZERO;
         let mut refreshes = std::collections::BTreeMap::<u64, Instant>::new();
         let mut fail_next_refresh = false;
         let mut simulated: Option<(zzzvpn_core::probe::Role, Vec<u64>, Instant)> = None;
@@ -197,39 +223,6 @@ pub fn start(
             } else {
                 Protection::Off
             };
-            if v.device.enabled {
-                use zzzvpn_core::device::report::{Network, Report};
-                if let Some(device) = v.device.active() {
-                    if v.status.phase == Phase::Connected
-                        && let Some(exit) = v.status.exit.as_ref()
-                    {
-                        if v.status.device.id != Some(device.id) || v.status.device.rows.is_empty() {
-                            let plan = v.routing.selected().and_then(|r| {
-                                zzzvpn_core::routing::Plan::compile(
-                                    &r.bundle,
-                                    zzzvpn_core::routing::Policy { allow_lan: v.bypass_lan, kill_switch: protected },
-                                )
-                                .ok()
-                            });
-                            let network = Network {
-                                tun: v.mode == zzzvpn_core::config::Mode::Tun,
-                                double: v.double,
-                                lan: v.bypass_lan,
-                                guarded: protected,
-                                direct: plan.as_ref().is_some_and(|p| p.has_direct()),
-                                blocked: plan.as_ref().is_some_and(|p| p.counts()[2] != 0),
-                            };
-                            let time =
-                                SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
-                            v.status.device = Report::simulated(&device, exit, network, time);
-                        }
-                    } else if v.status.phase == Phase::Connecting {
-                        v.status.device = Report::waiting(&device)
-                    }
-                }
-            } else {
-                v.status.device = Default::default();
-            }
             let changed = {
                 let mut out = shared.lock().unwrap_or_else(|e| e.into_inner());
                 if **out != v {
@@ -244,7 +237,6 @@ pub fn start(
             }
             let wait = match v.status.phase {
                 Phase::Connecting | Phase::Disconnecting => Duration::from_millis(50),
-                Phase::Connected => Duration::from_millis(480),
                 _ => Duration::from_secs(3600),
             };
             let wait = if simulated.is_some() { wait.min(Duration::from_millis(100)) } else { wait };
@@ -257,7 +249,7 @@ pub fn start(
             match rx.recv_timeout(wait) {
                 Ok(action) => {
                     v.revision = v.revision.wrapping_add(1);
-                    if matches!(action, Action::Pair(..) | Action::Single | Action::Select(_)) {
+                    if matches!(action, Action::Draft(..) | Action::Pair(..) | Action::Single | Action::Select(_)) {
                         v.route_epoch = v.route_epoch.wrapping_add(1);
                     }
                     v.notice = None;
@@ -275,24 +267,28 @@ pub fn start(
                                 simulated = None;
                             }
                         }
-                        Action::Device(ticket, next) => {
-                            let result = next.validate();
-                            if result.is_ok() {
-                                v.device = Arc::new(*next);
-                                v.status.device = Default::default();
+                        Action::AutoZone(enabled) => {
+                            v.auto_zone = enabled;
+                            if v.status.phase == Phase::Connected {
+                                v.status.active_auto_zone = Some(enabled);
                             }
-                            v.device_result = Some((ticket, result));
                         }
-                        Action::VerifyDevice(ticket) => {
-                            v.status.device = Default::default();
-                            v.device_result = Some((
-                                ticket,
-                                if v.status.phase == Phase::Connected && v.device.enabled {
-                                    Ok(())
-                                } else {
-                                    Err("Демо · подключитесь с профилем.".into())
-                                },
-                            ));
+                        Action::Reveal(what, reply) => {
+                            let value = match what {
+                                crate::controller::Reveal::Subscription(id) => {
+                                    format!("https://example.invalid/subscription/{id}")
+                                }
+                                crate::controller::Reveal::Server(id) => format!("n{id}.invalid"),
+                            };
+                            let _ = reply.send(zeroize::Zeroizing::new(value));
+                        }
+                        Action::Draft(a, b) => {
+                            v.double = true;
+                            v.staging = v.status.phase.is_active() && !v.status.active_double;
+                            v.entry = a;
+                            for row in Arc::make_mut(&mut v.rows) {
+                                row.is_selected = Some(row.id) == b;
+                            }
                         }
                         Action::Routing(ticket, next) => {
                             let selection = next.selected();
@@ -310,7 +306,6 @@ pub fn start(
                                 .transpose()
                                 .map(|_| ());
                             if result.is_ok() {
-                                v.status.device = Default::default();
                                 v.routing = Arc::new(*next);
                                 if v.status.phase == Phase::Connected {
                                     v.status.active_routing = selection.map(|s| s.stamp());
@@ -319,7 +314,9 @@ pub fn start(
                             v.route_result = Some((ticket, result));
                         }
                         Action::Toggle => {
-                            if v.selected().is_none() || v.double && v.entry_row().is_none() {
+                            if !v.status.phase.is_active()
+                                && (v.selected().is_none() || v.double && v.entry_row().is_none())
+                            {
                                 v.notice = Some(Notice {
                                     text: "Замените отсутствующий узел".into(), is_error: true
                                 });
@@ -329,12 +326,15 @@ pub fn start(
                                 Some(if v.status.phase.is_active() { Phase::Disconnecting } else { Phase::Connecting })
                         }
                         Action::Pair(a, b) => {
-                            if a == b || ![a, b].iter().all(|id| v.rows.iter().any(|r| r.id == *id)) {
-                                v.notice = Some(Notice {
-                                    text: "Нужны два разных сервера".into(), is_error: true
-                                });
+                            if let Err(e) = v.compatible(a, b) {
+                                v.notice = Some(Notice { text: e.to_string(), is_error: true });
                                 continue;
                             }
+                            if v.double && v.entry == Some(a) && v.selected().is_some_and(|r| r.id == b) {
+                                continue;
+                            }
+                            v.saved_pair = Some((a, b));
+                            v.staging = false;
                             v.double = true;
                             v.entry = Some(a);
                             for row in Arc::make_mut(&mut v.rows) {
@@ -347,7 +347,8 @@ pub fn start(
                         Action::Single => {
                             v.double = false;
                             v.entry = None;
-                            if v.status.phase.is_active() {
+                            v.staging = false;
+                            if v.status.phase.is_active() && v.status.active_double {
                                 transition = Some(Phase::Connecting);
                             }
                         }
@@ -362,13 +363,25 @@ pub fn start(
                                 g.name = g.alias.clone().or_else(|| g.info.title.clone()).unwrap_or_default();
                             }
                         }
+                        Action::RenameManual(None, alias) => v.manual_name = alias,
+                        Action::RenameManual(Some(id), alias) => {
+                            if let Some(row) =
+                                Arc::make_mut(&mut v.rows).iter_mut().find(|r| r.id == id && r.subscription.is_none())
+                            {
+                                let original = SERVERS[(id as usize - 1) % SERVERS.len()].0;
+                                row.name = alias.unwrap_or_else(|| original.to_owned());
+                                row.country = zzzvpn_core::country::code(&row.name)
+                                    .or_else(|| zzzvpn_core::country::code(original))
+                                    .unwrap_or("");
+                            }
+                        }
                         Action::MoveGroup(id, before) => {
                             zzzvpn_core::profile::move_before(&mut v.groups, |g| g.id, id, before);
                         }
                         Action::Add(_, _, op) => {
                             v.imported = Some(crate::controller::ImportOutcome {
                                 id: op,
-                                error: Some("В демо импорт отключён. Ссылка не отправлялась.".into()),
+                                error: Some("В автономном режиме загрузка ссылок отключена.".into()),
                             });
                         }
                         Action::Refresh(id, client) => {
@@ -396,10 +409,22 @@ pub fn start(
                             }
                         }
                         Action::Select(id) => {
+                            if let Some(a) = v.entry
+                                && v.double
+                            {
+                                if let Err(e) = v.compatible(a, id) {
+                                    v.notice = Some(Notice { text: e.to_string(), is_error: true });
+                                    continue;
+                                }
+                                v.saved_pair = Some((a, id));
+                            }
+                            if v.selected().is_some_and(|r| r.id == id) {
+                                continue;
+                            }
                             for row in Arc::make_mut(&mut v.rows) {
                                 row.is_selected = row.id == id;
                             }
-                            if v.status.phase.is_active() {
+                            if v.status.phase.is_active() && !v.staging {
                                 transition = Some(Phase::Connecting);
                             }
                             if v.status.phase == Phase::Failed {
@@ -467,8 +492,9 @@ pub fn start(
                     match v.status.phase {
                         Phase::Connecting if t >= 2.65 => {
                             let id = v.rows.iter().find(|r| r.is_selected).map_or(1, |r| r.id) as usize;
-                            let (name, delay) = SERVERS[(id - 1) % SERVERS.len()];
-                            let country = name[..2].to_owned();
+                            let delay = SERVERS[(id - 1) % SERVERS.len()].1;
+                            let country =
+                                v.selected().filter(|r| !r.country.is_empty()).map_or("GB", |r| r.country).to_string();
                             v.status = Status {
                                 phase: Phase::Connected,
                                 active_mode: Some(v.mode),
@@ -477,7 +503,6 @@ pub fn start(
                                 active_lan: Some(v.bypass_lan),
                                 latency_ms: Some(if v.double { 68 } else { delay }),
                                 exit: Some(Exit {
-                                    location: None,
                                     provider: None,
                                     ip: match id {
                                         2 => "2001:db8::1a".parse().unwrap(),
@@ -498,11 +523,11 @@ pub fn start(
                                     .to_string(),
                                 }),
                                 timezone: CurrentZone::default(),
-                                traffic: Some(Traffic::default()),
+                                active_auto_zone: Some(v.auto_zone),
+                                active_direct: v.routing.selected().is_some_and(|s| s.bundle.model.has_direct()),
                                 ..Default::default()
                             };
                             since = Instant::now();
-                            next = Duration::ZERO;
                         }
                         Phase::Connecting => {
                             v.status.message = Some(
@@ -517,14 +542,6 @@ pub fn start(
                             )
                         }
                         Phase::Disconnecting if t > 0.95 => transition = Some(Phase::Disconnected),
-                        Phase::Connected if since.elapsed() >= next => {
-                            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                            let n = v.status.traffic.get_or_insert_default();
-                            n.sample_ms = since.elapsed().as_millis() as u64;
-                            n.download_total += 5_000_000 + u64::from(seed % 5_000_000);
-                            n.upload_total += 900_000 + u64::from(seed.rotate_left(9) % 2_000_000);
-                            next = since.elapsed() + Duration::from_millis(430);
-                        }
                         _ => {}
                     }
                 }
@@ -532,23 +549,10 @@ pub fn start(
             if let Some(phase) = transition {
                 simulated = None;
                 since = Instant::now();
-                let device = match phase {
-                    Phase::Disconnecting if !v.status.device.rows.is_empty() => {
-                        let mut report = std::mem::take(&mut v.status.device);
-                        report.state = zzzvpn_core::device::report::State::Restoring;
-                        report.note = "Демо · имитация возврата параметров.".into();
-                        report
-                    }
-                    Phase::Disconnected if !v.status.device.rows.is_empty() => {
-                        let mut report = std::mem::take(&mut v.status.device);
-                        let time =
-                            SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
-                        report.finish_demo(time);
-                        report
-                    }
-                    _ => Default::default(),
-                };
-                v.status = Status { phase, device, ..Default::default() };
+                if phase == Phase::Disconnected {
+                    v.staging = false;
+                }
+                v.status = Status { phase, ..Default::default() };
             }
         }
     });
@@ -606,71 +610,46 @@ fn policy_and_mode_are_separate_from_confirmation() {
 }
 
 #[test]
-fn connected_demo_switch_and_disable_preserve_both_hops_and_active_transport() {
-    use zzzvpn_core::device::{Field, Mode as Setting, Rule, report::State};
+fn editing_a_double_route_preserves_the_previous_single_until_confirmed() {
     let (wake, events) = mpsc::channel();
-    let (tx, view) = start(
+    let (tx, shared) = start(
         move || {
             let _ = wake.send(());
         },
         &Settings::default(),
         false,
     );
-    let until = |check: &dyn Fn(&View) -> bool| {
-        let limit = Instant::now() + Duration::from_secs(8);
-        loop {
-            let snapshot = crate::controller::read(&view);
-            if check(&snapshot) {
-                return snapshot;
-            }
-            assert!(Instant::now() < limit);
-            let _ = events.recv_timeout(Duration::from_millis(100));
-        }
+    let next = || {
+        events.recv_timeout(Duration::from_secs(3)).unwrap();
+        crate::controller::read(&shared)
     };
-    let dispatch = |a| tx.send(a).unwrap();
-    dispatch(Action::Pair(1, 3));
-    let before = until(&|v| v.double);
-    let mut list = (*before.device).clone();
-    list.enabled = true;
-    dispatch(Action::Device(31, Box::new(list.clone())));
-    let idle = until(&|v| v.device_result == Some((31, Ok(()))));
-    assert_eq!(idle.status.device.state, State::Off);
-    dispatch(Action::Toggle);
-    let live = until(&|v| v.status.phase == Phase::Connected && v.status.device.state == State::Partial);
-    assert_eq!(live.status.device.rows.len(), 36);
-    let observed = |v: &View| {
-        (
-            v.status.exit.clone(),
-            v.status.active_mode,
-            v.status.active_double,
-            v.entry,
-            v.selected().map(|r| r.id),
-            v.status.active_routing.clone(),
-        )
-    };
-    let a = observed(&live);
-    assert!(a.2);
-    let mut second = list.entries[&1].clone();
-    second.name = "Second".into();
-    second.rules.insert(Field::Zone, Rule::with(Setting::Manual, Field::Zone));
-    list.selected = list.add(second).unwrap();
-    dispatch(Action::Device(32, Box::new(list.clone())));
-    let switched = until(&|v| v.device_result == Some((32, Ok(()))));
-    assert_eq!(switched.status.device.id, Some(list.selected));
-    assert_eq!(switched.status.device.rows.iter().find(|r| r.field == Field::Zone).unwrap().current, "UTC");
-    assert_eq!(observed(&switched), a);
-    let mut bad = list.clone();
-    bad.selected = 999;
-    dispatch(Action::Device(33, Box::new(bad)));
-    let denied = until(&|v| matches!(v.device_result, Some((33, Err(_)))));
-    assert_eq!(*denied.device, list);
-    assert_eq!(observed(&denied), a);
-    list.enabled = false;
-    dispatch(Action::Device(34, Box::new(list)));
-    let after = until(&|v| v.device_result == Some((34, Ok(()))));
-    assert_eq!(after.status.device.state, State::Off);
-    assert_eq!(after.status.phase, Phase::Connected);
-    assert_eq!(observed(&after), a);
-    assert_eq!(after.rows, live.rows);
-    dispatch(Action::Shutdown);
+    let v = next();
+    assert_eq!(v.selected().unwrap().country, "DE");
+    tx.send(v.double_action()).unwrap();
+    let v = next();
+    assert!(v.double && v.entry.is_none());
+    tx.send(Action::Toggle).unwrap();
+    assert_eq!(next().status.phase, Phase::Disconnected);
+    tx.send(Action::Pair(10, 1)).unwrap();
+    let v = next();
+    assert_eq!(v.entry_row().unwrap().country, "SE");
+    assert_ne!(v.selected().unwrap().subscription, v.entry_row().unwrap().subscription);
+    tx.send(Action::Single).unwrap();
+    let v = next();
+    assert_eq!(v.selected().unwrap().id, 1);
+    tx.send(v.double_action()).unwrap();
+    assert_eq!(next().entry, Some(10));
+    tx.send(Action::Pair(1, 10)).unwrap();
+    let v = next();
+    tx.send(Action::Pair(1, 1)).unwrap();
+    let bad = next();
+    assert_eq!((v.entry, v.selected()), (bad.entry, bad.selected()));
+    assert!(bad.compatible(9, 3).is_err());
+    assert!(bad.compatible(3, 9).is_ok());
+}
+
+#[test]
+fn offline_faults_have_distinct_reasons() {
+    let messages = std::collections::BTreeSet::from([Fault::Lost.text(), Fault::Server.text(), Fault::Offline.text()]);
+    assert_eq!(messages.len(), 3);
 }

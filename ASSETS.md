@@ -1,11 +1,11 @@
 # Ресурсы ZZZvpn
 
-Все ресурсы интерфейса встроены в EXE. Для графики, звука, шрифтов и деморежима интернет не требуется.
+Графика, подписи и звуки работают локально. Эмодзи и недостающие символы выводятся средствами Windows.
 
 ## Графика и шрифты
 
 - Исходный знак пользователя `crates/app/assets/ZZZvpn.png` сохранён без изменений. Рабочий мастер `ZZZvpn-alpha.png` — RGBA, 1024×1024. При сборке значков внешний контур, включая четыре отдельные полосы, растеризуется с четырёхкратной детализацией по каждой оси. Цвет на сглаженном краю переносится изнутри силуэта. Внутренние чёрные элементы не вырезаются.
-- На странице «О программе» удалена отдельная прямоугольная подложка. Знак рисуется непосредственно над фоном. Горизонтальная версия в заголовке сохранена. Новые пиктограммы цепочки, обмена ролями и меню рисуются в art.rs.
+- Логотип в шапке и значки команд рисуются в art.rs. glyphs.rs обрабатывает целые графемы через DirectWrite и Direct2D, а флаги берёт из локального набора. Программа использует установленные в Windows шрифты Segoe UI и Segoe UI Emoji и не распространяет их. Результаты отрисовки кэшируются в атласе egui.
 - Команда `./tools/package-icons.ps1` использует `tools/IconMaster.cs` и исходный PNG. Она обновляет RGBA и три ICO для программы и состояний трея в размерах 16, 20, 24, 32, 40, 48, 64, 96, 128 и 256. Команда `./tools/check-icons.ps1` проверяет кадры. Параметр `-Preview` с путём к PNG сохраняет контрольную раскладку на четырёх фонах. Готовые графические ресурсы входят в исходный архив.
 - [flag-icons 7.3.2](https://github.com/lipis/flag-icons/tree/v7.3.2), Panayiotis Lipiridis, MIT. Исходные флаги 4×3 отрисованы resvg в PNG 128×96. В `flags.bin` у каждого изображения сначала идут две ASCII-буквы кода страны, затем длина PNG в четырёх байтах little-endian и сам PNG. Загрузка текстур по мере использования. Лицензия в `flags-MIT.txt`.
 - [Russo One](https://github.com/google/fonts/tree/main/ofl/russoone), [Golos Text](https://github.com/google/fonts/tree/main/ofl/golostext), [Unbounded](https://github.com/google/fonts/tree/main/ofl/unbounded). Оригинальные файлы и SIL Open Font License 1.1 находятся в `crates/app/assets/fonts`. Наклон, размер и насыщенность задаются при выводе текста.
@@ -13,7 +13,7 @@
 
 ## Звук
 
-В клиенте используются 48 WAV, подготовленных из сэмплов Kenney. Лицензия на исходники [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Оригинальные тексты лицензий включены в `crates/app/assets/audio`. В таблицах указаны имена без расширения .wav.
+В клиенте используются 46 WAV, подготовленных из сэмплов Kenney. Лицензия на исходники [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Оригинальные тексты лицензий включены в `crates/app/assets/audio`. В таблицах указаны имена без расширения .wav.
 
 - Исходники с подчёркиванием в имени относятся к [Interface Sounds](https://kenney.nl/assets/interface-sounds), [зеркало Calinou](https://github.com/Calinou/kenney-interface-sounds).
 - Исходники вида switch1 относятся к [UI Audio](https://kenney.nl/assets/ui-audio), [зеркало GeorgeQLe](https://github.com/GeorgeQLe/assets-sfx-ui/tree/main/assets/kenney/ui-audio).
@@ -25,7 +25,7 @@
 | Нажатие | click_002, click_003, click_004 |
 | Отпускание | back_001, back_002, back_003 |
 | Главная, серверы, избранное | select_001, select_002, pluck_001 |
-| Статистика, настройки, о программе | select_007, select_008, pluck_002 |
+| Настройки | select_008 |
 | Раскрытие и закрытие меню | open_002, close_002 |
 | Вкладки | toggle_004 |
 | Светлая и тёмная темы | maximize_003, minimize_003 |
@@ -71,9 +71,7 @@
 | select_001 | select_001 | 75% | 2600 | 68 | -7.0 |
 | select_002 | select_002 | 73% | 2450 | 70 | -7.0 |
 | pluck_001 | glass_003 | 69% | 2250 | 122 | -7.0 |
-| select_007 | drop_001 | 88% | 2700 | 104 | -10.4 |
 | select_008 | switch9 | 89% | 2600 | 94 | -8.8 |
-| pluck_002 | select_002 | 53% | 1710 | 97 | -7.0 |
 | open_002 | switch25 | 98% | 2200 | 231 | -15.0 |
 | close_002 | switch23 | 89% | 2400 | 182 | -10.7 |
 | toggle_004 | switch9 | 107% | 2800 | 84 | -12.1 |
@@ -119,7 +117,7 @@
 
 Исходные записи имеют два канала, глубину 24 бита и частоту 44 100 Гц. Для конвертации применён FFmpeg с libmp3lame и параметром качества 1. Длина декодированных фрагментов составляет 4 181 333 и 7 761 600 стереокадров. Встроенный декодер Symphonia с опцией gapless убирает задержку и заполнение кодека. На границах сглаживаются 16 отсчётов. XAudio2 циклически воспроизводит один буфер. Смена этапа или повторная попытка не запускает дополнительную копию.
 
-Только вариант installer содержит MP3. Варианты клиента, демо, службы и удаления обходятся без этих записей. Реализация находится в crates/app/src/music.rs и setup.rs. Для воспроизведения не требуется интернет или внешний плеер.
+Только вариант installer содержит MP3. Варианты клиента, службы и удаления обходятся без этих записей. Реализация находится в crates/app/src/music.rs и setup.rs. Для воспроизведения не требуется интернет или внешний плеер.
 
 ## Сетевое ядро
 
@@ -127,6 +125,4 @@
 
 ## Аудит интерфейса и тестовые данные
 
-Для переключения ориентации, поиска и измерений используются программно отрисованные значки. Клиент и установщик используют общие шрифты. Штрихи двигаются с разной фазой. Дополнительные записи и графика из игр в сборку не добавлялись. Для сравнения композиции изучались [меню](https://www.hoyolab.com/article/39827721), [экран настроек](https://esports.gg/news/zenless-zone-zero-zzz/zenless-zone-zero-zzz-settings-for-best-performance-and-quality/) и [HDD](https://zzz.mihoyo.com/news/113772).
-
-Контрольные пары JSON и DEEPLINK из [RoscomVPN Routing](https://github.com/hydraponique/roscomvpn-routing/tree/77dacea2cec4c19075c375c06e6bc5627fda2db6) лежат в crates/core/tests/fixtures/routing. Рядом находятся снимки баз [GeoSite](https://github.com/hydraponique/roscomvpn-geosite) и [GeoIP](https://github.com/hydraponique/roscomvpn-geoip) от hydraponique. Снимки используются в тестах и автономном каталоге демо. Рабочий режим обращается к источникам выбранного профиля. SHA256SUMS позволяет проверить исходные байты контрольного набора.
+Контрольные пары JSON и DEEPLINK из [RoscomVPN Routing](https://github.com/hydraponique/roscomvpn-routing/tree/77dacea2cec4c19075c375c06e6bc5627fda2db6) лежат в crates/core/tests/fixtures/routing. Рядом находятся снимки баз [GeoSite](https://github.com/hydraponique/roscomvpn-geosite) и [GeoIP](https://github.com/hydraponique/roscomvpn-geoip) от hydraponique. Снимки используются в тестах и автономном каталоге проверки. Рабочий режим обращается к источникам выбранного профиля. SHA256SUMS позволяет проверить исходные байты контрольного набора.

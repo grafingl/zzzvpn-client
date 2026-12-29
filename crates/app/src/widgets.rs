@@ -3,6 +3,7 @@ use crate::{
     audio::Cue,
     physics::{Kind, Pose},
     theme::*,
+    visual::{ButtonTone, Face},
     window::Window,
 };
 use eframe::egui::*;
@@ -83,11 +84,19 @@ impl Window {
         kind: Kind,
         label: &str,
     ) -> Touch {
+        #[cfg(feature = "ui-audit")]
+        if ui.is_enabled() && ui.clip_rect().contains(r.center()) {
+            self.qa.targets.push((label.to_owned(), r.center()));
+        }
         let id = ui.make_persistent_id(key);
+        #[cfg(feature = "ui-audit")]
+        if matches!(kind, Kind::Power) {
+            ui.ctx().data_mut(|d| d.insert_temp(Id::unique("qa-power"), id));
+        }
         let view = ui.ctx().viewport_rect();
         let position = (r.center() - view.min) / view.size();
-        let zone = r.translate(self.world.offset(id) * d.k);
-        let res = ui.interact(zone, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        // Animation is visual only. Repeated clicks always address the same logical control.
+        let res = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         res.widget_info(|| WidgetInfo::labeled(Role::Button, res.enabled(), label));
         let offset = res.hover_pos().map_or(Vec2::ZERO, |p| (p - r.center()) / r.size() * 2.);
         let pose = self.world.pose(
@@ -114,6 +123,9 @@ impl Window {
     }
     pub fn tooltip(&mut self, t: &Touch, label: impl Into<String>) {
         if t.over() {
+            if t.res.hovered() && t.res.ctx.input(|i| i.pointer.time_since_last_movement() < 0.46) {
+                t.res.ctx.request_repaint_after(std::time::Duration::from_millis(475));
+            }
             self.tip = Some((t.rect, label.into()));
         }
     }
@@ -127,16 +139,8 @@ impl Window {
         _primary: bool,
     ) -> bool {
         let t = self.hit(ui, d, key, r, Kind::Card, label);
-        d.sticker(t.rect, if t.over() { RED } else { d.c.raised }, 2.4 - t.pose.press * 2.);
-        let at = Canvas { o: t.rect.center(), ..d.clone() };
-        at.title(
-            0.,
-            0.,
-            label,
-            15. / d.font.max(1.),
-            if t.over() { BLACK } else { d.c.warning },
-            Align2::CENTER_CENTER,
-        );
+        let tone = if !t.res.enabled() { ButtonTone::Disabled } else { ButtonTone::Destructive };
+        d.button_face(t.rect, Some(Icon::Trash), label, tone, t.over(), t.res.is_pointer_button_down_on());
         t.clicked()
     }
     pub fn button(
@@ -148,20 +152,41 @@ impl Window {
         label: &str,
         primary: bool,
     ) -> bool {
+        self.paint_button(ui, d, key, r, None, label, primary)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn action_button(
+        &mut self,
+        ui: &Ui,
+        d: &Canvas,
+        key: impl Hash + std::fmt::Debug,
+        r: Rect,
+        icon: Icon,
+        label: &str,
+        primary: bool,
+    ) -> bool {
+        self.paint_button(ui, d, key, r, Some(icon), label, primary)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn paint_button(
+        &mut self,
+        ui: &Ui,
+        d: &Canvas,
+        key: impl Hash + std::fmt::Debug,
+        r: Rect,
+        icon: Option<Icon>,
+        label: &str,
+        primary: bool,
+    ) -> bool {
         let t = self.hit(ui, d, key, r, Kind::Card, label);
-        let col = if primary || t.over() { YELLOW } else { d.c.raised };
-        let ink = if col == YELLOW {
-            BLACK
-        } else if col == BLACK {
-            WHITE
+        let tone = if !t.res.enabled() {
+            ButtonTone::Disabled
+        } else if primary {
+            ButtonTone::Primary
         } else {
-            d.c.text
+            ButtonTone::Neutral
         };
-        d.sticker(t.rect, col, 3. + t.pose.hover * 2. - t.pose.press * 3.);
-        let ctr = t.rect.center();
-        let size = (r.width() / d.k / (label.chars().count() as f32 * 0.63 + 1.6) / d.font).min(16.);
-        let local = Canvas { o: ctr, ..d.clone() };
-        local.title(0., t.pose.lag * 0.38, label, size, ink, Align2::CENTER_CENTER);
+        d.button_face(t.rect, icon, label, tone, t.over(), t.res.is_pointer_button_down_on());
         t.clicked()
     }
     pub fn switch(&mut self, ui: &Ui, d: &Canvas, row_pos: (f32, f32, f32), label: &str, on: bool) -> bool {
@@ -170,15 +195,28 @@ impl Window {
         let t = self.hit(ui, d, ("switch", label), row, Kind::Toggle, label);
         t.res.widget_info(|| WidgetInfo::selected(Role::Switch, t.res.enabled(), on, label));
         let position = self.world.value(t.res.id.with("handle"), f32::from(on));
-        d.label(x, y, label, 16., if t.over() { d.c.text } else { alpha(d.c.text, 0.9) }, Align2::LEFT_CENTER);
-        let cx = x + w - 25. + t.pose.delta.x;
-        let cy = y + t.pose.delta.y * 0.6;
-        let rect = d.rect(cx - 24., cy - 12., 48., 24.);
-        d.fill(rect, 14., if on { YELLOW } else { d.c.edge });
-        if d.c.light {
-            d.border(rect, 14., 1.4, BLACK);
+        d.word(
+            x,
+            y,
+            label,
+            15.9 * d.font,
+            w - 61.,
+            if t.res.enabled() { d.c.text } else { d.c.muted },
+            Align2::LEFT_CENTER,
+            Face::Caption,
+        );
+        let cx = x + w - 25.;
+        let cy = y;
+        let rect = d.rect(cx - 24., cy - 12.5, 48., 25.);
+        d.panel(rect, 13., if on { YELLOW } else { d.c.raised }, 1.95, 1.4);
+        let sx = cx - 11.35 + 22.7 * position.clamp(-0.035, 1.035);
+        d.dot(sx, cy, 8.35, if on || d.c.light { BLACK } else { PURE });
+        if on {
+            d.line((sx - 1.6, cy + 3.), (sx + 1.6, cy - 3.), 1.8, YELLOW);
         }
-        d.dot(cx - 12. + 24. * position, cy, 9.3, if on || d.c.light { BLACK } else { WHITE });
+        if t.over() {
+            d.border(rect.expand(d.k * 1.6), 16., 1., d.c.accent);
+        }
         if t.clicked() {
             self.audio.play(Cue::Switch(!on));
             !on
@@ -196,9 +234,8 @@ impl Window {
         range: (f32, f32),
     ) -> f32 {
         let (x, y, w) = row_pos;
-        let compact = self.settings.vertical;
-        let (left, length) = if compact { (0., 0.78) } else { (0.48, 0.38) };
-        let title_y = if compact { y - 22. } else { y };
+        let (left, length) = (0., 0.78);
+        let title_y = y - 22.;
         let track = d.rect(x + w * left, y - 15., w * length, 30.);
         let id = ui.make_persistent_id(("scale", label));
         let r = ui
@@ -220,13 +257,25 @@ impl Window {
         let t = self.world.value(id, (v - range.0) / (range.1 - range.0));
         let a = x + w * left;
         let b = a + w * length * t;
-        let color = if d.c.light { BLACK } else { YELLOW };
-        d.label(x, title_y, label, 15., d.c.text, Align2::LEFT_CENTER);
-        d.fill(d.rect(a, y - 3., w * length, 6.), 3., d.c.edge);
-        d.fill(d.rect(a, y - 3., (b - a).max(0.), 6.), 3., color);
-        d.dot(b, y, if r.dragged() { 8. } else { 10. }, if r.hovered() || r.has_focus() { ORANGE } else { color });
-        d.dot(b, y, 4., if d.c.light { YELLOW } else { BLACK });
-        d.title(x + w, y, format!("{:.0}%", v * 100.), 14., d.c.muted, Align2::RIGHT_CENTER);
+        d.word(x, title_y, label, 15.1 * d.font, w - 3., d.c.text, Align2::LEFT_CENTER, Face::Caption);
+        d.panel(d.rect(a - 2., y - 4.3, w * length + 4., 8.6), 4.3, d.c.raised, 1.35, 0.85);
+        d.fill(d.rect(a, y - 2.6, (b - a).max(0.), 5.2), 2.6, YELLOW);
+        d.coin(b, y, if r.dragged() { 8.1 } else { 9.5 }, true);
+        d.dot(b, y, 4.4, BLACK);
+        if r.hovered() || r.has_focus() {
+            d.ring(b, y, 11.3, 1.4, d.c.accent);
+        }
+        d.tag(d.rect(x + w - 65., y - 13., 65., 26.), d.c.raised, 1.55, 0.8);
+        d.word(
+            x + w - 32.5,
+            y,
+            &format!("{:.0}%", v * 100.),
+            13.85,
+            50.,
+            d.c.text,
+            Align2::CENTER_CENTER,
+            Face::Heading,
+        );
         v
     }
     pub fn icon_button(
@@ -240,17 +289,21 @@ impl Window {
     ) -> bool {
         let t = self.hit(ui, d, key, r, Kind::Nav, label);
         let center = (t.rect.center() - d.o) / d.k;
-        if t.over() {
-            d.fill(t.rect, 50., if what == Icon::Close { RED } else { YELLOW });
+        let close = what == Icon::Close;
+        let radius = r.height() * 0.375 / d.k;
+        if close {
+            d.window_control(Icon::Close, center.x, center.y, t.over());
+        } else {
+            d.coin(center.x, center.y, radius, t.over());
+            d.icon(
+                what,
+                center.x,
+                center.y,
+                r.height() * 0.435 / d.k * t.pose.scale(),
+                if t.over() { BLACK } else { PURE },
+                t.pose.angle,
+            );
         }
-        d.icon(
-            what,
-            center.x,
-            center.y,
-            r.height() * 0.54 / d.k * t.pose.scale(),
-            if t.over() { BLACK } else { d.c.text },
-            t.pose.angle,
-        );
         self.tooltip(&t, label);
         t.clicked()
     }

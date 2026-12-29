@@ -10,9 +10,6 @@ use crate::timezone::CurrentZone;
 
 /// Ограничение на размер одного сообщения.
 pub const MAX_MESSAGE: usize = 16 << 20;
-/// Separate capability because the user-facing version stays 1.0.
-pub const DEVICE_PROTOCOL: u8 = 1;
-
 /// Права, с которыми нужно открывать каналы службы: чтение и запись без права создавать
 /// свои копии канала. С обычным набором прав Windows откажет в доступе.
 pub const PIPE_ACCESS: u32 = 0x0012_019B;
@@ -41,26 +38,20 @@ pub enum Request {
         route: crate::server::Route,
         bypass_lan: bool,
     },
+    // Older services must not silently ignore the preference to keep the home zone.
+    #[serde(rename = "connect_windows", alias = "connect_configured")]
     ConnectConfigured {
+        #[serde(default = "crate::profile::default_auto_zone")]
+        auto_zone: bool,
         mode: Mode,
         route: crate::server::Route,
         bypass_lan: bool,
         routing: Option<Box<crate::routing::Selection>>,
         catalog: Vec<crate::probe::Node>,
     },
-    /// A legacy service must reject this request instead of silently ignoring the profile.
-    ConnectDevice {
-        mode: Mode,
-        route: crate::server::Route,
-        bypass_lan: bool,
-        routing: Option<Box<crate::routing::Selection>>,
-        catalog: Vec<crate::probe::Node>,
-        device: Box<crate::device::Activation>,
+    SetAutoZone {
+        enabled: bool,
     },
-    SetDevice {
-        device: Option<Box<crate::device::Activation>>,
-    },
-    CheckDevice,
     ApplyRouting {
         routing: Option<Box<crate::routing::Selection>>,
     },
@@ -185,13 +176,11 @@ pub struct RecoveredRoute {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
     #[serde(default)]
-    pub device_protocol: u8,
+    pub active_auto_zone: Option<bool>,
     #[serde(default)]
     pub recovered_route: Option<RecoveredRoute>,
     #[serde(default)]
-    pub device: crate::device::report::Report,
-    #[serde(default)]
-    pub device_error: Option<String>,
+    pub active_direct: bool,
     #[serde(default)]
     pub routing_rejected: bool,
     #[serde(default)]
@@ -221,19 +210,6 @@ pub struct Status {
     /// Время первого успешного HTTP-запроса через сервер, включая установку соединения.
     #[serde(default)]
     pub latency_ms: Option<u32>,
-    #[serde(default)]
-    pub traffic: Option<Traffic>,
-}
-
-/// Только суммарные счётчики mihomo. Адреса и приложения остаются в ядре.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Traffic {
-    pub download_total: u64,
-    pub upload_total: u64,
-    /// Монотонная метка измерения, не зависит от задержки доставки кадра.
-    #[serde(default)]
-    pub sample_ms: u64,
 }
 
 #[cfg(test)]

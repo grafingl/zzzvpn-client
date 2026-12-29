@@ -25,7 +25,7 @@ use zzzvpn_core::ipc::{self, MAX_MESSAGE, Request};
 use crate::manager::Handle;
 use crate::session::{UserSession, token_user};
 use crate::win::{check, wide};
-use zzzvpn_core::device::journal::Owner;
+use zzzvpn_core::journal::Owner;
 
 /// Группа Windows: все, кто вошёл в систему за этим компьютером.
 const INTERACTIVE_USERS: &str = "IU";

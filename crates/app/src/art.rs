@@ -1,4 +1,4 @@
-//! Рисование в проектных координатах 1120×700. Кнопки сохраняют неподвижные области нажатия.
+//! The client uses a centred, 448-point coordinate system.
 use crate::settings::Settings;
 use crate::theme::*;
 use eframe::egui::{text::LayoutJob, *};
@@ -53,7 +53,16 @@ impl Assets {
             .entry(code.to_owned())
             .or_insert_with(|| d.p.ctx().load_texture(code, png(bytes), TextureOptions::LINEAR));
         let mut m = Mesh::with_texture(tex.id());
-        let h = w * 0.65;
+        let h0 = w * 0.67;
+        let edge = if w >= 38. { 2.35 } else { 1.3 };
+        d.rounded(
+            d.rect(x - w * 0.645 - edge, y - h0 * 0.5 - edge, w * 1.29 + edge * 2., h0 + edge * 2.),
+            &[(0.20, 0.), (1., 0.), (0.80, 1.), (0., 1.)],
+            w * 0.092,
+            BLACK,
+            0.,
+        );
+        let h = w * 0.67;
         for (i, t) in [0., 0.035, 0.09, 0.17, 0.83, 0.91, 0.965, 1.].into_iter().enumerate() {
             for side in [0., 1.] {
                 let u = side
@@ -65,7 +74,7 @@ impl Assets {
                             _ => 0.,
                         };
                 m.vertices.push(epaint::Vertex {
-                    pos: d.xy(x + (u - 0.5) * w + (0.5 - t) * h * 0.27, y + (t - 0.5) * h),
+                    pos: d.xy(x + (u - 0.5) * w + (0.5 - t) * h * 0.409, y + (t - 0.5) * h),
                     uv: pos2(u, t),
                     color: Color32::WHITE,
                 });
@@ -85,11 +94,34 @@ pub enum Icon {
     Swap,
     More,
     Refresh,
-    Menu,
+    Connection,
+    Shield,
+    Zone,
+    Route,
+    Entry,
+    Exit,
+    Single,
+    Globe,
+    Ping,
+    Batch,
+    Sort,
+    Filter,
+    Grip,
+    Clipboard,
+    Rename,
+    Diagnostics,
+    Login,
+    Restore,
+    Back,
+    Favorite,
+    Import,
+    Stop,
+    Reset,
+    Save,
+    Copy,
     Home,
     Server,
     Star,
-    Bars,
     Gear,
     Info,
     Sun,
@@ -100,10 +132,13 @@ pub enum Icon {
     Chevron,
     Plus,
     #[cfg(any(feature = "installer", feature = "uninstaller"))]
+    Repair,
+    #[cfg(any(feature = "installer", feature = "uninstaller"))]
+    Rotate,
+    #[cfg(any(feature = "installer", feature = "uninstaller"))]
     AudioOn,
     #[cfg(any(feature = "installer", feature = "uninstaller"))]
     AudioOff,
-    Pin,
     #[cfg(any(feature = "installer", feature = "uninstaller"))]
     Check,
     Trash,
@@ -113,7 +148,6 @@ pub enum Icon {
     Down,
     Search,
     Warn,
-    Bolt,
 }
 #[derive(Clone)]
 pub struct Canvas {
@@ -126,21 +160,11 @@ pub struct Canvas {
 impl Canvas {
     pub fn new(ui: &Ui, s: &Settings) -> Self {
         let bounds = ui.max_rect();
-        if s.vertical {
-            let k = (bounds.width() / 448.).min(1.55).min(bounds.height() / 505.);
-            return Self {
-                p: ui.painter().clone(),
-                k,
-                o: pos2(bounds.center().x - 224. * k, bounds.top()),
-                c: Palette::new(s.light),
-                font: s.scale,
-            };
-        }
-        let k = (bounds.width() / 1120.).min(bounds.height() / 700.);
+        let k = crate::layout::column_scale(bounds.size());
         Self {
             p: ui.painter().clone(),
-            o: bounds.center() - vec2(560., 350.) * k,
             k,
+            o: pos2(bounds.center().x - 224. * k, bounds.top()),
             c: Palette::new(s.light),
             font: s.scale,
         }
@@ -169,65 +193,13 @@ impl Canvas {
         self.p.rect_stroke(r, rad * self.k, Stroke::new(width * self.k, c), StrokeKind::Inside);
     }
     pub(crate) fn plate_surface(&self, r: Rect, rad: f32, c: Ink, depth: f32) {
-        let k = self.k;
-        let edge = if self.c.light { alpha(BLACK, 0.82) } else { rgb(0x080809) };
-        let base = depth.max(0.) * k;
-        self.p.rect_filled(r.translate(vec2(base * 0.52, base)).expand(1.05 * k), rad * k, edge);
-        self.fill(r, rad, c);
-        self.border(r, rad, 1.1, alpha(self.c.text, if self.c.light { 0.17 } else { 0.115 }));
+        self.panel(r, rad, c, 2., depth.clamp(1., 3.));
     }
     pub fn plate(&self, r: Rect, rad: f32, c: Ink, depth: f32) {
         self.plate_surface(r, rad, c, depth);
-        if r.width() > 340. * self.k && r.height() > 66. * self.k {
-            let at = Self { o: r.max, ..self.clone() };
-            at.stripes(-55., -9., 4, 5.6, alpha(if c == YELLOW { BLACK } else { self.c.text }, 0.22));
-        }
-    }
-    /// Rounded leading edge and a clipped tail on short controls.
-    pub fn sticker(&self, r: Rect, c: Ink, depth: f32) {
-        let round = (r.height() * 0.44).min(20. * self.k);
-        let cut = 0.36 * r.height();
-        let outline = |p: Rect, fill: Ink, line: Stroke| {
-            let mut pts = Vec::with_capacity(24);
-            for (origin, from) in
-                [(p.left_bottom() + vec2(round, -round), TAU * 0.25), (p.left_top() + vec2(round, round), TAU * 0.5)]
-            {
-                for i in 0..=7 {
-                    pts.push(origin + Vec2::angled(from + i as f32 * TAU / 28.) * round);
-                }
-            }
-            pts.extend([
-                p.right_top() - vec2(4. * self.k, 0.),
-                p.right_top() + vec2(0., 4. * self.k),
-                p.right_bottom() - vec2(cut, 1.8 * self.k),
-                p.right_bottom() - vec2(cut + 5. * self.k, 0.),
-            ]);
-            self.p.add(Shape::convex_polygon(pts, fill, line));
-        };
-        let depth = depth.max(0.) * self.k;
-        outline(r.translate(vec2(depth * 0.61, depth)), BLACK, Stroke::new(1.6 * self.k, BLACK));
-        outline(r, c, Stroke::new(1.1 * self.k, if self.c.light || c == YELLOW { BLACK } else { rgb(0x48484e) }));
-    }
-    pub fn digits(&self, x: f32, y: f32, text: &str, sz: f32, c: Ink) -> f32 {
-        let mut at = x;
-        for ch in text.chars() {
-            let width = sz
-                * self.font
-                * match ch {
-                    '.' | ',' | ':' => 0.40,
-                    '—' => 1.12,
-                    _ => 0.72,
-                };
-            self.title(at + width * 0.5, y, ch, sz, c, CC);
-            at += width;
-        }
-        at
     }
     pub fn line(&self, a: (f32, f32), b: (f32, f32), w: f32, c: Ink) {
         self.p.line_segment([self.xy(a.0, a.1), self.xy(b.0, b.1)], Stroke::new(w * self.k, c));
-    }
-    pub fn poly(&self, points: &[(f32, f32)], c: Ink) {
-        self.p.add(Shape::convex_polygon(points.iter().map(|&(x, y)| self.xy(x, y)).collect(), c, Stroke::NONE));
     }
     pub fn dot(&self, x: f32, y: f32, r: f32, c: Ink) {
         self.p.circle_filled(self.xy(x, y), r * self.k, c);
@@ -247,7 +219,10 @@ impl Canvas {
         self.p.text(self.xy(x, y), align, text, FontId::proportional(sz * self.k * self.font), c)
     }
     pub fn title(&self, x: f32, y: f32, text: impl ToString, sz: f32, c: Ink, align: Align2) -> Rect {
-        self.type_at(self.xy(x, y), text.to_string(), sz, c, align, "speed")
+        let text = text.to_string();
+        let kind = if sz >= 20. { crate::visual::Face::Status } else { crate::visual::Face::Heading };
+        let room = if align == LC { (429. - x).max(170.) } else { 392. };
+        self.word(x, y, &text, sz * self.font, room, c, align, kind)
     }
     pub fn heavy(&self, x: f32, y: f32, text: impl ToString, sz: f32, c: Ink, align: Align2) -> Rect {
         self.type_at(self.xy(x, y), text.to_string(), sz, c, align, "impact")
@@ -269,35 +244,6 @@ impl Canvas {
         let g = self.p.layout(text.to_string(), FontId::proportional(sz * self.k * self.font), c, w * self.k);
         self.p.galley(self.xy(x, y), g, c);
     }
-    pub fn bars(&self, x: f32, y: f32, size: f32, delay: Option<u32>) {
-        let n = match delay {
-            None => 0,
-            Some(0..=50) => 4,
-            Some(51..=99) => 3,
-            Some(100..=180) => 2,
-            _ => 1,
-        };
-        for i in 0..4 {
-            let h = size * (0.25 + i as f32 * 0.25);
-            self.fill(
-                self.rect(x + i as f32 * size * 0.33, y + size * 0.5 - h, size * 0.22, h),
-                0.7,
-                if i >= n {
-                    self.c.edge
-                } else if n >= 3 {
-                    self.c.green
-                } else {
-                    ORANGE
-                },
-            );
-        }
-    }
-    pub fn stripes(&self, x: f32, y: f32, n: usize, size: f32, c: Ink) {
-        for i in 0..n {
-            let a = x + i as f32 * size * 0.8;
-            self.poly(&[(a, y + size), (a + size * 0.55, y), (a + size * 1.02, y), (a + size * 0.47, y + size)], c);
-        }
-    }
     pub fn icon(&self, what: Icon, x: f32, y: f32, size: f32, c: Ink, angle: f32) {
         let center = self.xy(x, y);
         let r = size * self.k * 0.5;
@@ -315,29 +261,222 @@ impl Canvas {
         let poly = |v: &[(f32, f32)]| {
             self.p.add(Shape::convex_polygon(v.iter().map(|&(x, y)| pt(x, y)).collect(), c, Stroke::NONE));
         };
-        let hole = if c == YELLOW || c == WHITE || c == self.c.green { BLACK } else { self.c.bg };
+        let hole = if c == BLACK {
+            YELLOW
+        } else if c == YELLOW || c == WHITE || c == self.c.green {
+            BLACK
+        } else {
+            self.c.bg
+        };
         use Icon::*;
         match what {
-            Menu => {
-                for h in [-0.56, 0., 0.56] {
-                    line(-0.88, h, 0.88, h, 0.245);
-                    dot(-0.88, h, 0.123, c);
-                    dot(0.88, h, 0.123, c);
+            Entry | Exit => {
+                let sign = if what == Entry { 1. } else { -1. };
+                line(0.06 * sign, -0.87, 0.87 * sign, -0.87, 0.16);
+                line(0.87 * sign, -0.87, 0.87 * sign, 0.87, 0.16);
+                line(0.06 * sign, 0.87, 0.87 * sign, 0.87, 0.16);
+                line(-0.96, 0., 0.66 - sign * 0.27, 0., 0.17);
+                for y in [-0.44, 0.44] {
+                    line(0.66 - sign * 0.27, 0., 0.22 - sign * 0.27, y, 0.17);
                 }
             }
-            Home => {
-                poly(&[(-1.06, -0.06), (0., -1.), (1.06, -0.06), (0.85, 0.07), (-0.85, 0.07)]);
-                for i in [-1., 1.] {
-                    poly(&[
-                        (0., -0.2),
-                        (i * 0.85, -0.2),
-                        (i * 0.85, 0.92),
-                        (i * 0.23, 0.92),
-                        (i * 0.23, 0.28),
-                        (0., 0.28),
-                    ]);
+            Back => {
+                line(-0.8, 0., 0.9, 0., 0.17);
+                for y in [-0.71, 0.71] {
+                    line(-0.8, 0., -0.09, y, 0.17);
                 }
-                poly(&[(-0.8, -0.16), (0.8, -0.16), (0.8, 0.3), (-0.8, 0.3)]);
+            }
+            Single => {
+                ring(0.76, 0.24);
+                dot(0., 0., 0.35, c);
+            }
+            Connection => {
+                for s in [-1., 1.] {
+                    self.p.circle_stroke(pt(s * 0.68, -s * 0.57), 0.24 * r, Stroke::new(0.19 * r, c));
+                }
+                line(-0.49, 0.41, 0.49, -0.41, 0.18);
+                dot(0., 0., 0.22, c);
+            }
+            Shield => {
+                let path = [
+                    (0., -0.98),
+                    (0.81, -0.66),
+                    (0.74, 0.25),
+                    (0.45, 0.66),
+                    (0., 0.98),
+                    (-0.45, 0.66),
+                    (-0.74, 0.25),
+                    (-0.81, -0.66),
+                ];
+                self.p.add(Shape::closed_line(
+                    path.into_iter().map(|(x, y)| pt(x, y)).collect(),
+                    Stroke::new(r * 0.185, c),
+                ));
+                self.p.circle_stroke(pt(0., -0.17), r * 0.20, Stroke::new(r * 0.11, c));
+                self.p.rect_filled(Rect::from_center_size(pt(0., 0.14), vec2(0.64, 0.50) * r), r * 0.08, c);
+                dot(0., 0.12, 0.065, if self.c.light { PURE } else { BLACK });
+            }
+            Globe | Zone => {
+                ring(0.9, 0.15);
+                line(-0.88, 0., 0.88, 0., 0.145);
+                let arc = (0..36)
+                    .map(|i| {
+                        let v = Vec2::angled(i as f32 * TAU / 36.);
+                        pt(0.39 * v.x, 0.86 * v.y)
+                    })
+                    .collect();
+                self.p.add(Shape::closed_line(arc, Stroke::new(r * 0.135, c)));
+                if what == Zone {
+                    dot(0.54, 0.51, 0.6, self.c.bg);
+                    self.p.circle_stroke(pt(0.54, 0.51), 0.50 * r, Stroke::new(0.14 * r, c));
+                    line(0.54, 0.23, 0.54, 0.54, 0.135);
+                    line(0.54, 0.54, 0.77, 0.65, 0.135);
+                }
+            }
+            Route => {
+                for (u, v) in [(-0.64, 0.66), (-0.64, -0.66), (0.68, -0.66)] {
+                    self.p.circle_stroke(pt(u, v), r * 0.23, Stroke::new(0.17 * r, c));
+                }
+                line(-0.64, -0.44, -0.64, 0.44, 0.17);
+                line(-0.64, 0.26, 0.23, 0.26, 0.17);
+                line(0.23, 0.26, 0.68, -0.13, 0.17);
+                line(0.68, -0.13, 0.68, -0.46, 0.17);
+            }
+            Ping | Batch => {
+                let offset = if what == Batch { -0.41 } else { 0. };
+                let h = if what == Batch { 0.6 } else { 1. };
+                let points = [(-1., 0.), (-0.54, 0.), (-0.2, -0.91), (0.19, 0.87), (0.51, 0.), (1., 0.)];
+                self.p.add(Shape::line(
+                    points.into_iter().map(|(x, y)| pt(x, y * h + offset)).collect(),
+                    Stroke::new(r * 0.17, c),
+                ));
+                if what == Batch {
+                    for y in [0.45, 0.87] {
+                        dot(-0.78, y, 0.094, c);
+                        line(-0.44, y, 0.89, y, 0.16);
+                    }
+                }
+            }
+            Sort => {
+                for (i, w) in [0.19, -0.05, -0.32].into_iter().enumerate() {
+                    let y = i as f32 * 0.56 - 0.62;
+                    line(-0.93, y, w, y, 0.18);
+                }
+                line(0.55, -0.77, 0.55, 0.76, 0.17);
+                line(0.12, 0.35, 0.55, 0.8, 0.17);
+                line(0.55, 0.8, 0.98, 0.35, 0.17);
+            }
+            Filter => {
+                let p = [(-0.97, -0.7), (0.97, -0.7), (0.18, 0.11), (0.18, 0.75), (-0.18, 0.94), (-0.18, 0.11)];
+                self.p
+                    .add(Shape::closed_line(p.into_iter().map(|(x, y)| pt(x, y)).collect(), Stroke::new(r * 0.16, c)));
+            }
+            Grip => {
+                for x in [-0.32, 0.32] {
+                    for y in [-0.68, 0., 0.68] {
+                        dot(x, y, 0.135, c);
+                    }
+                }
+            }
+            Clipboard => {
+                self.p.rect_stroke(
+                    Rect::from_two_pos(pt(-0.72, -0.72), pt(0.72, 0.92)),
+                    r * 0.16,
+                    Stroke::new(r * 0.185, c),
+                    StrokeKind::Middle,
+                );
+                self.p.rect_filled(Rect::from_two_pos(pt(-0.38, -0.98), pt(0.38, -0.49)), r * 0.1, c);
+                line(-0.38, 0., 0.38, 0., 0.12);
+                line(-0.38, 0.38, 0.21, 0.38, 0.12);
+            }
+            Rename => {
+                poly(&[(-0.91, 0.95), (-0.76, 0.38), (0.34, -0.72), (0.74, -0.32), (-0.34, 0.76)]);
+                line(0.61, -0.82, 0.88, -0.55, 0.21);
+                line(-0.08, 0.83, 0.96, 0.83, 0.15);
+            }
+            Diagnostics => {
+                self.p.circle_stroke(pt(-0.16, -0.16), r * 0.7, Stroke::new(r * 0.16, c));
+                line(0.32, 0.32, 0.93, 0.93, 0.2);
+                for (i, top) in [0., -0.47, -0.28].into_iter().enumerate() {
+                    let x = -0.45 + i as f32 * 0.29;
+                    line(x, 0.15, x, top, 0.13);
+                }
+            }
+            Login => {
+                self.p.rect_stroke(
+                    Rect::from_two_pos(pt(-0.92, -0.76), pt(0.92, 0.76)),
+                    r * 0.16,
+                    Stroke::new(r * 0.185, c),
+                    StrokeKind::Middle,
+                );
+                poly(&[(-0.2, -0.38), (0.43, 0.), (-0.2, 0.38)]);
+            }
+            Copy => {
+                self.p.rect_stroke(
+                    Rect::from_two_pos(pt(-0.49, -0.39), pt(0.79, 0.93)),
+                    r * 0.11,
+                    Stroke::new(r * 0.14, c),
+                    StrokeKind::Inside,
+                );
+                line(-0.85, 0.56, -0.85, -0.83, 0.14);
+                line(-0.86, -0.83, 0.43, -0.83, 0.14);
+                line(-0.18, 0.08, 0.49, 0.08, 0.12);
+                line(-0.18, 0.43, 0.32, 0.43, 0.12);
+            }
+            Restore => {
+                for (i, n) in [0.13, -0.13].into_iter().enumerate() {
+                    let rect = Rect::from_center_size(pt(n, -n), Vec2::splat(1.29 * r));
+                    if i == 1 {
+                        self.p.rect_filled(rect, r * 0.09, self.c.bg);
+                    }
+                    self.p.rect_stroke(rect, r * 0.09, Stroke::new(r * 0.15, c), StrokeKind::Inside);
+                }
+            }
+            Favorite => {
+                self.p.add(Shape::closed_line(
+                    (0..10)
+                        .map(|i| {
+                            let v =
+                                Vec2::angled(i as f32 * TAU / 10. - TAU * 0.25) * if i % 2 == 0 { 0.99 } else { 0.50 };
+                            pt(v.x, v.y)
+                        })
+                        .collect(),
+                    Stroke::new(0.15 * r, c),
+                ));
+            }
+            Import => {
+                line(-0.95, 0.3, -0.95, 0.82, 0.17);
+                line(-0.95, 0.82, 0.95, 0.82, 0.17);
+                line(0.95, 0.82, 0.95, 0.3, 0.17);
+                line(0., -0.98, 0., 0.29, 0.17);
+                for sign in [-1., 1.] {
+                    line(0., 0.32, 0.51 * sign, -0.19, 0.17);
+                }
+            }
+            Stop => {
+                ring(0.91, 0.14);
+                self.p.rect_filled(Rect::from_center_size(center, Vec2::splat(0.76 * r)), 0.08 * r, c);
+            }
+            Reset => {
+                self.arc(x, y, size * 0.41, -2.61, 4.87, size * 0.085, c);
+                line(-0.75, -0.81, -0.75, -0.24, 0.17);
+                line(-0.75, -0.24, -0.16, -0.24, 0.17);
+            }
+            Save => {
+                line(-0.88, -0.04, -0.27, 0.6, 0.21);
+                line(-0.27, 0.6, 0.91, -0.68, 0.21);
+            }
+            Home => {
+                let roof = [(-1., -0.065), (-0.07, -0.94), (0.07, -0.94), (1., -0.065), (1., 0.07), (-1., 0.07)];
+                poly(&roof);
+                for sign in [-1., 1.] {
+                    self.p.rect_filled(
+                        Rect::from_min_max(pt(0.52 * sign - 0.30, -0.16), pt(0.52 * sign + 0.30, 0.91)),
+                        r * 0.095,
+                        c,
+                    );
+                }
+                self.p.rect_filled(Rect::from_min_max(pt(-0.81, -0.16), pt(0.81, 0.36)), r * 0.06, c);
             }
             Server => {
                 for h in [-0.48, 0.48] {
@@ -352,7 +491,10 @@ impl Canvas {
                 for i in 0..=10 {
                     let a = TAU * (i as f32 / 10. - 0.25);
                     let dir = rot * Vec2::angled(a);
-                    let extent = if i % 2 == 0 { 1.08 } else { 0.54 };
+                    if i % 2 == 0 {
+                        self.p.circle_filled(center + dir * (r * 0.928), r * 0.09, c);
+                    }
+                    let extent = if i % 2 == 0 { 1.035 } else { 0.575 };
                     m.colored_vertex(center + dir * (extent * r), c);
                     m.colored_vertex(center + dir * (extent * r + 1.), Ink::TRANSPARENT);
                     if i > 0 {
@@ -363,12 +505,6 @@ impl Canvas {
                     }
                 }
                 self.p.add(m);
-            }
-            Bars => {
-                for i in 0..3 {
-                    let a = -0.74 + i as f32 * 0.74;
-                    line(a, 0.86, a, 0.1 - i as f32 * 0.52, 0.53);
-                }
             }
             Refresh => {
                 for direction in [-1., 1.] {
@@ -397,30 +533,21 @@ impl Canvas {
                 line(0.52, 0.8, 0.99, 0.34, 0.18);
             }
             Chain => {
-                let tilt = emath::Rot2::from_angle(-std::f32::consts::FRAC_PI_4);
                 for sign in [-1., 1.] {
-                    let pts: Vec<_> = (0..=20)
-                        .map(|i| {
-                            let a = std::f32::consts::PI * (i as f32 / 20. - 0.5);
-                            let u = tilt * vec2((0.69 + 0.38 * a.cos()) * sign, a.sin() * 0.38);
-                            pt(u.x, u.y)
-                        })
-                        .collect();
-                    self.p.add(Shape::line(pts, Stroke::new(r * 0.19, c)));
-                    for y in [-0.38, 0.38] {
-                        let a = tilt * vec2(0.69 * sign, y);
-                        let b = tilt * vec2(0.04 * sign, y);
-                        line(a.x, a.y, b.x, b.y, 0.19);
-                    }
+                    self.p.circle_stroke(pt(sign * 0.55, sign * -0.36), r * 0.35, Stroke::new(r * 0.19, c));
                 }
-                line(-0.37, 0.37, 0.37, -0.37, 0.2);
+                line(-0.26, 0.17, 0.26, -0.17, 0.17);
             }
             Gear => {
+                // Short line primitives lose their square ends below a stroke width.
+                // Each tooth is an actual oriented rectangle joined to the rim.
                 for i in 0..8 {
                     let v = Vec2::angled(TAU * i as f32 / 8.);
-                    line(v.x * 0.63, v.y * 0.63, v.x * 1.08, v.y * 1.08, 0.35);
+                    let side = vec2(-v.y, v.x) * 0.166;
+                    let tooth = [v * 0.71 - side, v - side, v + side, v * 0.71 + side];
+                    self.p.add(Shape::convex_polygon(tooth.map(|p| pt(p.x, p.y)).to_vec(), c, Stroke::NONE));
                 }
-                ring(0.583, 0.376);
+                ring(0.465, 0.36);
             }
             Info => {
                 ring(0.88, 0.19);
@@ -436,15 +563,15 @@ impl Canvas {
             }
             Moon => {
                 dot(0., 0., 0.94, c);
-                dot(0.42, -0.35, 0.87, self.c.bg);
+                dot(0.48, -0.41, 0.835, if c == BLACK { YELLOW } else { rgb(0x100f12) });
             }
             Minus | Plus => {
-                line(-0.85, 0., 0.85, 0., 0.22);
+                line(-0.85, 0., 0.85, 0., if what == Minus { 0.30 } else { 0.24 });
                 if what == Plus {
                     line(0., -0.85, 0., 0.85, 0.22);
                 }
             }
-            Max => self.border(Rect::from_center_size(center, Vec2::splat(r * 1.6)), 0., size * 0.117, c),
+            Max => self.border(Rect::from_center_size(center, Vec2::splat(r * 1.6)), 0., size * 0.145, c),
             Close => {
                 line(-0.73, -0.73, 0.73, 0.73, 0.24);
                 line(-0.73, 0.73, 0.73, -0.73, 0.24);
@@ -453,6 +580,27 @@ impl Canvas {
                 line(-0.86, -0.4, 0., 0.5, 0.24);
                 line(0., 0.5, 0.86, -0.4, 0.24);
                 dot(0., 0.5, 0.12, c);
+            }
+            #[cfg(any(feature = "installer", feature = "uninstaller"))]
+            Repair => {
+                // Open-end spanner, with a circular eye in the handle.
+                line(-0.535, 0.498, 0.165, -0.19, 0.38);
+                self.p.circle_stroke(pt(-0.63, 0.61), 0.105 * r, Stroke::new(r * 0.16, c));
+                dot(-0.63, 0.61, 0.106, rgb(0x121214));
+                let points = (0..=35)
+                    .map(|i| {
+                        let a = TAU * (0.012 + 0.74 * i as f32 / 35.);
+                        pt(0.35 + 0.39 * a.cos(), -0.4 + 0.39 * a.sin())
+                    })
+                    .collect();
+                self.p.add(Shape::line(points, Stroke::new(r * 0.26, c)));
+            }
+            #[cfg(any(feature = "installer", feature = "uninstaller"))]
+            Rotate => {
+                let rect = Rect::from_center_size(pt(-0.2, 0.12), vec2(1.02, 1.52) * r);
+                self.p.rect_stroke(rect, 0.16 * r, Stroke::new(r * 0.18, c), StrokeKind::Inside);
+                self.arc(x + 0.12 * size, y - size * 0.09, size * 0.32, -1.62, 1.77, size * 0.089, c);
+                poly(&[(0.51, -0.23), (1.05, -0.2), (0.85, 0.22)]);
             }
             #[cfg(any(feature = "installer", feature = "uninstaller"))]
             AudioOn | AudioOff => {
@@ -465,15 +613,13 @@ impl Canvas {
                     self.arc(x - size * 0.12, y, size * 0.54, -0.76, 1.52, size * 0.07, c);
                 }
             }
-            Pin => {
-                line(0., 0., 0., 0.95, 0.16);
-                line(-0.55, -0.92, 0.55, -0.92, 0.2);
-                poly(&[(-0.39, -0.9), (0.39, -0.9), (0.44, -0.13), (0.8, 0.24), (-0.8, 0.24), (-0.44, -0.13)]);
-            }
             #[cfg(any(feature = "installer", feature = "uninstaller"))]
             Check => {
-                line(-0.78, 0., -0.18, 0.6, 0.27);
-                line(-0.24, 0.6, 0.91, -0.64, 0.27);
+                let path = [pt(-0.82, 0.04), pt(-0.225, 0.62), pt(0.85, -0.63)];
+                self.p.add(Shape::line(path.to_vec(), Stroke::new(0.32 * r, c)));
+                for p in path {
+                    self.p.circle_filled(p, 0.16 * r, c);
+                }
             }
             Trash => {
                 line(-0.86, -0.56, 0.86, -0.56, 0.18);
@@ -514,95 +660,76 @@ impl Canvas {
                 dot(0., 0.51, 0.105, BLACK);
                 self.p.line_segment([pt(0., -0.38), pt(0., 0.24)], Stroke::new(0.21 * r, BLACK));
             }
-            Bolt => {
-                poly(&[(0., -1.), (0.68, -1.), (0.03, 0.04), (-0.75, 0.18)]);
-                poly(&[(-0.75, 0.18), (0.73, -0.24), (-0.43, 1.1), (0., 0.08)]);
-            }
         }
     }
 }
-#[derive(Default, Clone, Copy)]
-pub struct Background {
-    pub time: f32,
-    pub offset: Vec2,
-    pub planes: Option<[Vec2; crate::backdrop::N]>,
-    pub pulse: Option<f32>,
-    pub connected: bool,
-    pub target: Option<Pos2>,
-}
 impl Canvas {
-    pub fn background(&self, screen: Rect, s: &Settings, art: &Assets, scene: Background) {
+    pub fn background(&self, screen: Rect, s: &Settings, art: &Assets, time: f32, dim: f32) {
+        use crate::backdrop::{Facet, SHAPES, WIDE, positions};
         let c = self.c;
         self.fill(screen, 0., c.bg);
         if s.decor < 0.001 {
             return;
         }
-        let d = Self { k: screen.width() / 1120., o: screen.min, ..self.clone() };
-        let scale = screen.height() / screen.width() * 1.6;
-        let tint = |v: f32| alpha(c.text, v * s.decor * if c.light { 0.84 } else { 0.9 });
-        // Ступенчатые молнии из отдельных выпуклых плоскостей.
         let live = if s.reduced || s.eco { 0. } else { s.decor };
-        let tempo = scene.time;
-        let tilt = scene.offset * live;
-        for &crate::backdrop::Facet(group, points, opacity) in crate::backdrop::SHAPES {
-            let delta = scene
-                .planes
-                .as_ref()
-                .map_or_else(|| crate::backdrop::drift(group, tempo) * live + tilt * 0.26, |shifts| shifts[group]);
-            let map = |(x, y): (f32, f32)| {
-                let x = if x <= 0. {
-                    -60.
-                } else if x >= 1120. {
-                    1180.
-                } else {
-                    x
-                };
-                let y = if y <= 0. {
-                    -60.
-                } else if y >= 700. {
-                    760.
-                } else {
-                    y
-                };
-                (x + delta.x, (y + delta.y) * scale)
-            };
-            d.poly(&points.iter().copied().map(map).collect::<Vec<_>>(), tint(opacity));
+        let shifts = positions(time, live * 0.68);
+        if live > 0. {
+            self.p.ctx().request_repaint_after(std::time::Duration::from_millis(32));
         }
-        for (right, count) in [(false, 24), (true, 13)] {
-            for j in 0..15 {
-                for i in 0..count {
-                    let x = (i as f32 + (j % 2) as f32 * 0.5) * 20.;
-                    let y = j as f32 * 17.5;
-                    let v = 1. - x / (count as f32 * 20.) - y / 270.;
-                    if v < 0.05 {
+        let width = screen.width();
+        let height = screen.height();
+        let horizontal = width > height;
+        // Interpolate the artwork against the base colour before 8-bit
+        // quantization. An animated premultiplied overlay can flicker by a
+        // colour step on this low-contrast surface. Motion stays independent.
+        let contrast = 1. - dim;
+        let tint = |v: f32| {
+            c.bg.lerp_to_gamma(
+                if c.light { rgb(0xdcdadb) } else { rgb(0x232224) },
+                (s.decor * v / 0.88).clamp(0., 1.) * contrast,
+            )
+        };
+        let (faces, grid) = if horizontal { (WIDE, vec2(1520., 960.)) } else { (SHAPES, vec2(872., 1802.)) };
+        for &Facet(group, points, tone) in faces {
+            let delta = shifts[group];
+            let points =
+                points.iter().map(|&(x, y)| screen.min + (vec2(x, y) + delta) * screen.size() / grid).collect();
+            self.p.add(Shape::convex_polygon(points, tint(tone), Stroke::NONE));
+        }
+        let k = (width / 872.).min(height / 1260.);
+        for flip in [false, true] {
+            let d = shifts[0] * 0.26;
+            let source = if flip { screen.right_bottom() - vec2(0., 92. * self.k) } else { screen.left_top() };
+            let sign = if flip { -1. } else { 1. };
+            for row in -6..19 {
+                for col in -2..19 {
+                    let (i, j) = (col as f32, row as f32);
+                    let x = 13. + 27.3 * i - 3.65 * j + d.x;
+                    let y = 20. + 8.6 * i + 25.65 * j + d.y;
+                    let size =
+                        (1. - x / if flip { 248. } else { 509. } - y / if flip { 443. } else { 399. }).clamp(0., 1.);
+                    if size < 0.023 || x < -13. || y < -14. {
                         continue;
                     }
-                    let (x, y) = if right { (1120. - x, 622. - y) } else { (x, y) };
-                    let delta = tilt * (0.18 + v * 0.35);
-                    d.dot(x + delta.x, y * scale + delta.y, 9.3 * v + 0.65, tint(0.056 + v * 0.042));
+                    let r = (1.15 + 11.1 * size.powf(1.13)) * k;
+                    let center = source + vec2(x, y) * (sign * k);
+                    let ink = tint((0.78 + 0.56 * size) * if flip { 0.87 } else { 1.03 });
+                    self.p.circle_filled(center, r, ink);
+                    if r > 3.2 {
+                        self.p.circle_filled(
+                            center - vec2(0.13, 0.12) * r,
+                            r * 0.78,
+                            alpha(c.text, 0.014 * size * contrast),
+                        );
+                    }
+                    if r > 2.8 {
+                        self.p.circle_stroke(
+                            center,
+                            r - 0.42,
+                            Stroke::new(0.7, alpha(c.text, 0.036 * s.decor * contrast)),
+                        );
+                    }
                 }
-            }
-        }
-        for (x, y) in [(445., 83.), (1062., 360.), (293., 663.)] {
-            let x = x + tilt.x * 0.76;
-            let y = y + tilt.y * 0.76;
-            d.line((x - 11., y * scale), (x + 11., y * scale), 1.9, tint(0.145));
-            d.line((x, y * scale - 11.), (x, y * scale + 11.), 1.9, tint(0.145));
-        }
-        if let Some(t) = scene.pulse
-            && live > 0.
-            && (0.0..=1.0).contains(&t)
-        {
-            let target = scene.target.unwrap_or(screen.center());
-            let shade = if scene.connected { c.green } else { ORANGE };
-            for (x, y) in [(-24., 550.), (1140., -50.), (1150., 542.), (78., -45.)] {
-                let start = d.xy(x, y * scale);
-                let path = target - start;
-                let tip = start + path * t;
-                d.p.line_segment(
-                    [tip - path * 0.18, tip],
-                    Stroke::new(1.7 * d.k, alpha(shade, (t * std::f32::consts::PI).sin() * live * 0.3)),
-                );
             }
         }
         if s.grain {
@@ -610,57 +737,85 @@ impl Canvas {
                 art.grain.id(),
                 screen,
                 Rect::from_min_max(Pos2::ZERO, (screen.size() / 128.).to_pos2()),
-                alpha(Ink::WHITE, s.decor * 0.026),
+                alpha(Ink::WHITE, s.decor * 0.011 * contrast),
             );
         }
     }
-    /// Горизонтальная версия знака. Буквы вычерчены по диагональным граням исходного логотипа.
+    /// Horizontal version of the original stacked mark. The three overlapping
+    /// Zs and the italic VPN letters are geometry and scale with the caption bar.
     pub fn wordmark(&self, x: f32, y: f32, zoom: f32, angle: f32) {
+        let size = self.k * zoom * 0.60;
         let rot = emath::Rot2::from_angle(angle);
-        let point = |u: f32, v: f32| self.xy(x, y) + (rot * vec2(u - 75., v - 19.)) * self.k * zoom;
-        let shape = |pts: &[(f32, f32)], col| {
-            self.p.add(Shape::convex_polygon(pts.iter().map(|&(u, v)| point(u, v)).collect(), col, Stroke::NONE));
+        let point = |u: f32, v: f32| self.xy(x, y) + rot * vec2(u - 124., v - 29.) * size;
+        let path = |pts: &[(f32, f32)], ink: Ink, stroke: f32, border: Ink| {
+            self.p.add(Shape::convex_polygon(
+                pts.iter().map(|(u, v)| point(*u, *v)).collect(),
+                ink,
+                Stroke::new(stroke * size, border),
+            ));
         };
-        for (dx, dy, col) in [(2., 2., ORANGE), (0., 0., YELLOW)] {
-            shape(
-                &[
-                    (13. + dx, 4. + dy),
-                    (145. + dx, 4. + dy),
-                    (150. + dx, 9. + dy),
-                    (138. + dx, 31. + dy),
-                    (5. + dx, 33. + dy),
-                ],
-                col,
-            );
-            shape(
-                &[
-                    (4. + dx, 35. + dy),
-                    (1. + dx, 31. + dy),
-                    (14. + dx, 2. + dy),
-                    (76. + dx, 1. + dy),
-                    (80. + dx, 5. + dy),
-                    (70. + dx, 35. + dy),
-                ],
-                col,
-            );
+        let plate = [
+            (2., 46.),
+            (16., 13.),
+            (23., 7.),
+            (237., 6.),
+            (245., 10.),
+            (248., 17.),
+            (230., 50.),
+            (222., 54.),
+            (8., 56.),
+        ];
+        path(&plate, YELLOW, 10., BLACK);
+        for (u, v) in [(7., 48.), (23., 13.), (236., 16.), (220., 45.)] {
+            self.p.circle_filled(point(u, v), size * 9., BLACK);
         }
-        shape(&[(6., 32.), (16., 5.), (77., 4.), (67., 32.)], BLACK);
-        for (left, top, w, h) in [(11., 10., 21., 18.), (48., 9., 22., 19.), (29., 5., 25., 23.)] {
-            let z = |u: f32, v: f32| (left + u * w + (0.5 - v) * h * 0.4, top + v * h);
-            for (grow, col) in [(0.081, BLACK), (0., Ink::WHITE)] {
-                shape(&[z(-grow, -grow), z(1. + grow, -grow), z(1. + grow, 0.26 + grow), z(-grow, 0.26 + grow)], col);
-                shape(&[z(0.52 - grow, 0.18), z(1. + grow, 0.18), z(0.44 + grow, 0.82), z(-grow, 0.82)], col);
-                shape(
-                    &[z(-grow, 0.74 - grow), z(1. + grow, 0.74 - grow), z(1. + grow, 1. + grow), z(-grow, 1. + grow)],
-                    col,
-                );
+        path(&plate, YELLOW, 2.1, rgb(0xe4c500));
+        let z_bg = [
+            (2., 49.),
+            (16., 16.),
+            (22., 9.),
+            (54., 7.),
+            (61., 1.),
+            (95., 1.),
+            (127., 9.),
+            (114., 48.),
+            (109., 55.),
+            (8., 56.),
+        ];
+        path(&z_bg, BLACK, 4.2, YELLOW);
+        // Interlocking letters on a single baseline with a raised centre Z.
+        for (x, y, w, h) in [(11., 14., 30.5, 31.), (78., 14., 30.5, 31.), (45., 9., 28.8, 36.)] {
+            let at = |u: f32, v: f32| (x + u * w, y + v * h);
+            let shape = [
+                at(0.49, 0.02),
+                at(1.48, 0.),
+                at(1.36, 0.27),
+                at(0.64, 0.704),
+                at(1.15, 0.658),
+                at(1., 1.),
+                at(0., 1.02),
+                at(0.056, 0.766),
+                at(0.9, 0.28),
+                at(0.32, 0.306),
+            ];
+            self.p.add(Shape::closed_line(
+                shape.iter().map(|(u, v)| point(*u, *v)).collect(),
+                Stroke::new(6.6 * size, BLACK),
+            ));
+            for corners in [[0, 1, 2, 9], [8, 2, 3, 7], [7, 4, 5, 6]] {
+                path(&corners.map(|i| shape[i]), PURE, 0.72, PURE);
             }
-            shape(&[z(0., 0.97), z(0.98, 0.76), z(1., 1.), z(0., 1.)], rgb(0xd0d1d6));
+            path(&[at(0.01, 0.97), at(1.085, 0.80), at(1., 1.), at(0., 1.)], rgb(0xdcdce0), 0., PURE);
         }
-        let mut v = self.clone();
-        v.font = 1.;
-        v.k *= zoom;
-        v.type_at(point(107., 17.), "VPN".into(), 21., BLACK, Align2::CENTER_CENTER, "impact");
+        let letter = |v: &[(f32, f32)]| path(v, BLACK, 0., BLACK);
+        letter(&[(133., 16.), (145., 16.), (144., 43.), (134., 43.)]);
+        letter(&[(157., 16.), (169., 16.), (145., 43.), (134., 43.)]);
+        letter(&[(170., 16.), (181., 16.), (169., 43.), (158., 43.)]);
+        letter(&[(177., 16.), (195., 16.), (199., 20.), (195., 30.), (189., 34.), (171., 34.)]);
+        path(&[(179., 22.), (188., 22.), (186., 27.), (177., 27.)], YELLOW, 0., BLACK);
+        letter(&[(202., 16.), (213., 16.), (201., 43.), (190., 43.)]);
+        letter(&[(206., 16.), (214., 16.), (221., 43.), (212., 43.)]);
+        letter(&[(225., 16.), (235., 16.), (223., 43.), (212., 43.)]);
     }
 }
 pub const LC: Align2 = Align2::LEFT_CENTER;

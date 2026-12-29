@@ -1,0 +1,37 @@
+size 448 926
+wait 440
+ctrl o
+wait 820
+move 2 2
+shot wide
+click Двойной VPN
+wait 450
+shot pair
+click Вход ·
+click По подпискам
+move 4 4
+shot pick
+move 698 408
+scroll -690
+wait 750
+mark end
+click Швеция
+move 4 4
+shot selected
+click Серверы
+move 4 4
+shot servers
+click Избранное
+move 4 4
+shot stars
+click Настройки
+move 4 4
+shot settings
+light
+wait 300
+shot paper
+ctrl o
+wait 860
+move 4 4
+shot back
+wait 350

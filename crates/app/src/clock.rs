@@ -109,10 +109,15 @@ pub fn diagnostic_time(name: &str, home: Option<&SavedTimezone>, demo_ms: Option
     )
 }
 
+pub fn sample_time(demo: bool) -> Option<u64> {
+    static ORIGIN: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+    demo.then(|| ORIGIN.elapsed().as_millis() as u64)
+}
+
 pub fn home_label(status: &zzzvpn_core::ipc::Status, demo: bool) -> String {
     let home = status.clock.home.as_ref();
     let name = if demo { "W. Europe Standard Time" } else { home.map_or(status.timezone.name.as_str(), |h| &h.key) };
-    let time = diagnostic_time(name, home, demo.then_some(status.traffic.map_or(0, |t| t.sample_ms)));
+    let time = diagnostic_time(name, home, sample_time(demo));
     format!("Дома  {}", time.split_whitespace().next().unwrap_or("—"))
 }
 

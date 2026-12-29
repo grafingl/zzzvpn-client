@@ -1,0 +1,27 @@
+size 448 926
+wait 310
+page 3
+click Прокси
+mark proxy
+click Обход локальной
+click Kill Switch
+click Проверить в демо
+wait 480
+page 0
+move 2 2
+shot blocked
+click Подключить
+wait 3300
+move 2 2
+shot guarded
+click Сведения о подключении
+move 2 2
+shot proxy-diag
+click Назад
+click Отключить
+wait 1300
+click Kill Switch ·
+click Kill Switch
+move 3 3
+shot released
+wait 470

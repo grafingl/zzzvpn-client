@@ -1,0 +1,41 @@
+size 448 926
+wait 400
+shot single
+double
+wait 230
+shot incomplete
+top
+mark entry-default
+click По подпискам
+move 2 2
+shot entry
+close
+pair 10 1
+wait 270
+shot double
+edge
+mark exit-default
+click По подпискам
+move 2 2
+shot exit
+close
+page 1
+shot servers
+page 2
+shot stars
+page 3
+shot settings
+light
+wait 310
+shot settings-light
+page 0
+shot double-light
+size 364 524
+wait 500
+scale 1.2
+shot min-double
+page 1
+shot min-servers
+page 3
+shot min-settings
+wait 700

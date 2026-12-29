@@ -1,0 +1,26 @@
+size 448 926
+wait 340
+page 3
+click Маршрутизация
+click RoscomVPN
+wait 450
+click DEFAULT
+wait 1350
+click Установить и включить
+wait 750
+move 3 3
+shot selected-happ
+click Установить профиль
+click Каталог RoscomVPN
+wait 500
+click INCY
+click WHITELIST
+wait 1350
+click Установить и включить
+wait 900
+move 2 2
+shot selected-incy
+click Отключить
+wait 570
+mark off
+wait 460

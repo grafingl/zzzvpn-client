@@ -9,19 +9,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::session::UserSession;
 use std::sync::atomic::AtomicBool;
 use zzzvpn_core::config::Mode;
-use zzzvpn_core::device::{
-    Activation, Field,
-    journal::Owner,
-    report::{Issue, Network, Plan as DevicePlan, Report, ResultCode, State},
-};
-mod footprint;
+use zzzvpn_core::journal::Owner;
+mod zone;
 use zzzvpn_core::failure::Failure;
 use zzzvpn_core::geo::{self, Exit};
 use zzzvpn_core::http;
-use zzzvpn_core::ipc::{ClockProof, ClockReport, ClockState, Phase, Protection, Request, Status, Traffic};
+use zzzvpn_core::ipc::{ClockProof, ClockReport, ClockState, Phase, Protection, Request, Status};
 use zzzvpn_core::server::Route;
 use zzzvpn_core::{
     probe::{Batch, Catalog, Node, Outcome, Progress},
@@ -72,15 +67,11 @@ const RESTORING: &str = "Возвращаю домашний пояс и авт�
 pub type ClientId = u64;
 
 type Applied = Box<(Stamp, Plan)>;
-enum DeviceAction {
-    Verify,
-    Replace(Option<Box<Activation>>),
-}
 enum Message {
-    Device {
+    AutoZone {
         intent: u64,
-        action: DeviceAction,
-        reply: Sender<Result<(), String>>,
+        enabled: bool,
+        reply: Sender<bool>,
         deadline: Instant,
     },
     Apply {
@@ -102,7 +93,7 @@ enum Message {
     },
     Connect {
         actor: Owner,
-        device: Option<Box<Activation>>,
+        auto_zone: bool,
         bypass_lan: bool,
         intent: u64,
         mode: Mode,
@@ -181,8 +172,7 @@ impl Shared {
             let protection =
                 if status.protection == Protection::Guarded { Protection::Unknown } else { status.protection };
             let clock = status.clock.clone();
-            let device = std::mem::take(&mut status.device);
-            *status = Status { phase, message, protection, clock, device, ..Default::default() };
+            *status = Status { phase, message, protection, clock, ..Default::default() };
         });
     }
 }
@@ -200,14 +190,11 @@ impl Handle {
         self.request_for(client, Owner { sid: "test".into(), session: 1 }, request)
     }
     pub fn request_for(&self, client: ClientId, actor: Owner, request: Request) -> Status {
-        let mut response = self.dispatch(client, actor.clone(), request);
-        response.device_protocol = zzzvpn_core::ipc::DEVICE_PROTOCOL;
-        // Includes error and idle responses that could otherwise contain a
-        // previous account's verification table or last home zone.
+        let response = self.dispatch(client, actor.clone(), request);
+        // Never reveal another Windows session's exit, measurements or home zone.
         if lock(&self.shared.actor).as_ref().is_some_and(|who| who != &actor) {
             return Status {
                 phase: response.phase,
-                device_protocol: response.device_protocol,
                 protection: response.protection,
                 message: (response.phase == Phase::Failed).then(|| "VPN принадлежит другому сеансу Windows.".into()),
                 ..Default::default()
@@ -232,44 +219,24 @@ impl Handle {
                 }
             }
         }
-        let (request, device) = match request {
-            Request::ConnectDevice { mode, route, bypass_lan, routing, catalog, device } => {
-                if let Err(e) = device.validate() {
-                    return Status { device_error: Some(e), ..lock(&self.shared.status).clone() };
-                }
-                (Request::ConnectConfigured { mode, route, bypass_lan, routing, catalog }, Some(device))
-            }
-            rest => (rest, None),
-        };
         match request {
-            Request::ConnectDevice { .. } => unreachable!(),
-            Request::CheckDevice | Request::SetDevice { .. } => {
+            Request::SetAutoZone { enabled } => {
                 let intent = self.shared.intent.load(Ordering::SeqCst);
-                let action = match request {
-                    Request::SetDevice { device } => DeviceAction::Replace(device),
-                    _ => DeviceAction::Verify,
-                };
                 let (tx, rx) = channel();
-                let result = if *lock(&self.shared.owner) == Some(client)
-                    && lock(&self.shared.status).phase == Phase::Connected
-                {
-                    self.send(Message::Device {
+                if *lock(&self.shared.owner) == Some(client) && lock(&self.shared.status).phase == Phase::Connected {
+                    self.send(Message::AutoZone {
                         intent,
-                        action,
+                        enabled,
                         reply: tx,
-                        deadline: Instant::now() + Duration::from_secs(45),
+                        deadline: Instant::now() + Duration::from_secs(8),
                     });
-                    rx.recv_timeout(Duration::from_secs(55))
-                        .unwrap_or_else(|_| Err("Служба не подтвердила профиль. Проверьте состояние повторно.".into()))
-                } else {
-                    Err("Соединение изменилось. Откройте настройки снова.".into())
-                };
-                if let Err(e) = result {
-                    return Status {
-                        timezone: timezone::current(),
-                        device_error: Some(e),
-                        ..lock(&self.shared.status).clone()
-                    };
+                    if rx.recv_timeout(Duration::from_secs(25)) != Ok(true) {
+                        return Status {
+                            timezone: timezone::current(),
+                            message: Some("Служба не подтвердила настройку часового пояса.".into()),
+                            ..lock(&self.shared.status).clone()
+                        };
+                    }
                 }
             }
             Request::Status => {}
@@ -342,10 +309,17 @@ impl Handle {
                 return self.request_for(
                     client,
                     actor,
-                    Request::ConnectConfigured { mode, route, bypass_lan, routing: None, catalog: vec![] },
+                    Request::ConnectConfigured {
+                        mode,
+                        route,
+                        bypass_lan,
+                        routing: None,
+                        catalog: vec![],
+                        auto_zone: true,
+                    },
                 );
             }
-            Request::ConnectConfigured { mode, route, bypass_lan, routing, catalog } => {
+            Request::ConnectConfigured { mode, route, bypass_lan, routing, catalog, auto_zone } => {
                 let routing = match routing.map(|selection| prepare(&selection, &route, bypass_lan)).transpose() {
                     Ok(v) => v,
                     Err(e) => return Status { routing_error: Some(e), ..lock(&self.shared.status).clone() },
@@ -365,8 +339,7 @@ impl Handle {
                 *lock(&self.shared.owner) = Some(client);
                 let intent = self.shared.next_intent();
                 self.shared.enter(Phase::Connecting, None);
-                self.shared.update(|s| s.device = device.as_deref().map(Report::waiting).unwrap_or_default());
-                self.send(Message::Connect { intent, mode, route, bypass_lan, routing, catalog, actor, device });
+                self.send(Message::Connect { intent, mode, route, bypass_lan, routing, catalog, actor, auto_zone });
             }
             Request::Disconnect => self.disconnect(),
         }
@@ -432,7 +405,7 @@ fn prepare(selection: &Selection, route: &Route, lan: bool) -> Result<Applied, S
 
 struct Target {
     actor: Owner,
-    device: Option<Box<Activation>>,
+    auto_zone: bool,
     routing: Option<Applied>,
     catalog: Catalog,
     bypass_lan: bool,
@@ -443,8 +416,7 @@ struct Target {
 
 impl Target {
     fn recoverable(&self, old: &Self) -> Option<zzzvpn_core::ipc::RecoveredRoute> {
-        if self.device.is_none()
-            || self.device != old.device
+        if self.auto_zone != old.auto_zone
             || self.actor != old.actor
             || self.route.is_double() != old.route.is_double()
             || self.bypass_lan != old.bypass_lan
@@ -472,10 +444,7 @@ impl Drop for CheckRun {
     }
 }
 struct Manager {
-    last_device: Option<Report>,
-    device_session: crate::device::Session,
     manual_zone: bool,
-    exit_time: u64,
     checking: Option<CheckRun>,
     shared: Arc<Shared>,
     sender: Sender<Message>,
@@ -486,7 +455,7 @@ struct Manager {
     sequence: u64,
     location_epoch: u64,
     home: Option<zzzvpn_core::journal::SavedTimezone>,
-    home_auto: zzzvpn_core::device::report::AutoZone,
+    home_auto: Option<Option<u32>>,
     clock_deadline: Option<Instant>,
     routes: Option<crate::routes::Snapshot>,
     next_retry: Instant,
@@ -497,8 +466,6 @@ struct Manager {
     core: Option<(Core, Mode)>,
     /// Подключение, которое нужно поддерживать.
     target: Option<Target>,
-    sample: Option<thread::JoinHandle<Option<Traffic>>>,
-    baseline: Option<Traffic>,
 }
 
 /// Запускает поток управления. Он завершается после команды `stop`, вернув все настройки.
@@ -507,10 +474,7 @@ pub fn start(settings: Settings) -> (Handle, thread::JoinHandle<()>) {
     let shared = Arc::<Shared>::default();
     let handle = Handle { sender: sender.clone(), shared: Arc::clone(&shared) };
     let manager = Manager {
-        last_device: None,
-        device_session: Default::default(),
         manual_zone: false,
-        exit_time: 0,
         checking: None,
         shared,
         sender,
@@ -531,8 +495,6 @@ pub fn start(settings: Settings) -> (Handle, thread::JoinHandle<()>) {
         guard: None,
         core: None,
         target: None,
-        sample: None,
-        baseline: None,
     };
     (handle, thread::spawn(move || manager.run(&receiver)))
 }
@@ -542,7 +504,6 @@ impl Manager {
         // Журнал мог остаться после сбоя или внезапной перезагрузки.
         self.refresh_protection();
         self.settings.restore();
-        self.restored(None);
         loop {
             match receiver.recv_timeout(self.idle_time()) {
                 Ok(Message::Sleep(sleep)) => {
@@ -558,7 +519,7 @@ impl Manager {
                         self.refresh_protection();
                         self.revive_core();
                         if let (Some(t), Some((core, _))) = (&self.target, &self.core) {
-                            self.locate(t.intent, core.proxy_port(), t.want_location());
+                            self.locate(t.intent, core.proxy_port());
                         }
                     }
                 }
@@ -573,11 +534,11 @@ impl Manager {
                     let result = self.apply_plan(intent, requested.as_deref());
                     let _ = reply.send(result);
                 }
-                Ok(Message::Device { intent, action, reply, deadline }) => {
-                    let result = self.device_command(intent, action, deadline);
+                Ok(Message::AutoZone { intent, enabled, reply, deadline }) => {
+                    let result = Instant::now() < deadline && self.set_auto_zone(intent, enabled);
                     let _ = reply.send(result);
                 }
-                Ok(Message::Connect { intent, mode, route, bypass_lan, routing, catalog, actor, device }) => {
+                Ok(Message::Connect { intent, mode, route, bypass_lan, routing, catalog, actor, auto_zone }) => {
                     if !self.shared.is_current(intent) {
                         continue;
                     }
@@ -590,7 +551,7 @@ impl Manager {
                         routing,
                         catalog: Catalog::new(catalog),
                         actor,
-                        device,
+                        auto_zone,
                     })
                 }
                 Ok(Message::Policy { enabled, reply, deadline }) => {
@@ -621,7 +582,7 @@ impl Manager {
                     if self.awake
                         && let (Some(t), Some((core, _))) = (&self.target, &self.core)
                     {
-                        self.locate(t.intent, core.proxy_port(), t.want_location());
+                        self.locate(t.intent, core.proxy_port());
                     }
                 }
                 Ok(Message::Stop) | Err(RecvTimeoutError::Disconnected) => break,
@@ -632,7 +593,6 @@ impl Manager {
                     self.check_path();
                     self.revive_core();
                     self.refresh_protection();
-                    self.poll_counters();
                 }
             }
         }
@@ -658,8 +618,13 @@ impl Manager {
             return Err("Маршрут изменился во время проверки.".into());
         }
         target.routing = next;
-        self.shared.update(|s| s.active_routing = target.routing.as_ref().map(|p| p.0.clone()));
-        self.refresh_device_route(intent);
+        self.shared.update(|s| {
+            s.active_routing = target.routing.as_ref().map(|p| p.0.clone());
+            s.active_direct = target.routing.as_ref().is_some_and(|p| p.1.has_direct());
+        });
+        let port = core.proxy_port();
+        self.invalidate_location();
+        self.locate(intent, port);
         Ok(())
     }
 
@@ -801,8 +766,7 @@ impl Manager {
         if current.is_some() {
             self.shared.enter(Phase::Connecting, Some("Перенастройка защиты".into()));
         }
-        // The VPN continues under a different protection policy. Do not lose the
-        // original profile snapshot or briefly expose home regional settings.
+        // Protection changes preserve the original clock snapshot.
         if current.is_some() {
             self.invalidate_location();
             self.guard = None;
@@ -822,28 +786,6 @@ impl Manager {
         }
     }
 
-    fn poll_counters(&mut self) {
-        let Some((core, _)) = self.core.as_ref() else { return };
-        if self.sample.as_ref().is_some_and(|job| !job.is_finished()) {
-            return;
-        }
-        let current = self.sample.take().and_then(|job| job.join().ok().flatten());
-        let delta = current.map(|n| {
-            let start = self.baseline.get_or_insert(n);
-            Traffic {
-                download_total: n.download_total.saturating_sub(start.download_total),
-                upload_total: n.upload_total.saturating_sub(start.upload_total),
-                sample_ms: n.sample_ms.saturating_sub(start.sample_ms),
-            }
-        });
-        self.shared.update(|s| {
-            if s.phase == Phase::Connected {
-                s.traffic = delta;
-            }
-        });
-        self.sample = Some(core.counters());
-    }
-
     fn idle_time(&self) -> Duration {
         if self.checking.is_some() {
             return Duration::from_millis(180);
@@ -858,7 +800,10 @@ impl Manager {
     fn restore_leftovers(&mut self) {
         if self.target.is_none() && self.settings.needs_restore() {
             self.settings.restore();
-            self.restored(None);
+            if !self.settings.zone_pending() {
+                self.home = None;
+                self.shared.update(|s| s.clock = ClockReport::default());
+            }
         }
     }
 
@@ -875,7 +820,6 @@ impl Manager {
                 // the same shape. Never downgrade a chain, change protections
                 // or reuse a subscription entry removed from the current list.
                 if self.shared.is_current(intent)
-                    && self.last_device.is_some()
                     && !matches!(failure, Failure::LeakProtection | Failure::SystemProxy | Failure::DamagedInstallation)
                     && let Some(mut old) = previous
                     && let Some(restored) = target.recoverable(&old)
@@ -935,13 +879,11 @@ impl Manager {
     }
     fn check_path(&mut self) {
         let strict = self.guard.as_ref().is_some_and(LeakGuard::strict);
-        let monitor = self.target.as_ref().is_some_and(|t| t.device.is_some() && self.shared.is_current(t.intent));
-        if !self.awake || (!strict && !monitor) || self.core.is_none() {
+        if !self.awake || !strict || self.core.is_none() {
             return;
         }
-        if strict
-            && (self.routes != crate::routes::snapshot().ok()
-                || !self.guard.as_ref().is_some_and(LeakGuard::interface_current))
+        if self.routes != crate::routes::snapshot().ok()
+            || !self.guard.as_ref().is_some_and(LeakGuard::interface_current)
         {
             self.invalidate();
             return;
@@ -955,7 +897,7 @@ impl Manager {
             && let Some((core, _)) = &self.core
         {
             let port = core.proxy_port();
-            self.next_probe = Instant::now() + Duration::from_secs(if strict { 20 } else { 45 });
+            self.next_probe = Instant::now() + Duration::from_secs(20);
             self.probe = Some(thread::spawn(move || {
                 let client = http::plain_agent(Some(port), Duration::from_secs(3));
                 PROBES.iter().any(|url| client.get(*url).call().is_ok())
@@ -993,14 +935,15 @@ impl Manager {
 
     fn establish(&mut self, target: &Target) -> Result<(), Interrupted> {
         self.invalidate_location();
+        if !target.auto_zone && self.settings.zone_pending() {
+            self.settings.restore_timezone();
+        }
         if self.home.is_none() {
             self.home = self.settings.home_zone().ok();
-            self.home_auto = self
-                .settings
-                .journal
-                .auto_timezone
-                .map(zzzvpn_core::device::report::AutoZone::Enabled)
-                .unwrap_or_else(crate::auto_timezone::observe);
+            self.home_auto = match self.settings.journal.auto_timezone {
+                Some(start) => Some(Some(start)),
+                None => crate::auto_timezone::enabled_start_type().ok(),
+            };
         }
         let shared = Arc::clone(&self.shared);
         let cancelled = || !shared.is_current(target.intent);
@@ -1012,8 +955,6 @@ impl Manager {
         if strict && target.routing.as_ref().is_some_and(|p| p.1.has_direct()) {
             return Err(Failure::Routing.into());
         }
-        self.sample = None;
-        self.baseline = None;
         let stage = |text: &str| {
             shared.update(|s| {
                 if !cancelled() && s.phase == Phase::Connecting {
@@ -1068,7 +1009,7 @@ impl Manager {
         } else {
             "Проверка связи с сервером"
         });
-        if target.routing.is_some() || target.device.is_some() {
+        if target.routing.is_some() || target.route.is_double() {
             core.confirm_current()?;
         }
         let latency = check_connection(core, &cancelled)?;
@@ -1103,7 +1044,8 @@ impl Manager {
             }
             *status = Status {
                 phase: Phase::Connected,
-                device: target.device.as_deref().map(Report::waiting).unwrap_or_default(),
+                active_auto_zone: Some(target.auto_zone),
+                active_direct: target.routing.as_ref().is_some_and(|p| p.1.has_direct()),
                 clock: ClockReport { home: self.home.clone(), state: ClockState::Idle, ..Default::default() },
                 active_routing: target.routing.as_ref().map(|p| p.0.clone()),
                 active_mode: Some(target.mode),
@@ -1116,8 +1058,7 @@ impl Manager {
                 ..Default::default()
             };
         });
-        self.poll_counters();
-        self.locate(target.intent, port, target.want_location());
+        self.locate(target.intent, port);
         Ok(())
     }
 
@@ -1176,8 +1117,6 @@ impl Manager {
         self.sequence = self.sequence.wrapping_add(1);
         self.probe = None;
         self.routes = None;
-        self.sample = None;
-        self.baseline = None;
         if let Some((core, _)) = self.core.take() {
             core.stop();
         }
@@ -1190,8 +1129,7 @@ impl Manager {
     /// Выключает VPN и возвращает Windows в исходное состояние.
     fn tear_down(&mut self) {
         self.end_measure();
-        let actor = self.target.take().map(|t| t.actor);
-        let _ = self.settings.restore_device();
+        self.target = None;
         self.keep_home();
         if !self.settings.zone_pending() {
             self.home = None;
@@ -1208,11 +1146,11 @@ impl Manager {
         if self.settings.needs_restore() {
             self.settings.restore();
         }
-        self.restored(actor.as_ref());
+        self.manual_zone = false;
     }
 
     /// Узнаёт страну в отдельном потоке: подключение уже работает и ждать его не нужно.
-    fn locate(&mut self, intent: u64, port: u16, want_location: bool) {
+    fn locate(&mut self, intent: u64, port: u16) {
         self.location_epoch = self.shared.invalidate_observations();
         let generation = self.location_epoch;
         let shared = Arc::clone(&self.shared);
@@ -1224,7 +1162,7 @@ impl Manager {
                 if !valid() {
                     return;
                 }
-                let exit = geo::public_exit(want_location, |url| {
+                let exit = geo::public_exit(|url| {
                     if !valid() {
                         return None;
                     }
@@ -1255,6 +1193,12 @@ impl Manager {
         if !self.awake || !self.shared.is_current(target.intent) || snapshot.phase != Phase::Connected {
             return;
         }
+        if !target.auto_zone {
+            if self.settings.zone_pending() {
+                self.restore_home_clock();
+            }
+            return;
+        }
         let Some(exit) = &snapshot.exit else { return };
         let now = Instant::now();
         let retry = snapshot.clock.state == ClockState::InApp
@@ -1278,7 +1222,6 @@ impl Manager {
                 if changed {
                     s.clock.zone = ZoneResult::Changed;
                     self.manual_zone = true;
-                    s.device.mark_manual_zone(timezone::current().name);
                     s.message = s.clock.zone.reason().map(str::to_owned);
                 }
             }
@@ -1291,11 +1234,6 @@ impl Manager {
         self.location_epoch = self.shared.invalidate_observations();
         self.shared.update(|s| {
             s.exit = None;
-            if s.device.id.is_some() {
-                s.device.state = State::Waiting;
-                s.device.note = "Выход пока не подтверждён. Новые региональные значения не применяются.".into();
-                s.device.rows.clear();
-            }
         });
     }
     fn keep_home(&mut self) {
@@ -1511,12 +1449,7 @@ fn failed_switch_only_restores_a_still_configured_same_scope_route() {
     let c = node(3);
     let target = |exit: &Node| Target {
         actor: Owner { sid: "session-test".into(), session: 17 },
-        device: Some(Box::new(Activation {
-            graphics_compatible: false,
-            id: 1,
-            profile: Default::default(),
-            browser_consent: false,
-        })),
+        auto_zone: true,
         routing: None,
         catalog: Catalog::new(vec![a.clone(), b.clone(), c.clone()]),
         bypass_lan: false,
@@ -1544,33 +1477,29 @@ fn failed_switch_only_restores_a_still_configured_same_scope_route() {
 }
 
 #[test]
-fn fingerprint_requires_a_known_actor_and_ignores_outdated_client_actions() {
+fn session_ownership_and_stale_client_actions() {
     let (sender, inbox) = channel();
     let service = Handle { sender, shared: Arc::default() };
     let user = Owner { sid: "one".into(), session: 5 };
     let other = Owner { sid: "one".into(), session: 8 };
     let server = zzzvpn_core::link::parse("trojan://test@example.invalid:443#synthetic").unwrap();
-    let new = || Request::ConnectDevice {
+    let new = || Request::ConnectConfigured {
         mode: Mode::Tun,
         route: Route::single(server.clone()),
         bypass_lan: false,
         routing: None,
         catalog: vec![],
-        device: Box::new(Activation {
-            graphics_compatible: false,
-            id: 7,
-            profile: Default::default(),
-            browser_consent: false,
-        }),
+        auto_zone: false,
     };
     let pending = service.request_for(11, user.clone(), new());
-    assert_eq!(pending.device.state, State::Waiting);
-    assert_eq!(pending.device_protocol, zzzvpn_core::ipc::DEVICE_PROTOCOL);
-    let Message::Connect { actor, intent, .. } = inbox.try_recv().unwrap() else { panic!("missing activation") };
+    assert_eq!(pending.phase, Phase::Connecting);
+    let Message::Connect { actor, intent, auto_zone: false, .. } = inbox.try_recv().unwrap() else {
+        panic!("missing connection")
+    };
     assert_eq!(actor, user);
     let rejected = service.request_for(42, other.clone(), Request::Status);
-    assert!(rejected.device.id.is_none() && rejected.exit.is_none() && rejected.device.name.is_empty());
-    assert!(service.request_for(42, other, new()).device.id.is_none());
+    assert!(rejected.exit.is_none() && rejected.clock.home.is_none());
+    assert_eq!(service.request_for(42, other, new()).phase, Phase::Failed);
     service.request_for(11, user.clone(), new());
     let Message::Connect { intent: second, .. } = inbox.try_recv().unwrap() else { panic!("missing new activation") };
     assert!(service.shared.is_current(second) && !service.shared.is_current(intent));

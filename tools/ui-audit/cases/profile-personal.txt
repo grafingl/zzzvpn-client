@@ -1,0 +1,111 @@
+size 448 926
+wait 360
+page 1
+click Добавить подписку
+wait 300
+typepaste trojan://fixture@192.0.2.24:443#🇩🇪 Frankfurt
+ctrlenter
+ctrlenterup
+wait 450
+move 2 2
+mark imported
+click Сведения о сервере
+move 3 3
+wait 270
+shot masked
+click Показать адрес
+move 3 3
+wait 350
+shot revealed
+click Скрыть адрес
+mark masked-again
+click Показать адрес
+wait 260
+blur
+wait 260
+mark blurred
+click Показать адрес
+click Назад
+click Сведения о сервере
+mark reopened-masked
+click Переименовать сервер
+wait 230
+typepaste 👩🏽‍💻 Дом
+move 4 4
+wait 240
+shot edit
+click Сохранить
+wait 390
+mark renamed
+click Назад
+click Переименовать группу
+wait 270
+typepaste ⚡️ Личные
+key enter
+keyup enter
+wait 430
+move 4 4
+shot named
+click Добавить подписку
+wait 260
+typepaste trojan://fixture@192.0.2.24:443#🇩🇪 Frankfurt
+ctrlenter
+ctrlenterup
+wait 410
+mark duplicate
+wait 310
+restart
+page 1
+wait 300
+move 2 2
+shot reopened
+search Личные
+mark by-group
+search Дом
+mark by-node
+search
+click Сведения о сервере
+click Переименовать сервер
+typepaste https://should-not-appear.invalid
+click Сохранить
+mark unsafe
+esc
+click Назад
+mark cancelled
+click Сведения о сервере
+click Переименовать сервер
+typepaste 🇸🇪 Лето
+click Сохранить
+wait 320
+click Назад
+mark new-country
+click Сведения о сервере
+click Переименовать сервер
+click Вернуть исходное имя
+wait 370
+click Назад
+click Переименовать группу
+click Вернуть исходное имя
+wait 360
+mark restored
+click Добавить подписку
+wait 300
+typepaste trojan://fixture@manual.invalid:443#Резерв
+ctrlenter
+ctrlenterup
+wait 460
+click 2|Сведения о сервере
+click Показать адрес
+move 2 2
+wait 350
+shot hostname
+click Назад
+click Свернуть · Мои серверы
+wait 320
+restart
+page 1
+wait 370
+mark personal-folded
+click Развернуть · Мои серверы
+mark both
+wait 310

@@ -1,0 +1,39 @@
+size 448 926
+wait 300
+click Настройки TUN
+move 2 2
+shot connection
+click Часовой пояс
+move 3 3
+wait 430
+shot zone
+click Автозапуск
+move 3 3
+wait 450
+shot login
+click Маршрутизация
+move 3 3
+shot route
+click Маршрутизация
+page 3
+click Оформление
+move 4 4
+wait 520
+shot visual
+move 210 700
+scroll -900
+wait 800
+move 4 4
+shot sound
+page 3
+wait 500
+click О программе
+move 2 2
+wait 310
+shot about
+page 0
+click Kill Switch ·
+click Kill Switch
+move 3 3
+shot protection
+wait 350

@@ -1,0 +1,61 @@
+size 448 926
+wait 330
+page 1
+mark servers
+click Сведения о сервере
+mark details
+click Назад
+click Избранное
+mark favorites
+click Сведения о сервере
+mark favorite-detail
+click Назад
+page 0
+click Страна ·
+mark quick
+click Управление подпиской
+mark quick-manage
+click Назад
+mark quick-return
+click Сведения о сервере
+mark quick-detail
+click Назад
+click Назад
+page 1
+search DE
+mark de
+search Германия
+mark russian
+search Frankfurt
+mark city
+click Сведения о сервере
+mark search-detail
+click Назад
+search trojan
+mark protocol
+search
+page 0
+pair 10 2
+wait 350
+click Вход ·
+mark entry
+click Сведения о сервере
+mark entry-detail
+click Назад
+click Управление подпиской
+mark entry-manage
+click Назад
+mark entry-return
+click Назад
+click Выход ·
+mark exit
+click Сведения о сервере
+mark exit-detail
+click Назад
+click Управление подпиской
+mark exit-manage
+click Назад
+mark exit-return
+click Назад
+mark restored
+wait 240

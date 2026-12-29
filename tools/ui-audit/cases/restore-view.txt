@@ -1,0 +1,17 @@
+size 944 636
+wait 650
+page 0
+click Двойной VPN
+wait 350
+move 3 3
+mark pair
+wait 430
+restart
+page 0
+wait 740
+move 2 2
+shot restored
+ctrl o
+wait 900
+shot tall
+wait 360

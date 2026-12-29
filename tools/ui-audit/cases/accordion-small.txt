@@ -1,0 +1,46 @@
+size 364 524
+wait 470
+scale 1.2
+light
+page 3
+move 2 2
+wait 430
+click Соединение
+move 2 2
+wait 340
+shot small-closed
+click Оформление, движение и звук
+wait 340
+shot small-appearance
+tap
+move 2 2
+wait 380
+shot small-again
+click О программе
+mark about
+tap
+mark about-closed
+click Автозапуск и подключение
+mark login
+tap
+mark login-closed
+click Часовой пояс
+mark zone
+tap
+mark zone-closed
+click Маршрутизация
+wait 270
+shot route
+tap
+mark route-closed
+click Диагностика
+wait 270
+shot diagnostics
+tap
+mark diagnostics-closed
+click Соединение
+wait 390
+shot small-open
+tap
+mark last-closed
+wait 310

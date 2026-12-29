@@ -302,7 +302,7 @@ fn ech_from_dns() {
 
 #[test]
 fn not_links() {
-    for text in ["", "://", "hy2:/a", "socks5://a:1", "https://example.com"] {
+    for text in ["", "://", "hy2:/a", "socks4://a:1", "https://example.com"] {
         assert_eq!(find(text), None, "{text}");
         assert!(parse(text).is_err(), "{text}");
     }

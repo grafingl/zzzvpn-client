@@ -1,0 +1,38 @@
+size 448 926
+wait 340
+click Подключить
+wait 3050
+click Двойной VPN
+move 3 3
+shot staged
+click Выход ·
+click По подпискам
+click Нидерланды
+shot changed-exit
+click Вход ·
+click По подпискам
+click Швеция
+move 3 3
+shot reconnect
+wait 3000
+shot ready
+click Вход ·
+click По странам
+mark browsing
+click Сортировка
+click Сначала быстрые
+click Готово
+mark sorted
+click Сведения о сервере
+mark detail
+click Назад
+click Управление подпиской
+mark manage
+click Назад
+mark returned
+click Назад
+move 2 2
+shot same
+click Отключить
+wait 1380
+mark off

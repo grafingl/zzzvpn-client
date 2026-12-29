@@ -1,0 +1,39 @@
+size 364 524
+wait 470
+light
+scale 1.2
+page 1
+click Добавить подписку
+wait 300
+typepaste trojan://fixture@[2001:db8:abcd:ef01:2345:6789:abcd:ef12]:8443#🇩🇪 Frankfurt
+ctrlenter
+ctrlenterup
+wait 500
+click Сведения о сервере
+move 2 2
+wait 250
+mark small
+click Показать адрес
+move 3 3
+wait 420
+shot visible
+click Скрыть адрес
+click Переименовать сервер
+wait 260
+typepaste 🇸🇪 Личный узел номер два 👩🏽‍💻 · Проверка длинной строки
+move 2 2
+shot edit
+key enter
+keyup enter
+wait 390
+click Назад
+move 2 2
+wait 370
+mark renamed
+wait 350
+restart
+page 1
+wait 440
+move 3 3
+shot reopened
+wait 360

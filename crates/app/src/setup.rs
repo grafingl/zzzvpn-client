@@ -1,11 +1,12 @@
 //! Single GUI for installation, updating and confirmed full removal.
 //! Only a fixed embedded worker can run after elevation.
 use crate::{
-    art::{Assets, CC, Canvas, Icon, LC, RC},
+    art::{Assets, CC, Canvas, Icon, LC},
     audio::{Audio, Cue},
     physics::{Kind, Native, Spring, World},
     settings::Settings,
     theme::*,
+    visual::{ButtonTone, Face},
 };
 use eframe::egui::*;
 use std::{
@@ -211,8 +212,12 @@ struct Opening {
     present: InstallState,
     preview: bool,
     light: Option<bool>,
-    vertical: bool,
     confirm: bool,
+    wide: bool,
+    capture: bool,
+    zoom: u16,
+    small: bool,
+    sample: Option<(State, u32, bool)>,
 }
 impl Opening {
     fn choose(args: &[String], present: InstallState) -> Self {
@@ -233,7 +238,36 @@ impl Opening {
             present,
             preview,
             confirm: (ONLY_REMOVE || flag("--confirm")) && present.removable(),
-            vertical: flag("--vertical") || (!flag("--horizontal") && Settings::default().vertical),
+            wide: args.iter().any(|a| a == "--horizontal") && !args.iter().any(|a| a == "--vertical"),
+            capture: flag("--capture"),
+            small: flag("--small"),
+            zoom: if flag("--dpi-200") {
+                200
+            } else if flag("--dpi-150") {
+                150
+            } else if flag("--dpi-125") {
+                125
+            } else {
+                100
+            },
+            sample: if preview {
+                let removing = ONLY_REMOVE || flag("--removing");
+                let stage =
+                    args.iter().find_map(|s| s.strip_prefix("--stage=")?.parse::<u32>().ok()).unwrap_or(3).min(5);
+                if flag("--busy") {
+                    Some((State::Running, stage, removing))
+                } else if flag("--success") {
+                    Some((State::Done, 6, removing))
+                } else if flag("--failed") {
+                    Some((State::Failed(if removing { 32 } else { 15 }), stage, removing))
+                } else if flag("--cancelled") {
+                    Some((State::Cancelled, stage, removing))
+                } else {
+                    None
+                }
+            } else {
+                None
+            },
             light: if flag("--light") {
                 Some(true)
             } else if flag("--dark") {
@@ -243,9 +277,19 @@ impl Opening {
             },
         }
     }
+    fn size(self) -> Vec2 {
+        match (self.wide, self.small) {
+            (true, true) => vec2(694., 430.),
+            (true, false) => vec2(928., 574.),
+            (false, true) => vec2(325., 430.),
+            (false, false) => vec2(448., 790.),
+        }
+    }
     fn caption(self) -> &'static str {
         if ONLY_REMOVE {
             "Удаление ZZZvpn"
+        } else if self.present.update() && !self.present.complete() {
+            "Восстановление ZZZvpn"
         } else if self.present.update() {
             "Обновление ZZZvpn"
         } else {
@@ -255,6 +299,9 @@ impl Opening {
 }
 pub fn run() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if cfg!(feature = "ui-audit") && !args.iter().any(|a| a == "--preview") {
+        return ExitCode::FAILURE;
+    }
     if !args.iter().any(|a| a == "--preview") && !HELPER.is_empty() {
         if let [op, value] = args.as_slice()
             && (op == "--apply-removal" || op == "--apply")
@@ -271,10 +318,7 @@ pub fn run() -> ExitCode {
             return ExitCode::from(if code == 1223 { 17 } else { code.min(255) as u8 });
         }
     }
-    let mut open = Opening::choose(&args, installed::inspect());
-    if !open.preview {
-        open.vertical = Settings::load(false).vertical;
-    }
+    let open = Opening::choose(&args, installed::inspect());
     let icon = crate::art::png(include_bytes!("../assets/ZZZvpn-alpha.png"));
     let icon = IconData {
         width: icon.width() as u32,
@@ -283,18 +327,23 @@ pub fn run() -> ExitCode {
     };
     let viewport = ViewportBuilder::default()
         .with_title(open.caption())
-        .with_inner_size(if open.vertical { [422., 694.] } else { [654., 554.] })
+        .with_inner_size(open.size())
         .with_min_inner_size([325., 430.])
         .with_icon(icon)
         .with_resizable(true)
         .with_transparent(true)
         .with_decorations(false);
+    let viewport = if open.capture || cfg!(feature = "ui-audit") {
+        viewport.with_active(false).with_mouse_passthrough(true).with_window_level(WindowLevel::AlwaysOnBottom)
+    } else {
+        viewport
+    };
     let options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
     let result =
         eframe::run_native(open.caption(), options, Box::new(move |cc| Ok(Box::new(Setup::new(&cc.egui_ctx, open)))));
     if result.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     Ready,
     Running,
@@ -327,11 +376,20 @@ fn reason(code: u32) -> &'static str {
         34 => "Не удалось обработать все профили Windows. Проверьте доступ к учётным записям и повторите.",
         35 => "Остались записи ZZZvpn в Windows. Повторите с правами администратора.",
         36 => "Для завершения нужна перезагрузка. Затем повторите удаление.",
+        38 => {
+            "Дождитесь восстановления настроек прежней службой в исходной учётной записи Windows и повторите обновление."
+        }
         37 => "Закройте ZZZvpn через «Выход» в трее во всех сеансах и повторите.",
         _ => "Установка не подтверждена. Проверьте доступ и повторите.",
     }
 }
+#[cfg(all(feature = "ui-audit", feature = "installer"))]
+#[path = "../../../tools/ui-audit/setup_interactions.rs"]
+mod setup_interactions;
+
 struct Setup {
+    #[cfg(all(feature = "ui-audit", feature = "installer"))]
+    exercise: Option<setup_interactions::Exercise>,
     prefs: Settings,
     world: World,
     native: Native,
@@ -350,19 +408,22 @@ struct Setup {
     task: Option<(u64, Receiver<u32>)>,
     last: Instant,
     age: f32,
-    accents: crate::accents::ButtonMotion,
     spin: f32,
     stage: u32,
     impact: Spring,
-    opening: [Spring; 3],
+    resize_preview: Option<Vec2>,
+    capture: Option<crate::snapshot::Snapshot>,
+    tip: Option<(Rect, &'static str)>,
     wave: Wave,
 }
 impl Setup {
     fn new(ctx: &Context, open: Opening) -> Self {
         crate::theme::install(ctx);
+        if open.preview && open.zoom != 100 {
+            ctx.set_zoom_factor(open.zoom as f32 / 100.);
+        }
         let stored = Settings::load(false);
         let prefs = Settings {
-            vertical: open.vertical,
             light: open.light.unwrap_or(stored.light),
             mute: open.preview || ONLY_REMOVE,
             reduced: stored.reduced,
@@ -374,12 +435,15 @@ impl Setup {
         ctx.set_theme(if prefs.light { Theme::Light } else { Theme::Dark });
         let update = open.present.update();
         let audio = Audio::new(&prefs);
+        let (state, stage, removing) = open.sample.unwrap_or((State::Ready, 0, ONLY_REMOVE));
         Self {
+            #[cfg(all(feature = "ui-audit", feature = "installer"))]
+            exercise: setup_interactions::Exercise::from_preview(open),
             preview: open.preview,
             update,
             present: open.present,
-            confirm: open.confirm,
-            removing: ONLY_REMOVE,
+            confirm: open.confirm && open.sample.is_none(),
+            removing,
             world: Default::default(),
             native: Default::default(),
             assets: Assets::new(ctx),
@@ -389,15 +453,16 @@ impl Setup {
             music_level: crate::audio::music::INITIAL,
             prefs,
             audio,
-            state: State::Ready,
+            state,
             task: None,
             last: Instant::now(),
             age: 0.,
-            accents: Default::default(),
             spin: 0.,
-            stage: 0,
+            stage,
             impact: Default::default(),
-            opening: [Spring::at(1.); 3],
+            resize_preview: (open.preview && open.zoom != 100).then_some(open.size()),
+            capture: open.capture.then(crate::snapshot::Snapshot::default),
+            tip: None,
             wave: Default::default(),
         }
     }
@@ -478,7 +543,6 @@ impl Setup {
         let dt = (now - self.last).as_secs_f32().min(0.06);
         self.last = now;
         self.age += dt;
-        self.accents.advance(dt, &self.prefs);
         self.native.min_size = Some(vec2(325., 430.));
         let force = self.native.sample(ui.ctx(), frame, dt);
         self.world.begin(dt, force, &self.prefs);
@@ -494,133 +558,46 @@ impl Setup {
         if running && !self.prefs.reduced {
             self.spin += dt * 4.3;
         }
-        let rect = ui.max_rect();
-        let tall = rect.width() / rect.height() < 0.94;
-        let (width, height) = if tall { (422., 694.) } else { (654., 554.) };
-        let k = (rect.width() / width).min(rect.height() / height);
-        let c = Palette::new(self.prefs.light);
-        let d =
-            Canvas { p: ui.painter().clone(), k, o: rect.center() - vec2(width / 2., height / 2.) * k, c, font: 1. };
-        if ui.input(|i| {
-            i.pointer.primary_pressed()
-                && i.pointer.hover_pos().is_some_and(|p| p.x > rect.right() - 12. && p.y > rect.bottom() - 12.)
-        }) {
-            self.native.grab(frame, Some(ResizeDirection::SouthEast));
-        }
-        d.background(
-            rect,
-            &self.prefs,
-            &self.assets,
-            crate::art::Background { time: self.age, offset: force.at(Vec2::splat(0.5)), ..Default::default() },
-        );
-        let ink = if failed {
-            RED
-        } else if done {
-            c.green
-        } else {
-            YELLOW
-        };
-        for (i, spring) in self.opening.iter_mut().enumerate() {
-            spring.step(0., self.world.dt, 0.84 + i as f32 * 0.36, 220., 24.);
-        }
-        let logo = self.world.pose(
-            Id::unique("setup-logo"),
-            Kind::Sticker,
-            vec2(0.17, 0.08),
-            (false, false, Vec2::ZERO),
-            &self.prefs,
-        );
-        d.wordmark(
-            if tall { 79. } else { 98. } + logo.delta.x,
-            36. + logo.delta.y - 85. * self.opening[0].x,
-            if tall { 0.78 } else { 1. },
-            logo.angle,
-        );
-        d.label(
-            if tall { 20. } else { 30. },
-            if tall { 86. } else { 74. },
-            format!("Версия  {}", zzzvpn_core::display_version()),
-            13.,
-            c.muted,
-            LC,
-        );
-        let drag = ui.interact(d.rect(0., 0., if tall { 156. } else { 181. }, 66.), Id::unique("drag"), Sense::drag());
-        if drag.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
-            self.native.begin(frame);
+        if self.age > 0.25
+            && let Some(size) = self.resize_preview.take()
+        {
+            // Apply after the DPI change has reached the native viewport.
+            ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(size));
             ui.ctx().request_repaint();
         }
-        let rot_x = if tall { 193. } else { 204. };
-        let rot = ui
-            .interact(d.rect(rot_x - 19., 14., 38., 38.), Id::unique("setup-turn"), Sense::click())
-            .on_hover_cursor(CursorIcon::PointingHand);
-        rot.widget_info(|| WidgetInfo::labeled(Role::Button, true, if tall { "Горизонтально" } else { "Вертикально" }));
-        let ink_rot = if rot.hovered() || rot.has_focus() {
-            d.fill(rot.rect, 16., YELLOW);
-            BLACK
+        let rect = ui.max_rect();
+        let wide = crate::layout::landscape(rect.size());
+        let k = if wide {
+            (rect.width() / 906.).min(rect.height() / 540.)
         } else {
-            d.c.text
-        };
-        let (rx, ry) = if tall { (10., 6.5) } else { (6.5, 10.) };
-        d.border(d.rect(rot_x - rx, 33. - ry, 2. * rx, 2. * ry), 3., 1.9, ink_rot);
-        if rot.clicked() || ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::O)) {
-            ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(if tall {
-                vec2(654., 554.)
-            } else {
-                vec2(422., 694.)
-            }));
-            self.audio.play(Cue::Switch(!tall));
+            (rect.width() / 448.).min(rect.height() / 641.)
         }
-        for (i, (icon, text)) in [
-            (if self.prefs.mute { Icon::AudioOff } else { Icon::AudioOn }, "Звук"),
-            (if c.light { Icon::Moon } else { Icon::Sun }, "Тема"),
-            (Icon::Minus, "Свернуть"),
-            (Icon::Close, "Закрыть"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let x = if tall { 250. } else { 491. } + i as f32 * 42.;
-            let id = Id::unique(("tools", i));
-            let hit = ui
-                .interact(d.rect(x - 18., 14., 36., 38.), id, Sense::click())
-                .on_hover_cursor(CursorIcon::PointingHand);
-            hit.widget_info(|| WidgetInfo::labeled(Role::Button, true, text));
-            let pose = self.world.pose(
-                id,
-                Kind::Nav,
-                vec2(x / 654., 0.07),
-                (hit.hovered(), hit.is_pointer_button_down_on(), Vec2::ZERO),
-                &self.prefs,
-            );
-            let active = hit.hovered() || hit.has_focus();
-            if active {
-                d.dot(x, 33., 18., if i == 3 { RED } else { YELLOW });
-            }
-            d.icon(
-                icon,
-                x + pose.delta.x,
-                33. + pose.delta.y,
-                18. * pose.scale(),
-                if active { BLACK } else { c.text },
-                pose.angle,
-            );
-            if hit.clicked() {
-                match i {
-                    1 => self.wave.start(ui.ctx(), hit.rect.center(), self.prefs.reduced, &mut self.prefs.light),
-                    0 => self.prefs.mute = !self.prefs.mute,
-                    2 => ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(true)),
-                    _ => ui.ctx().send_viewport_cmd(if running {
-                        ViewportCommand::Minimized(true)
-                    } else {
-                        ViewportCommand::Close
-                    }),
-                }
-                self.audio.sync(&self.prefs);
-                self.audio.play(Cue::Switch(true));
+        .max(0.1);
+        let width = rect.width() / k;
+        let height = rect.height() / k;
+        let c = Palette::new(self.prefs.light);
+        let frame_canvas = Canvas { p: ui.painter().clone(), k, o: rect.min, c, font: 1. };
+        let d = &frame_canvas;
+        let time = if self.capture.is_some() { 0. } else { self.age };
+        d.background(rect, &self.prefs, &self.assets, time, 0.);
+        self.tip = None;
+        if ui.input(|i| i.pointer.hover_pos().is_some_and(|p| p.x > rect.right() - 12. && p.y > rect.bottom() - 12.)) {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeNwSe);
+            if ui.input(|i| i.pointer.primary_pressed()) {
+                self.native.grab(frame, Some(ResizeDirection::SouthEast));
             }
         }
-        #[cfg(feature = "installer")]
-        self.sound_bar(ui, &if tall { d.shift(-78., 53.) } else { d.clone() });
+        self.header(ui, frame, d, width, wide);
+        let shift = if wide { (width * 0.25).clamp(225., 290.) } else { 0. };
+        let mut column = d.shift(width * 0.5 + shift - 224., 0.);
+        column.font = 1.;
+        let left = d.shift(width * 0.5 - shift - 224., 0.);
+        let mid = if wide { (height + 60.) * 0.5 } else { height - 190. };
+        let action_y = if wide { mid + 6. } else { mid };
+        let heading_y = action_y - 123.;
+        let rotor_bottom = if wide { height - 49. } else { heading_y - 33. };
+        let radius = ((rotor_bottom - 115.) * 0.5).clamp(83., if wide { 159. } else { 135. });
+        let dial_y = (rotor_bottom + 115.) * 0.5;
         let motion = self.world.pose(
             Id::unique("setup-dial"),
             Kind::Power,
@@ -629,118 +606,85 @@ impl Setup {
             &self.prefs,
         );
         self.impact.step(0., self.world.dt, 1., 375., 21.);
-        let mut ring = d.shift(
-            width / 2. + motion.delta.x,
-            if tall { 257. } else { 214. } + motion.delta.y - 110. * self.opening[1].x,
-        );
-        ring.k *= 0.96 + self.impact.x * 0.05;
-        for i in 0..7 {
-            ring.dot(0., 6. + i as f32, 116. + i as f32 * 1.8, alpha(BLACK, if c.light { 0.036 } else { 0.092 }));
-        }
-        ring.dot(0., 0., 115., rgb(0x19191c));
-        let accent = if self.removing && !done { RED } else { ink };
-        ring.c = Palette::new(false);
-        crate::home::dial(&ring, accent, motion.angle, 0., running, done, self.age);
-        for i in 0..5 {
-            let part = self.world.pose(
-                Id::unique(("segment", i)),
-                Kind::Core,
-                vec2(0.3 + i as f32 * 0.1, 0.42),
-                (false, false, Vec2::ZERO),
-                &self.prefs,
-            );
-            let angle = std::f32::consts::TAU * i as f32 / 5. - 1.535 + motion.angle;
-            let col = if failed && i + 1 == self.stage.max(1) {
-                RED
-            } else if done || i + 1 < self.stage {
-                accent
-            } else if running || failed {
-                c.edge
-            } else {
-                alpha(accent, 0.62)
-            };
-            ring.arc(part.delta.x * 0.23, part.delta.y * 0.27, 115., angle, 1.18, 6., col);
-        }
-        if running && !self.prefs.reduced {
-            ring.arc(0., 0., 120., self.spin, 0.9, 4., accent);
-        }
-        if failed || done {
-            ring.icon(if failed { Icon::Warn } else { Icon::Check }, 0., 0., 82., accent, 0.);
+        let mut ring = left.shift(224. + motion.delta.x, dial_y + motion.delta.y);
+        ring.k *= radius / 119. * (1. + self.impact.x * 0.05);
+        let phase = match self.state {
+            State::Running => zzzvpn_core::ipc::Phase::Connecting,
+            State::Done => zzzvpn_core::ipc::Phase::Connected,
+            State::Failed(_) => zzzvpn_core::ipc::Phase::Failed,
+            _ => zzzvpn_core::ipc::Phase::Disconnected,
+        };
+        let accent = if failed || self.removing && !done {
+            CORAL
+        } else if done {
+            LIME
+        } else if running {
+            ORANGE
         } else {
-            if self.removing {
-                ring.icon(Icon::Trash, 0., -7., 51., accent, 0.);
-            } else if self.update {
-                ring.icon(Icon::Refresh, 0., -7., 57., accent, if running { self.spin * 0.36 } else { 0. });
-            } else {
-                ring.icon(Icon::Down, 2., -7., 63., accent, 0.);
-            }
-            ring.fill(ring.rect(-37., 37., 74., 7.), 3.5, accent);
-        }
+            PURE
+        };
+        let spin = if self.capture.is_some() || self.prefs.reduced { 0. } else { self.spin };
+        crate::dial::draw(&ring, accent, phase, spin, time, 0., 0.);
+        self.operation_icon(&ring, accent, spin);
+        let d = &column;
+        let repair = self.update && !self.present.complete();
         let stages = if self.removing { &CLEANUP } else { &STAGES };
+        let step = self.stage.min(5) as usize;
         let label = match self.state {
-            State::Running => stages[self.stage.min(5) as usize],
+            State::Running => stages[step],
             State::Done if self.removing => "ZZZvpn полностью удалён",
             State::Done => "ZZZvpn готов к работе",
             State::Cancelled => "Операция отменена",
             State::Failed(_) if self.removing => "Удаление не завершено",
             State::Failed(_) => "Не удалось завершить",
             State::Ready if ONLY_REMOVE => "Удаление ZZZvpn",
+            State::Ready if repair => "Восстановление ZZZvpn",
             State::Ready if self.update => "Обновление ZZZvpn",
             State::Ready => "Установка ZZZvpn",
         };
         let details = match self.state {
-            State::Running => "Дождитесь завершения операции",
+            State::Running => "Дождитесь завершения операции.",
             State::Done if self.removing => "Проверка завершена. Подписки у провайдеров не изменены.",
-            State::Done => "Проверка службы завершена",
+            State::Done => "Проверка службы завершена.",
             State::Cancelled => "Изменения не применены. Вы можете повторить попытку.",
             State::Failed(code) => reason(code),
             State::Ready if ONLY_REMOVE => "Управление установленной программой",
-            State::Ready if self.update && !self.present.complete() => "Восстановление файлов с сохранением профилей",
-            State::Ready if self.update => "Профили и настройки сохранятся",
+            State::Ready if repair => "Файлы будут восстановлены. Профили сохранятся.",
+            State::Ready if self.update => "Профили и настройки сохранятся.",
             State::Ready if self.present.data => "Обнаружены данные ZZZvpn. Профили сохранятся.",
-            State::Ready => "Windows   /   x64",
+            State::Ready => "Windows  ·  x64",
         };
-        d.title(
-            width / 2.,
-            if tall { 409. } else { 370. },
-            label,
-            if tall {
-                if label.chars().count() > 23 { 18. } else { 22. }
-            } else if label.chars().count() > 25 {
-                23.
-            } else {
-                27.
-            },
-            if failed { c.warning } else { c.text },
-            CC,
-        );
-        let message = d.p.layout(details.to_owned(), FontId::proportional(14. * k), c.muted, (width - 64.) * k);
-        let msg = CC.anchor_size(d.xy(width / 2., if tall { 465. } else { 408. }), message.size());
-        d.p.galley(msg.min, message, c.muted);
-        let can_remove = !running && !done && self.present.removable();
-        let separate = !ONLY_REMOVE && !done && !self.removing;
-        if separate {
-            let action = "Удалить";
-            if self.action(
-                ui,
-                &d,
-                "setup-remove",
-                if tall { d.rect(29., 592., 364., 50.) } else { d.rect(32., 449., 181., 60.) },
-                action,
-                can_remove,
-                true,
-            ) {
-                self.confirm = true;
-                self.audio.play(Cue::Open);
-            }
-            if !self.present.removable() {
-                d.label(121., if tall { 667. } else { 529. }, "ZZZvpn не найден", 12., c.muted, CC);
+        d.word(224., heading_y, label, 25.8, 395., if failed { c.warning } else { c.text }, CC, Face::Status);
+        let mut job = text::LayoutJob::simple(details.into(), FontId::proportional(14.8 * k), c.muted, 382. * k);
+        job.halign = Align::Center;
+        let message = d.p.layout_job(job);
+        let origin = d.xy(224., heading_y + 29.);
+        let msg_h = message.size().y / k;
+        d.p.galley(origin, message, c.muted);
+        if running {
+            let y = heading_y + 79.;
+            d.word(
+                224.,
+                y - 6.,
+                &format!("Этап {} из {}", step + 1, stages.len()),
+                14.8,
+                300.,
+                c.text,
+                CC,
+                Face::Caption,
+            );
+            for i in 0..stages.len() {
+                let fill = if i <= step { if self.removing { CORAL } else { YELLOW } } else { c.raised };
+                d.tag(d.rect(29. + i as f32 * 65., y + 11., 61., 11.), fill, 1.3, 1.);
             }
         }
+        let can_remove = !running && !done && self.present.removable();
+        let separate = !ONLY_REMOVE && !done && !self.removing;
         let title = match self.state {
             State::Done if self.removing => "Закрыть",
             State::Done => "Запустить ZZZvpn",
             State::Running if self.removing => "Удаление…",
+            State::Running if repair => "Восстановление…",
             State::Running if self.update => "Обновление…",
             State::Running => "Установка…",
             _ if self.removing => {
@@ -751,18 +695,14 @@ impl Setup {
                 }
             }
             State::Failed(_) | State::Cancelled => "Повторить",
+            State::Ready if repair => "Восстановить",
             State::Ready if self.update => "Обновить",
             State::Ready => "Установить",
         };
-        let main = if tall {
-            d.rect(29., 515., 364., 61.)
-        } else if separate {
-            d.rect(231., 449., 390., 60.)
-        } else {
-            d.rect(127., 449., 400., 60.)
-        };
+        let ay = if running { action_y } else { (action_y - 25.).max(heading_y + msg_h + 49.) };
         let remove_next = self.removing && !done && self.present.removable();
-        if self.action(ui, &d, "install-button", main, title, !running, remove_next)
+        let main = d.rect(25., ay, 398., 60.);
+        if self.action(ui, d, "install-button", main, title, !running, remove_next)
             || (!self.confirm
                 && !remove_next
                 && !running
@@ -777,24 +717,144 @@ impl Setup {
                 self.begin(ui.ctx(), false);
             }
         }
-        if self.preview {
-            d.label(width - 31., height - 24., "ПРЕДПРОСМОТР", 11.5, c.muted, RC);
+        if separate {
+            if self.action(ui, d, "setup-remove", d.rect(25., ay + 72., 398., 51.), "Удалить", can_remove, true)
+            {
+                self.confirm = true;
+                self.audio.play(Cue::Open);
+            }
+            if !self.present.removable() {
+                d.word(224., ay + 144., "ZZZvpn не найден", 13.5, 340., c.muted, CC, Face::Caption);
+            }
         }
-        d.line((width - 15., height - 5.), (width - 5., height - 15.), 1.8, c.muted);
-        d.line((width - 8., height - 5.), (width - 5., height - 8.), 1.8, c.muted);
-        self.wave.draw(&d.p, rect);
+        self.footer(&frame_canvas, width, height);
+        self.wave.draw(&frame_canvas.p, rect);
         if self.confirm {
-            let front = Canvas { p: parent.painter().clone(), ..d.clone() };
+            let front = Canvas { p: parent.painter().clone(), ..frame_canvas.clone() };
             self.confirmation(parent, &front, rect);
+        } else if let Some((r, text)) = self.tip
+            && ui.input(|i| i.pointer.is_still() && i.pointer.time_since_last_movement() > 0.45)
+        {
+            crate::marquee::tooltip(&frame_canvas, rect, r, text);
         }
         if self.world.active || self.age < 1.6 || self.impact.moving() || running || self.native.dragging() {
-            if self.prefs.eco {
+            if self.prefs.eco || self.prefs.reduced {
                 parent.ctx().request_repaint_after(Duration::from_millis(32));
             } else {
                 parent.ctx().request_repaint();
             }
-        } else if !self.prefs.reduced && !self.prefs.eco && self.prefs.decor > 0.001 {
-            parent.ctx().request_repaint_after(Duration::from_millis(34));
+        }
+    }
+
+    fn header(&mut self, ui: &mut Ui, frame: &eframe::Frame, d: &Canvas, width: f32, wide: bool) {
+        let c = d.c;
+        let running = self.state == State::Running;
+        let logo = self.world.pose(
+            Id::unique("setup-logo"),
+            Kind::Sticker,
+            vec2(0.17, 0.07),
+            (false, false, Vec2::ZERO),
+            &self.prefs,
+        );
+        d.wordmark(85. + logo.delta.x, 28.5 + logo.delta.y, 0.85, logo.angle);
+        let drag = ui.interact(d.rect(6., 4., width - 224., 46.), Id::unique("setup-drag"), Sense::drag());
+        if drag.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
+            self.native.begin(frame);
+            ui.ctx().request_repaint();
+        }
+        let mut turn = ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::O));
+        for (i, (icon, text)) in [
+            (if self.prefs.mute { Icon::AudioOff } else { Icon::AudioOn }, "Звук"),
+            (if c.light { Icon::Moon } else { Icon::Sun }, "Тема"),
+            (Icon::Rotate, "Повернуть окно · Ctrl+O"),
+            (Icon::Minus, "Свернуть"),
+            (Icon::Close, if running { "Свернуть до завершения" } else { "Закрыть" }),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let x = width - 26.5 - (4 - i) as f32 * 41.;
+            let id = Id::unique(("tools", i));
+            let hit = ui
+                .interact(d.rect(x - 19.8, 5., 39.6, 41.), id, Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand);
+            hit.widget_info(|| WidgetInfo::labeled(Role::Button, hit.enabled(), text));
+            let hot = hit.hovered() || hit.has_focus();
+            if hot {
+                self.tip = Some((hit.rect, text));
+                ui.ctx().request_repaint_after(Duration::from_millis(460));
+            }
+            if i >= 3 {
+                d.window_control(icon, x, 25.5, hot);
+            } else {
+                d.coin(x, 25.5, 14.4, hot);
+                d.icon(icon, x, 25.5, 17.1, if hot { BLACK } else { PURE }, 0.);
+            }
+            if hit.has_focus() && !hit.hovered() {
+                d.ring(x, 25.5, 16.3, 1.5, ORANGE);
+            }
+            if hit.clicked() {
+                match i {
+                    0 => self.prefs.mute = !self.prefs.mute,
+                    1 => self.wave.start(ui.ctx(), hit.rect.center(), self.prefs.reduced, &mut self.prefs.light),
+                    2 => turn = true,
+                    3 => ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(true)),
+                    _ => ui.ctx().send_viewport_cmd(if running {
+                        ViewportCommand::Minimized(true)
+                    } else {
+                        ViewportCommand::Close
+                    }),
+                }
+                self.audio.sync(&self.prefs);
+                self.audio.play(Cue::Switch(true));
+            }
+        }
+        if turn {
+            self.native.suspend();
+            crate::layout::rotate(
+                ui.ctx(),
+                frame,
+                if wide { vec2(448., 790.) } else { vec2(928., 574.) },
+                vec2(325., 430.),
+            );
+        }
+        d.tag(d.rect(18., 63., 124., 32.), c.plate, 1.6, 1.85);
+        d.word(80., 79., &format!("Версия {}", zzzvpn_core::display_version()), 14., 96., c.text, CC, Face::Control);
+        #[cfg(feature = "installer")]
+        self.sound_bar(ui, &d.shift(width - 480., 46.));
+    }
+    fn footer(&self, d: &Canvas, width: f32, height: f32) {
+        if self.preview {
+            d.tag(d.rect(width - 158., height - 38., 137., 25.), d.c.plate, 1.2, 1.);
+            d.word(width - 90., height - 25.5, "ПРЕДПРОСМОТР", 11.3, 116., d.c.muted, CC, Face::Control);
+        }
+        d.line((width - 15., height - 5.), (width - 5., height - 15.), 1.8, d.c.muted);
+        d.line((width - 8., height - 5.), (width - 5., height - 8.), 1.8, d.c.muted);
+        d.border(d.p.clip_rect(), 0., 1., if d.c.light { alpha(BLACK, 0.6) } else { BLACK });
+    }
+    fn operation_icon(&self, ring: &Canvas, accent: Ink, spin: f32) {
+        let symbol = match self.state {
+            State::Failed(_) => Icon::Warn,
+            State::Done => Icon::Check,
+            _ if self.removing => Icon::Trash,
+            _ if self.update && !self.present.complete() => Icon::Repair,
+            _ if self.update => Icon::Refresh,
+            _ => Icon::Down,
+        };
+        if symbol == Icon::Down {
+            for (dy, ink) in [(2.1, BLACK), (0., accent)] {
+                ring.fill(ring.rect(-8., dy - 44., 16., 64.), 6., ink);
+                let path = [(-28., -4.), (0., 24.), (28., -4.)].map(|(x, y)| ring.xy(x, dy + y));
+                ring.p.add(Shape::line(path.to_vec(), Stroke::new(15.5 * ring.k, ink)));
+                for pt in path {
+                    ring.p.circle_filled(pt, 7.75 * ring.k, ink);
+                }
+                ring.fill(ring.rect(-36., dy + 38., 72., 9.), 4.5, ink);
+            }
+        } else {
+            let rotation = if symbol == Icon::Refresh { spin * 0.36 } else { 0. };
+            ring.icon(symbol, 0., 2.3, 80., BLACK, rotation);
+            ring.icon(symbol, 0., 0., 80., accent, rotation);
         }
     }
 
@@ -824,43 +884,17 @@ impl Setup {
             (over, active && hit.is_pointer_button_down_on(), Vec2::ZERO),
             &self.prefs,
         );
-        let btn = Canvas {
-            o: r.center()
-                + vec2(pose.delta.x, pose.delta.y + if self.confirm { 0. } else { 70. * self.opening[2].x }) * d.k,
-            ..d.clone()
-        };
-        let face = Rect::from_center_size(btn.o, r.size() * pose.scale());
-        let c = d.c;
-        let fill = if !enabled {
-            c.raised
+        let tone = if !enabled {
+            ButtonTone::Disabled
         } else if danger {
-            if over { RED } else { c.plate }
-        } else if over {
-            PURE
+            ButtonTone::Destructive
         } else {
-            YELLOW
+            ButtonTone::Primary
         };
-        let ink = if !enabled {
-            c.muted
-        } else if danger && !over {
-            c.warning
-        } else {
-            BLACK
-        };
-        btn.sticker(face, fill, 4. + pose.hover * 2. - pose.press * 4.);
-        let width = r.width() / d.k;
-        if danger && width < 210. {
-            btn.icon(Icon::Trash, -53., -1., 17., ink, pose.angle);
-        }
-        let accents = width >= 280.;
-        let available = width - if accents { 136. } else { 40. };
-        let size = (available / (label.chars().count() as f32 * 0.67 + 1.)).min(if width >= 360. { 22. } else { 16. });
-        btn.title(if danger && width < 210. { 10. } else { -3. }, pose.lag * 0.4, label, size, ink, CC);
-        if accents {
-            self.accents.action(&btn, face, if width >= 360. { 13. } else { 9. }, ink);
-        }
-        if active && hit.has_focus() {
-            btn.border(face.expand(4. * d.k), 18., 2., ORANGE);
+        let icon = if danger { Some(Icon::Trash) } else { None };
+        d.button_face(r, icon, label, tone, over, active && hit.is_pointer_button_down_on());
+        if active && hit.has_focus() && !hit.hovered() {
+            d.border(r.expand(2. * d.k), 18., 2., ORANGE);
         }
         if pose.entered && self.prefs.hover {
             self.audio.play(Cue::Hover);
@@ -872,26 +906,29 @@ impl Setup {
     }
 
     fn confirmation(&mut self, ui: &mut Ui, d: &Canvas, rect: Rect) {
-        d.fill(rect, 0., alpha(BLACK, 0.78));
-        let tall = rect.width() / rect.height() < 0.94;
-        let (x, y, w, h) = if tall { (17., 78., 388., 523.) } else { (33., 85., 588., 386.) };
-        d.plate(d.rect(x, y, w, h), 28., d.c.plate, 7.);
-        d.stripes(x + 26., y + 31., 3, 17., RED);
-        d.title(x + 86., y + 40., "Полностью удалить ZZZvpn?", if tall { 15.8 } else { 23. }, d.c.text, LC);
-        d.wrap(x+29.,y+86.,w-58.,"Программа, сохранённые на этом ПК подписки, профили маршрутизации, серверы, избранное и настройки ZZZvpn будут удалены без возможности отмены. Подписки у провайдеров останутся действующими.",if tall{15.5}else{16.},d.c.text);
-        let note = y + if tall { 238. } else { 210. };
-        d.fill(d.rect(x + 25., note, w - 50., if tall { 99. } else { 62. }), 15., d.c.raised);
-        d.icon(Icon::Warn, x + 48., note + 29., 22., d.c.warning, 0.);
+        d.fill(rect, 0., alpha(BLACK, 0.82));
+        let wide = crate::layout::landscape(rect.size());
+        let w = if wide { 528. } else { 413. };
+        let h = if wide { 468. } else { 510. };
+        let d = &Canvas { o: rect.center() - vec2(w, h) * d.k * 0.5, ..d.clone() };
+        d.plate(d.rect(0., 0., w, h), 24., d.c.plate, 3.);
+        d.tag(d.rect(19., 19., 61., 44.), CORAL, 1.8, 1.5);
+        d.icon(Icon::Trash, 49.5, 41., 21., BLACK, 0.);
+        d.word(88., 41., "Полностью удалить ZZZvpn?", 20.5, w - 108., d.c.text, LC, Face::Heading);
+        d.wrap(25.,85.,w-50.,"Программа, сохранённые на этом ПК подписки, профили маршрутизации, серверы, избранное и настройки ZZZvpn будут удалены без возможности отмены. Подписки у провайдеров останутся действующими.",15.4,d.c.text);
+        let note = h - 281.;
+        d.panel(d.rect(22., note, w - 44., 103.), 15., d.c.raised, 1.8, 1.);
+        d.icon(Icon::Warn, 49., note + 29., 22., d.c.warning, 0.);
         d.wrap(
-            x + 68.,
-            note + 10.,
-            w - 107.,
+            73.,
+            note + 13.,
+            w - 111.,
             "Затрагиваются все учётные записи Windows на этом ПК. Для удаления потребуются права администратора.",
-            14.,
-            d.c.muted,
+            14.6,
+            d.c.text,
         );
-        let left = if tall { d.rect(x + 24., y + 356., w - 48., 56.) } else { d.rect(62., 382., 210., 56.) };
-        let right = if tall { d.rect(x + 24., y + 432., w - 48., 56.) } else { d.rect(287., 382., 305., 56.) };
+        let left = d.rect(23., h - 153., w - 46., 58.);
+        let right = d.rect(23., h - 82., w - 46., 58.);
         let cancel = self.action(ui, d, "cancel-removal", left, "Отмена", true, false);
         let purge = self.action(ui, d, "confirm-removal", right, "Удалить полностью", true, true);
         if cancel || ui.input(|i| i.key_pressed(Key::Escape)) {
@@ -913,8 +950,8 @@ impl Setup {
         let base = 245.;
         let top = 33.;
         let r = d.rect(base - 12., top - 18., 236., 37.);
-        d.fill(r, 17., d.c.plate);
-        d.label(base, top, "Музыка", 13., d.c.text, LC);
+        d.panel(r, 17., d.c.plate, 1.85, 1.8);
+        d.word(base, top, "Музыка", 13.8, 60., d.c.text, LC, Face::Control);
         let x = base + 66.;
         let span = 97.;
         let hit = ui
@@ -946,11 +983,11 @@ impl Setup {
             YELLOW
         };
         let pos = x + span * f32::from(next) / 100.;
-        d.fill(d.rect(x, top - 2.5, span, 5.), 2.5, d.c.edge);
+        d.panel(d.rect(x - 1., top - 3.85, span + 2., 7.7), 3.7, d.c.raised, 1.4, 0.);
         d.fill(d.rect(x, top - 2.5, pos - x, 5.), 2.5, foreground);
         d.dot(pos, top, 7.5, BLACK);
         d.dot(pos, top, 5.8, if self.prefs.mute { d.c.muted } else { YELLOW });
-        d.label(457., top, format!("{next}%"), 12.5, d.c.text, RC);
+        d.word(457., top, &format!("{next}%"), 13., 39., d.c.text, Align2::RIGHT_CENTER, Face::Strong);
         self.music.sync(self.prefs.mute, self.music_level);
         if self.music.failed() {
             d.label(350., 65., "Музыка недоступна", 12., d.c.warning, CC);
@@ -958,8 +995,12 @@ impl Setup {
     }
 }
 impl eframe::App for Setup {
+    #[cfg(all(feature = "ui-audit", feature = "installer"))]
+    fn raw_input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
+        self.exercise_input(ctx, input);
+    }
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
-        if ui.input(|i| i.viewport().close_requested()) && self.state == State::Running {
+        if !self.preview && ui.input(|i| i.viewport().close_requested()) && self.state == State::Running {
             ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);
         }
         if ui.input(|i| i.viewport().minimized == Some(true)) {
@@ -969,6 +1010,9 @@ impl eframe::App for Setup {
             return;
         }
         CentralPanel::default().frame(Frame::NONE).show(ui, |ui| self.paint(ui, frame));
+        if let Some(snapshot) = &mut self.capture {
+            snapshot.update(ui.ctx(), self.age);
+        }
     }
 }
 #[test]
@@ -984,9 +1028,6 @@ fn no_false_success() {
 fn installer_opening_is_consistent_and_preview_is_read_only() {
     let empty = InstallState::default();
     let ui = |flag: &str| Opening::choose(&["--preview".into(), flag.into(), "--confirm".into()], empty);
-    assert!(ui("--new").vertical);
-    assert!(ui("--vertical").vertical);
-    assert!(!ui("--horizontal").vertical);
     assert!(!ui("--new").confirm);
     assert!(!ui("--new").present.removable());
     assert!(ui("--data").confirm && !ui("--data").present.update());
@@ -995,7 +1036,7 @@ fn installer_opening_is_consistent_and_preview_is_read_only() {
     for name in ["--new", "--update", "--repair", "--data"] {
         assert!(ui(name).preview);
     }
-    for code in 31..=37 {
+    for code in 31..=38 {
         assert_eq!(finished(code), State::Failed(code));
     }
 }

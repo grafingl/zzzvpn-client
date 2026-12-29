@@ -1,0 +1,50 @@
+size 448 926
+wait 330
+click Страна ·
+click 2|Добавить подписку
+wait 350
+type https://feed.invalid/north
+ctrlenter
+ctrlenterup
+wait 440
+move 2 2
+shot imported
+click По подпискам
+mark countries
+click По странам
+move 3 3
+shot sources
+click Обновить
+wait 490
+mark refreshed
+click Добавить подписку
+wait 260
+typepaste trojan://fixture@manual.invalid:443#🇸🇪 Стокгольм 🚀
+ctrlenter
+ctrlenterup
+wait 380
+move 4 4
+shot pasted
+click Управление подпиской
+wait 200
+move 105 265
+tap
+typepaste ⚡️ Север
+click Сохранить
+wait 530
+page 1
+move 2 2
+shot before-reopen
+wait 420
+restart
+page 1
+move 3 3
+wait 410
+shot reopened
+hover 👩🏽‍💻 Тест
+wait 1710
+shot scrolling
+wait 1050
+shot scrolling-later
+move 1 1
+wait 500

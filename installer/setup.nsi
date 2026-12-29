@@ -118,6 +118,9 @@ prepare:
     StrCmp $0 0 +2
       Goto stopError
     ClearErrors
+    ; The original service owns recovery. Never replace its executable
+    ; while the encrypted write-ahead journal is still pending.
+    IfFileExists "$INSTDIR\data\restore.json" pendingRecovery
     Rename "$INSTDIR" "${OLD}"
     IfErrors restartOld
   ${EndIf}
@@ -204,6 +207,16 @@ restoreFolder:
     Goto restartOld
   ${EndIf}
   SetErrorLevel 14
+  Quit
+pendingRecovery:
+  ; If recovery is still pending, return control to the installed service.
+  ; Keep the original program tree and its journal together.
+  ClearErrors
+  ExecWait '"$INSTDIR\${SERVICE}" install' $0
+  IfErrors needsRecovery
+  StrCmp $0 0 +2
+    Goto needsRecovery
+  SetErrorLevel 38
   Quit
 restartOld:
   ClearErrors

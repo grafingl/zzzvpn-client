@@ -10,7 +10,6 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use zzzvpn_core::config::Mode;
-use zzzvpn_core::country::flags_to_codes;
 use zzzvpn_core::import::{self, ImportError};
 use zzzvpn_core::ipc::{Phase, Protection, Request, Status};
 use zzzvpn_core::profile::{Id, Profile};
@@ -38,24 +37,34 @@ const NO_SERVERS: &str = "Сначала добавьте сервер: скоп
 const LOADING: &str = "Загружаю подписку…";
 const NOT_LOADED: &str = "Не удалось загрузить подписку. Проверьте интернет и ссылку";
 pub const ROUTE_OFFER: &str = "Получен профиль маршрутизации. Проверьте правила перед установкой.";
+pub(crate) const HAPP_UNSUPPORTED: &str = "В ответе для Happ нет поддерживаемых серверов.";
 const NO_SERVERS_INSIDE: &str = "Неподдерживаемый формат подписки или нет доступных серверов";
 const NOT_SAVED: &str = "Не удалось сохранить список серверов";
 const SERVICE_MISSING: &str = "Служба программы не отвечает. Перезагрузите компьютер или установите программу заново";
 const SERVICE_CRASHED: &str = "VPN отключился из-за сбоя. Нажмите «Подключить»";
 
+#[derive(Clone, Copy)]
+pub enum Reveal {
+    Subscription(Id),
+    Server(Id),
+}
+
 pub enum Action {
-    Device(u64, Box<zzzvpn_core::device::Library>),
-    VerifyDevice(u64),
+    AutoZone(bool),
+    Reveal(Reveal, Sender<zeroize::Zeroizing<String>>),
+    Draft(Option<Id>, Option<Id>),
     Measure(u64, Role, Vec<Id>),
     CancelMeasure(u64),
     Routing(u64, Box<Library>),
     Toggle,
     Shutdown,
+    #[cfg(any(test, feature = "demo-only"))]
     Simulate(crate::demo::Fault),
     Select(Id),
     Pair(Id, Id),
     Single,
     Rename(Id, Option<String>),
+    RenameManual(Option<Id>, Option<String>),
     Client(Id, Client),
     Refresh(Id, Option<Client>),
     MoveGroup(Id, Option<Id>),
@@ -68,6 +77,16 @@ pub enum Action {
     RemoveServer(Id),
     RemoveSubscription(Id),
     Downloaded(Download),
+}
+
+fn parse_reply(body: &str, fields: &http::Headers, client: Client, new: bool) -> Result<Feed, &'static str> {
+    if new && zzzvpn_core::routing::looks_like(body) {
+        return Err(ROUTE_OFFER);
+    }
+    subscription::parse_feed(body, fields).map_err(|_| match client {
+        Client::Happ => HAPP_UNSUPPORTED,
+        Client::Standard => NO_SERVERS_INSIDE,
+    })
 }
 
 pub struct Download {
@@ -91,16 +110,16 @@ pub struct ImportOutcome {
 #[derive(Default)]
 struct Transfers {
     serial: u64,
-    current: HashMap<String, u64>,
+    current: HashMap<String, (u64, Client)>,
 }
 impl Transfers {
-    fn begin(&mut self, url: &str) -> u64 {
+    fn begin(&mut self, url: &str, client: Client) -> u64 {
         self.serial = self.serial.wrapping_add(1);
-        self.current.insert(url.into(), self.serial);
+        self.current.insert(url.into(), (self.serial, client));
         self.serial
     }
-    fn accept(&mut self, url: &str, ticket: u64) -> bool {
-        if self.current.get(url) != Some(&ticket) {
+    fn accept(&mut self, url: &str, ticket: u64, client: Client) -> bool {
+        if self.current.get(url) != Some(&(ticket, client)) {
             return false;
         }
         self.current.remove(url);
@@ -121,6 +140,8 @@ pub struct Group {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
+    pub hop: zzzvpn_core::server::Hop,
+    pub country: &'static str,
     pub version: u64,
     pub id: Id,
     pub name: String,
@@ -132,14 +153,16 @@ pub struct Row {
 /// Всё, что нужно окну для отображения.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct View {
-    pub device: Arc<zzzvpn_core::device::Library>,
-    pub device_result: Option<(u64, Result<(), String>)>,
+    pub saved_pair: Option<(Id, Id)>,
+    pub auto_zone: bool,
+    pub staging: bool,
     pub routing: Arc<Library>,
     pub route_result: Option<(u64, Result<(), String>)>,
     pub rows: Arc<Vec<Row>>,
     pub route_epoch: u64,
     pub revision: u64,
     pub groups: Vec<Group>,
+    pub manual_name: Option<String>,
     pub double: bool,
     pub entry: Option<Id>,
     pub startup_failed: bool,
@@ -162,8 +185,32 @@ pub struct Notice {
 }
 
 impl View {
+    pub fn compatible(&self, a: Id, b: Id) -> Result<(), zzzvpn_core::server::RouteError> {
+        use zzzvpn_core::server::RouteError;
+        let entry = self.rows.iter().find(|r| r.id == a).ok_or(RouteError::MissingEntry)?;
+        let exit = self.rows.iter().find(|r| r.id == b).ok_or(RouteError::MissingExit)?;
+        entry.hop.check(exit.hop)
+    }
+    pub fn split(&self) -> bool {
+        self.status.phase == Phase::Connected && (self.status.active_direct || self.status.active_lan == Some(true))
+    }
+    pub fn double_action(&self) -> Action {
+        let b = self.selected().map(|r| r.id);
+        if let Some((a, saved)) = self.saved_pair
+            && Some(saved) == b
+            && self.compatible(a, saved).is_ok()
+        {
+            Action::Pair(a, saved)
+        } else {
+            Action::Draft(None, b)
+        }
+    }
+
+    pub fn manual_title(&self) -> &str {
+        self.manual_name.as_deref().unwrap_or("Мои серверы")
+    }
     pub fn source(&self, row: &Row) -> &str {
-        self.groups.iter().find(|g| Some(g.id) == row.subscription).map_or("Мои серверы", |g| g.name.as_str())
+        self.groups.iter().find(|g| Some(g.id) == row.subscription).map_or(self.manual_title(), |g| g.name.as_str())
     }
     pub fn selected(&self) -> Option<&Row> {
         self.rows.iter().find(|row| row.is_selected)
@@ -175,8 +222,8 @@ impl View {
 pub type SharedView = Arc<Mutex<Arc<View>>>;
 
 struct Controller {
-    adapter_limit: Option<u32>,
-    device_result: Option<(u64, Result<(), String>)>,
+    // While an existing single route stays online, a new pair is only a draft.
+    staged_exit: Option<Id>,
     route_result: Option<(u64, Result<(), String>)>,
     sender: Sender<Action>,
     profile: Profile,
@@ -200,17 +247,27 @@ struct Controller {
 }
 
 /// Запускает поток управления. `repaint` вызывается, когда меняется содержимое окна.
-pub fn start(
-    repaint: impl Fn() + Send + 'static,
-    auto_connect: bool,
-    adapter_limit: Option<u32>,
-) -> (Sender<Action>, SharedView) {
+pub fn start(repaint: impl Fn() + Send + 'static, auto_connect: bool) -> (Sender<Action>, SharedView) {
     let (sender, receiver) = channel();
     let view = SharedView::default();
-    let storage = Storage::open().ok();
-    let profile = storage.as_ref().and_then(|storage| storage.load().ok()).unwrap_or_default();
+    let (storage, profile, notice) = match Storage::open().and_then(|store| {
+        let profile = store.load_or_empty()?;
+        Ok((store, profile))
+    }) {
+        Ok((store, profile)) => (Some(store), profile, None),
+        Err(_) => (
+            None,
+            Profile::default(),
+            Some(Notice {
+                text:
+                    "Не удалось открыть хранилище серверов. Исходный файл сохранён. Проверьте учётную запись Windows."
+                        .into(),
+                is_error: true,
+            }),
+        ),
+    };
     let controller = Controller {
-        adapter_limit,
+        staged_exit: None,
         sender: sender.clone(),
         profile,
         storage,
@@ -220,7 +277,7 @@ pub fn start(
         mode_epoch: 0,
         applying: false,
         status: Status::default(),
-        notice: None,
+        notice,
         imported: None,
         importing: None,
         revision: 1,
@@ -229,7 +286,6 @@ pub fn start(
         startup_failed: false,
         clock: Default::default(),
         clock_explained: false,
-        device_result: None,
         route_result: None,
         stopped: false,
     };
@@ -246,6 +302,7 @@ impl Controller {
     fn run(mut self, receiver: &Receiver<Action>, shared: &SharedView, repaint: &dyn Fn()) {
         self.refresh_status();
         loop {
+            self.settle_draft();
             self.autostart();
             self.refresh_due(SystemTime::now());
             self.publish(shared, repaint);
@@ -275,6 +332,7 @@ impl Controller {
                         }
                     }
                     self.clock = Default::default();
+                    self.settle_draft();
                     self.stopped = true;
                     self.publish(shared, repaint);
                     return;
@@ -323,7 +381,7 @@ impl Controller {
         self.auto = None;
     }
     fn handle(&mut self, action: Action) {
-        if matches!(action, Action::Pair(..) | Action::Single | Action::Select(_)) {
+        if matches!(action, Action::Draft(..) | Action::Pair(..) | Action::Single | Action::Select(_)) {
             self.route_epoch = self.route_epoch.wrapping_add(1);
         }
         if matches!(
@@ -332,6 +390,7 @@ impl Controller {
                 | Action::Select(_)
                 | Action::SetMode(_)
                 | Action::SetLan(_)
+                | Action::Draft(..)
                 | Action::Pair(..)
                 | Action::Single
                 | Action::RemoveServer(_)
@@ -354,7 +413,9 @@ impl Controller {
             self.notice = None;
         }
         match action {
-            Action::Shutdown | Action::Simulate(_) => {}
+            Action::Shutdown => {}
+            #[cfg(any(test, feature = "demo-only"))]
+            Action::Simulate(_) => {}
             Action::Measure(token, role, ids) => {
                 let mut wanted: std::collections::BTreeSet<_> = ids.iter().copied().collect();
                 if let Some(fixed) = role.fixed() {
@@ -373,21 +434,26 @@ impl Controller {
                 self.send(&Request::Measure { batch: Batch { token, role, ids, nodes } });
             }
             Action::CancelMeasure(token) => self.send(&Request::CancelMeasure { token }),
-            Action::Device(ticket, next) => {
-                let result = self.change_device(*next);
-                self.device_result = Some((ticket, result));
-            }
-            Action::VerifyDevice(ticket) => {
-                let result = if self.status.phase == Phase::Connected && self.profile.device.enabled {
-                    self.service_device(
-                        &Request::CheckDevice,
-                        self.profile.device.for_adapter(self.adapter_limit).map(|a| a.id),
-                    )
-                } else {
-                    Err("Проверка доступна после подключения с профилем.".into())
+            Action::AutoZone(enabled) => self.auto_zone(enabled),
+            Action::Reveal(what, reply) => {
+                let value = match what {
+                    Reveal::Subscription(id) => {
+                        self.profile.subscriptions().iter().find(|s| s.id == id).map(|s| s.url.clone())
+                    }
+                    Reveal::Server(id) => self
+                        .profile
+                        .get(id)
+                        .filter(|e| e.subscription.is_none())
+                        .map(|e| e.server.endpoint().0)
+                        .filter(|host| zzzvpn_core::server::valid_host(host)),
                 };
-                self.device_result = Some((ticket, result));
+                if let Some(value) = value {
+                    let _ = reply.send(zeroize::Zeroizing::new(value));
+                } else {
+                    self.fail("Адрес недоступен.");
+                }
             }
+            Action::Draft(a, b) => self.draft(a, b),
             Action::Routing(ticket, next) => {
                 let result = self.change_routing(*next);
                 self.route_result = Some((ticket, result));
@@ -454,6 +520,7 @@ impl Controller {
                 Phase::Disconnected | Phase::Failed => self.connect(),
                 Phase::Disconnecting => {}
             },
+            Action::Select(id) if self.staged_exit.is_some() => self.draft(None, Some(id)),
             Action::Select(id) => {
                 if self.profile.double
                     && let Some(a) = self.profile.entry
@@ -464,10 +531,15 @@ impl Controller {
                 }
             }
             Action::Pair(a, b) => self.choose(a, b),
-            Action::Single => self.change(|p| {
-                p.double = false;
-                p.entry = None;
-            }),
+            Action::Single => {
+                let staged = self.staged_exit.take();
+                self.change(|p| {
+                    p.single();
+                    if let Some(b) = staged {
+                        p.select(b);
+                    }
+                });
+            }
             Action::Client(id, client) => {
                 if let Some(s) = self.profile.subscriptions().iter().find(|s| s.id == id) {
                     self.transfers.current.remove(&s.url);
@@ -479,6 +551,17 @@ impl Controller {
                 self.profile.rename(id, name);
                 self.save();
             }
+            Action::RenameManual(id, name) => {
+                let old = self.profile.manual_alias(id).map(str::to_owned);
+                if !self.profile.rename_manual(id, name) {
+                    self.fail("Не удалось переименовать. Проверьте название и наличие сервера.");
+                } else if self.persist() {
+                    self.revision = self.revision.wrapping_add(1);
+                } else {
+                    self.profile.rename_manual(id, old);
+                    self.fail(NOT_SAVED);
+                }
+            }
             Action::MoveGroup(id, before) => {
                 if self.profile.move_subscription(id, before) {
                     self.save();
@@ -486,8 +569,8 @@ impl Controller {
             }
             Action::Refresh(id, client) => {
                 if let Some(sub) = self.profile.subscriptions().iter().find(|s| s.id == id)
-                    && self.transfers.current.contains_key(&sub.url)
-                    && client.is_none_or(|value| value == sub.client)
+                    && let Some((_, in_flight)) = self.transfers.current.get(&sub.url)
+                    && client.is_none_or(|value| value == *in_flight)
                 {
                     return;
                 }
@@ -504,7 +587,9 @@ impl Controller {
                 self.mode_epoch = self.mode_epoch.wrapping_add(1);
             }
             Action::Add(text, client, op) => self.add_clipboard_text(&text, client, op),
-            Action::RemoveServer(id) => self.change(|profile| profile.remove_server(id)),
+            Action::RemoveServer(id) => {
+                self.change(|profile| profile.remove_server(id));
+            }
             Action::RemoveSubscription(id) => {
                 if let Some(s) = self.profile.subscriptions().iter().find(|s| s.id == id) {
                     self.transfers.current.remove(&s.url);
@@ -523,30 +608,40 @@ impl Controller {
         self.add(import::recognize(text), client, op);
     }
     fn choose(&mut self, a: Id, b: Id) {
-        let mut error = None;
-        self.change(|p| {
-            error = p.set_pair(a, b).err();
-        });
-        if let Some(err) = error {
-            self.fail(&err.to_string());
+        let (Some(entry), Some(exit)) = (self.profile.get(a), self.profile.get(b)) else {
+            self.fail("Список обновился. Выберите сервер заново.");
+            return;
+        };
+        if let Err(e) = zzzvpn_core::server::Route::check(&entry.server, &exit.server) {
+            self.fail(&e.to_string());
+            return;
         }
+        self.staged_exit = None;
+        self.change(|profile| {
+            let _ = profile.set_pair(a, b);
+        });
     }
     /// Меняет список или режим. Если VPN включён, он сразу переключается на новый выбор,
     /// а прошлая ошибка к новому выбору уже не относится.
-    fn change(&mut self, change: impl FnOnce(&mut Profile)) {
+    /// Return whether the profile was saved. A separate connection warning
+    /// (e.g. the selected endpoint was removed) is not an import failure.
+    fn change(&mut self, change: impl FnOnce(&mut Profile)) -> bool {
         let choice = |profile: &Profile| (profile.route().ok(), profile.mode, profile.bypass_lan);
         let before = choice(&self.profile);
         change(&mut self.profile);
-        self.save();
+        if self.staged_exit.is_some_and(|id| self.profile.get(id).is_none()) {
+            self.staged_exit = self.profile.selected().map(|e| e.id);
+        }
+        let saved = self.save();
         let after = choice(&self.profile);
         if before == after
             || (before.1 == after.1
                 && before.2 == after.2
                 && matches!((&before.0,&after.0),(Some(a),Some(b)) if a.exit().options()==b.exit().options()&&a.via().map(|s|s.options())==b.via().map(|s|s.options())))
         {
-            return;
+            return saved;
         }
-        if after.0.is_none() && before.0.is_some() {
+        if saved && after.0.is_none() && before.0.is_some() {
             self.fail("Выбранный узел удалён или неоднозначен. Выберите замену.");
         }
         match self.status.phase {
@@ -554,6 +649,7 @@ impl Controller {
             Phase::Connecting | Phase::Connected | Phase::Failed => self.send(&Request::Disconnect),
             Phase::Disconnected | Phase::Disconnecting => {}
         }
+        saved
     }
 
     fn service_plan(&mut self, selection: Option<Selection>) -> Result<(), String> {
@@ -571,51 +667,57 @@ impl Controller {
         self.status = status;
         Ok(())
     }
-    fn service_device(&mut self, request: &Request, expected: Option<u64>) -> Result<(), String> {
-        if self.status.device_protocol != zzzvpn_core::ipc::DEVICE_PROTOCOL {
-            return Err(
-                "Эта служба не поддерживает профили отпечатка. Обновите клиент и службу из одной сборки.".into()
-            );
+    fn auto_zone(&mut self, enabled: bool) {
+        if matches!(self.status.phase, Phase::Connecting | Phase::Disconnecting) {
+            self.fail("Дождитесь завершения смены подключения.");
+            return;
         }
-        let mut status =
-            self.service.request(request).map_err(|_| "Служба не ответила. Проверьте подключение и версию службы.")?;
-        if let Some(reason) = status.device_error.take() {
-            return Err(reason);
-        }
-        if status.phase != Phase::Connected || status.device.id != expected {
-            return Err("Служба не подтвердила профиль. Проверьте подключение.".into());
-        }
-        self.status = status;
-        Ok(())
-    }
-    fn change_device(&mut self, next: zzzvpn_core::device::Library) -> Result<(), String> {
-        next.validate()?;
-        let current = self.profile.device.for_adapter(self.adapter_limit);
-        let wanted = next.for_adapter(self.adapter_limit);
-        let switching = current != wanted;
-        if switching && (self.applying || matches!(self.status.phase, Phase::Connecting | Phase::Disconnecting)) {
-            return Err("Дождитесь завершения смены подключения.".into());
-        }
-        let live = switching && self.status.phase == Phase::Connected;
+        let previous = self.profile.auto_zone;
+        let live = self.status.phase == Phase::Connected;
         if live {
-            let expected = wanted.as_ref().map(|a| a.id);
-            self.service_device(&Request::SetDevice { device: wanted.map(Box::new) }, expected)?;
-        }
-        let old = std::mem::replace(&mut self.profile.device, next);
-        if !self.storage.as_ref().is_some_and(|s| s.save(&self.profile).is_ok()) {
-            self.profile.device = old;
-            if live {
-                let expected = current.as_ref().map(|a| a.id);
-                self.service_device(&Request::SetDevice { device: current.map(Box::new) }, expected).map_err(
-                    |_| "Запись и возврат не подтверждены. Проверьте действующий профиль и журнал возврата.",
-                )?;
+            self.send(&Request::SetAutoZone { enabled });
+            if self.status.active_auto_zone != Some(enabled) {
+                self.fail("Служба не подтвердила настройку часового пояса.");
+                return;
             }
-            return Err("Не удалось сохранить зашифрованные настройки. Прежняя библиотека сохранена.".into());
         }
-        self.revision = self.revision.wrapping_add(1);
-        Ok(())
+        self.profile.auto_zone = enabled;
+        if !self.persist() {
+            self.profile.auto_zone = previous;
+            if live {
+                self.send(&Request::SetAutoZone { enabled: previous });
+            }
+            self.fail("Не удалось сохранить настройку часового пояса.");
+        }
     }
 
+    fn draft(&mut self, a: Option<Id>, b: Option<Id>) {
+        if let (Some(a), Some(b)) = (a, b) {
+            self.choose(a, b);
+            return;
+        }
+        if self.status.phase.is_active() {
+            if !self.profile.double && a.is_none() && b.is_some_and(|id| self.profile.get(id).is_some()) {
+                self.staged_exit = b;
+                self.save();
+            }
+            return;
+        }
+        if let Err(e) = self.profile.draft(a, b) {
+            self.fail(&e.to_string());
+            return;
+        }
+        self.save();
+    }
+
+    fn settle_draft(&mut self) {
+        if self.status.phase.is_active() || self.status.phase == Phase::Disconnecting {
+            return;
+        }
+        if let Some(b) = self.staged_exit.take() {
+            self.draft(None, self.profile.get(b).map(|row| row.id));
+        }
+    }
     fn change_routing(&mut self, mut next: Library) -> Result<(), String> {
         if self.applying || matches!(self.status.phase, Phase::Connecting | Phase::Disconnecting) {
             return Err("Дождитесь завершения смены подключения.".into());
@@ -640,7 +742,7 @@ impl Controller {
             next.stage(&self.profile.routing, live);
         }
         let previous = std::mem::replace(&mut self.profile.routing, next);
-        if !self.storage.as_ref().is_some_and(|storage| storage.save(&self.profile).is_ok()) {
+        if !self.persist() {
             self.profile.routing = previous;
             if live {
                 self.service_plan(current)?;
@@ -675,31 +777,14 @@ impl Controller {
                         Some(Node { id: e.id, server: e.server.clone() })
                     })
                     .collect();
-                if self.profile.device.enabled {
-                    if self.status.device_protocol != zzzvpn_core::ipc::DEVICE_PROTOCOL {
-                        self.auto = None;
-                        self.fail(
-                            "Служба не подтвердила поддержку профиля. Установите клиент и службу из одной сборки.",
-                        );
-                        return;
-                    }
-                    let Some(device) =
-                        self.profile.device.for_adapter(self.adapter_limit).filter(|v| v.validate().is_ok())
-                    else {
-                        self.fail("Профиль отпечатка недоступен. Проверьте настройки приватности.");
-                        return;
-                    };
-                    self.send(&Request::ConnectDevice {
-                        mode,
-                        bypass_lan,
-                        route,
-                        routing,
-                        catalog,
-                        device: Box::new(device),
-                    });
-                } else {
-                    self.send(&Request::ConnectConfigured { mode, bypass_lan, route, routing, catalog });
-                }
+                self.send(&Request::ConnectConfigured {
+                    mode,
+                    bypass_lan,
+                    route,
+                    routing,
+                    catalog,
+                    auto_zone: self.profile.auto_zone,
+                });
             }
             Err(err) => {
                 if self.profile.entries().is_empty() {
@@ -717,7 +802,14 @@ impl Controller {
             Err(error) => batch.error = Some(error.to_string()),
             Ok(import) => {
                 if !import.servers.is_empty() {
-                    self.change(|profile| profile.add_servers(import.servers));
+                    let preserve =
+                        self.status.phase.is_active().then(|| self.profile.selected().map(|r| r.id)).flatten();
+                    self.change(|profile| {
+                        profile.add_servers(import.servers);
+                        if let Some(id) = preserve {
+                            profile.select(id);
+                        }
+                    });
                     if let Some(n) = &self.notice
                         && n.is_error
                     {
@@ -730,17 +822,14 @@ impl Controller {
                         continue;
                     }
                     let existing = self.profile.subscriptions().iter().find(|s| s.url == url).map(|s| s.id);
-                    if let Some(s) = self.profile.subscriptions().iter().find(|s| s.url == url)
-                        && s.client == client
-                        && let Some(ticket) = self.transfers.current.get(&url)
+                    if let Some((ticket, in_flight)) = self.transfers.current.get(&url)
+                        && *in_flight == client
                     {
                         batch.outstanding.insert(*ticket);
                         continue;
                     }
-                    if let Some(sub) = existing {
-                        self.profile.set_client(sub, client);
-                        self.save();
-                    }
+                    // A re-import is a trial. Commit the new client with the first
+                    // usable reply, preserving a working subscription on failure.
                     batch.outstanding.insert(self.download(url, existing, client));
                 }
             }
@@ -767,7 +856,7 @@ impl Controller {
         }
     }
     fn download(&mut self, url: String, existing: Option<Id>, client: Client) -> u64 {
-        let ticket = self.transfers.begin(&url);
+        let ticket = self.transfers.begin(&url, client);
         let sender = self.sender.clone();
         let transport = subscription_port(&self.status);
         thread::spawn(move || {
@@ -778,10 +867,7 @@ impl Controller {
                     http::FetchError::TooLarge => "Слишком большой ответ провайдера",
                     http::FetchError::Unavailable => NOT_LOADED,
                 })?;
-                if existing.is_none() && zzzvpn_core::routing::looks_like(&page.body) {
-                    return Err(ROUTE_OFFER);
-                }
-                subscription::parse_feed(&page.body, &page.fields).map_err(|_| NO_SERVERS_INSIDE)
+                parse_reply(&page.body, &page.fields, client, existing.is_none())
             });
             let _ = sender.send(Action::Downloaded(Download { url, existing, client, ticket, result }));
         });
@@ -789,29 +875,24 @@ impl Controller {
     }
     fn finish_download(&mut self, d: Download) {
         let belongs = self.importing.as_mut().is_some_and(|b| b.outstanding.remove(&d.ticket));
-        let current = self.transfers.accept(&d.url, d.ticket)
-            && d.existing.is_none_or(|id| {
-                self.profile.subscriptions().iter().any(|s| s.id == id && s.url == d.url && s.client == d.client)
-            });
-        if current {
-            self.apply_download(d);
-        }
+        let current = self.transfers.accept(&d.url, d.ticket, d.client)
+            && d.existing.is_none_or(|id| self.profile.subscriptions().iter().any(|s| s.id == id && s.url == d.url));
+        let result = if current {
+            self.apply_download(d)
+        } else {
+            Err("Настройки изменились. Повторите добавление.")
+        };
         if belongs {
-            let error = if !current {
-                Some("Настройки изменились. Повторите добавление.".to_owned())
-            } else {
-                self.notice.as_ref().filter(|n| n.is_error).map(|n| n.text.clone())
-            };
-            if let Some(error) = error
+            if let Err(error) = result
                 && let Some(batch) = &mut self.importing
             {
-                batch.error = Some(error);
+                batch.error = Some(error.into());
             }
             self.complete_import();
         }
     }
 
-    fn apply_download(&mut self, d: Download) {
+    fn apply_download(&mut self, d: Download) -> Result<(), &'static str> {
         let now = SystemTime::now();
         self.notice = None;
         match d.result {
@@ -825,24 +906,43 @@ impl Controller {
                     .into(),
                     is_error: false,
                 });
-                self.change(|p| {
+                let saved = self.change(|p| {
                     p.apply_feed(d.url, feed, d.client, now);
                 });
+                if saved { Ok(()) } else { Err(NOT_SAVED) }
             }
             Err(reason) => {
-                if let Some(id) = d.existing {
+                if let Some(id) = d.existing
+                    && self.profile.subscriptions().iter().any(|s| s.id == id && s.client == d.client)
+                {
                     self.profile.postpone_update(id, now);
                     self.save();
                 }
                 self.fail(reason);
+                Err(reason)
             }
         }
     }
-    fn save(&mut self) {
+    /// The active single connection may still be serving traffic while a
+    /// second hop is being chosen. Persist the requested mode even then, so
+    /// an interrupted edit cannot autostart a single connection next login.
+    fn persist(&self) -> bool {
+        let Some(store) = &self.storage else {
+            return false;
+        };
+        if let Some(b) = self.staged_exit {
+            let mut draft = self.profile.clone();
+            return draft.draft(None, Some(b)).is_ok() && store.save(&draft).is_ok();
+        }
+        store.save(&self.profile).is_ok()
+    }
+    fn save(&mut self) -> bool {
         self.revision = self.revision.wrapping_add(1);
-        if !self.storage.as_ref().is_some_and(|storage| storage.save(&self.profile).is_ok()) {
+        let saved = self.persist();
+        if !saved {
             self.fail(NOT_SAVED);
         }
+        saved
     }
 
     fn fail(&mut self, text: &str) {
@@ -877,14 +977,8 @@ impl Controller {
     fn send(&mut self, request: &Request) {
         match self.service.request(request) {
             Ok(mut status) => {
-                if let Some(reason) = status.device_error.take() {
-                    self.fail(&reason);
-                    return;
-                }
                 if let Some(reason) = status.routing_error.take() {
-                    if matches!(request, Request::ConnectConfigured { .. } | Request::ConnectDevice { .. })
-                        && self.profile.routing.rollback()
-                    {
+                    if matches!(request, Request::ConnectConfigured { .. }) && self.profile.routing.rollback() {
                         self.auto = None;
                         self.save();
                     }
@@ -970,19 +1064,18 @@ impl Controller {
     }
 
     fn publish(&self, shared: &SharedView, repaint: &dyn Fn()) {
-        let selected = self.profile.selected().map(|entry| entry.id);
+        let selected = self.staged_exit.or_else(|| self.profile.selected().map(|entry| entry.id));
+        let mut endpoints = HashMap::new();
         let previous = read(shared);
         let mut titles = HashMap::<String, usize>::new();
         for sub in self.profile.subscriptions() {
             *titles.entry(sub.title()).or_default() += 1;
         }
         let view = View {
-            device: if previous.revision == self.revision {
-                previous.device.clone()
-            } else {
-                Arc::new(self.profile.device.clone())
-            },
-            device_result: self.device_result.clone(),
+            saved_pair: self.profile.matching_pair(),
+            manual_name: self.profile.manual_alias(None).and_then(subscription::safe_title),
+            auto_zone: self.profile.auto_zone,
+            staging: self.staged_exit.is_some(),
             routing: if previous.revision == self.revision {
                 previous.routing.clone()
             } else {
@@ -991,7 +1084,7 @@ impl Controller {
             route_result: self.route_result.clone(),
             revision: self.revision,
             route_epoch: self.route_epoch,
-            double: self.profile.double,
+            double: self.profile.double || self.staged_exit.is_some(),
             entry: self.profile.entry,
             auto_pending: self.auto.is_some(),
             startup_failed: self.startup_failed,
@@ -1003,14 +1096,15 @@ impl Controller {
                 .map(|s| Group {
                     id: s.id,
                     name: {
-                        let name = s.title();
+                        let name =
+                            subscription::safe_title(&s.title()).unwrap_or_else(|| format!("Подписка №{}", s.id));
                         if titles.get(&name).copied().unwrap_or_default() > 1 {
                             format!("№{} · {name}", s.id)
                         } else {
                             name
                         }
                     },
-                    alias: s.alias.clone(),
+                    alias: s.alias.as_deref().and_then(subscription::safe_title),
                     client: s.client,
                     info: s.info.clone(),
                     updated: s.updated,
@@ -1027,7 +1121,22 @@ impl Controller {
                         .iter()
                         .map(|entry| Row {
                             id: entry.id,
-                            name: display_name(entry.server.name()),
+                            name: entry
+                                .manual_alias()
+                                .and_then(subscription::safe_title)
+                                .unwrap_or_else(|| safe_server_caption(&entry.server)),
+                            country: entry
+                                .manual_alias()
+                                .and_then(zzzvpn_core::country::code)
+                                .or_else(|| zzzvpn_core::country::code(entry.server.name()))
+                                .unwrap_or(""),
+                            hop: {
+                                let next = endpoints.len() as u64 + 1;
+                                zzzvpn_core::server::Hop::from_server(
+                                    &entry.server,
+                                    *endpoints.entry(entry.server.endpoint()).or_insert(next),
+                                )
+                            },
                             version: probe::version(&entry.server),
                             details: entry.server.details(),
                             subscription: entry.subscription,
@@ -1056,19 +1165,16 @@ impl Controller {
     }
 }
 
-/// Никогда не используем ссылку или строку параметров как подпись профиля.
+fn safe_server_caption(node: &zzzvpn_core::server::Server) -> String {
+    let name = node.name();
+    if node.options().get("server").and_then(|v| v.as_str()).is_some_and(|address| name.eq_ignore_ascii_case(address)) {
+        return "Сервер".into();
+    }
+    display_name(name)
+}
+/// Never expose addresses or secrets through a provider's label.
 fn display_name(name: &str) -> String {
-    let clean = flags_to_codes(name);
-    let lower = clean.to_lowercase();
-    let hidden = clean.split_whitespace().any(|token| {
-        let word = token.trim_matches(['[', ']', '(', ')', ',']);
-        word.parse::<std::net::IpAddr>().is_ok()
-            || token.parse::<std::net::SocketAddr>().is_ok()
-            || token.split(['=', '/', '#', '|', '@', ';']).any(|s| s.parse::<std::net::IpAddr>().is_ok())
-            || word.len() >= 32 && word.chars().all(|c| c.is_ascii_alphanumeric() || "-_+=".contains(c))
-    }) || clean.contains("://")
-        || ["password=", "token=", "private-key=", "secret=", "authorization:"].iter().any(|key| lower.contains(key));
-    if hidden { "Сервер".into() } else { clean }
+    subscription::safe_title(name).unwrap_or_else(|| "Сервер".into())
 }
 #[test]
 fn captions_do_not_echo_links() {
@@ -1077,7 +1183,7 @@ fn captions_do_not_echo_links() {
     for text in ["DE 192.0.2.1:8080", "host=2001:db8::1", "00000000-0000-4000-8000-000000000001"] {
         assert_eq!(display_name(text), "Сервер");
     }
-    assert_eq!(display_name("🇩🇪 Frankfurt"), "DE Frankfurt");
+    assert_eq!(display_name("🇩🇪 Frankfurt"), "🇩🇪 Frankfurt");
 }
 
 /// Never retry an active route via the plain network, including on failure.
@@ -1094,14 +1200,15 @@ mod tests {
     #[test]
     fn delayed_download_cannot_overwrite_a_newer_result() {
         let mut queue = Transfers::default();
-        let old = queue.begin("test");
-        let new = queue.begin("test");
-        assert!(!queue.accept("test", old));
-        assert!(queue.accept("test", new));
-        assert!(!queue.accept("test", old));
-        let next = queue.begin("test");
+        let old = queue.begin("test", Client::Standard);
+        let new = queue.begin("test", Client::Standard);
+        assert!(!queue.accept("test", old, Client::Standard));
+        assert!(!queue.accept("test", new, Client::Happ));
+        assert!(queue.accept("test", new, Client::Standard));
+        assert!(!queue.accept("test", old, Client::Standard));
+        let next = queue.begin("test", Client::Standard);
         queue.current.remove("test");
-        assert!(!queue.accept("test", next));
+        assert!(!queue.accept("test", next, Client::Standard));
     }
     #[test]
     fn no_fallback_on_active_failed_or_unknown_route() {
@@ -1121,11 +1228,15 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "ui-audit")]
+#[path = "../../../tools/ui-audit/profile.rs"]
+pub(crate) mod fixture_profile;
+
+#[cfg(any(test, feature = "ui-audit"))]
 fn test_controller() -> (Controller, Receiver<Action>) {
     let (sender, inbox) = channel();
     let c = Controller {
-        adapter_limit: None,
+        staged_exit: None,
         sender,
         profile: Profile::default(),
         storage: None,
@@ -1144,11 +1255,73 @@ fn test_controller() -> (Controller, Receiver<Action>) {
         startup_failed: false,
         clock: Default::default(),
         clock_explained: false,
-        device_result: None,
         route_result: None,
         stopped: false,
     };
     (c, inbox)
+}
+
+#[test]
+fn reveal_personal_host_only_on_demand_and_without_credentials() {
+    let (mut owner, inbox) = test_controller();
+    for (authority, expected) in
+        [("192.0.2.65", "192.0.2.65"), ("[2001:db8::1]", "2001:db8::1"), ("Example.INVALID.", "example.invalid")]
+    {
+        let link = format!("trojan://fake-credential@{authority}:443#Тест");
+        let node = zzzvpn_core::link::parse(&link).unwrap();
+        owner.profile.add_servers(vec![node]);
+        let id = owner.profile.selected().unwrap().id;
+        let (tx, rx) = channel();
+        owner.handle(Action::Reveal(Reveal::Server(id), tx));
+        assert_eq!(rx.recv().unwrap().as_str(), expected);
+        let shared = SharedView::default();
+        owner.publish(&shared, &|| {});
+        let view = format!("{:?}", read(&shared));
+        assert!(!view.contains(expected) && !view.contains("fake-credential"));
+        let previous = owner.profile.clone();
+        let epoch = owner.route_epoch;
+        owner.handle(Action::RenameManual(Some(id), Some("Новое имя".into())));
+        assert_eq!(owner.profile, previous); // unavailable storage must roll back a label
+        assert_eq!(owner.route_epoch, epoch);
+        assert!(owner.notice.as_ref().is_some_and(|n| n.is_error));
+    }
+    let body = "trojan://fixture@foreign.invalid:443#Из подписки";
+    owner.profile.add_subscription(
+        "https://feed.invalid".into(),
+        subscription::parse(body).unwrap(),
+        Duration::from_secs(3600),
+        SystemTime::now(),
+    );
+    let foreign = owner.profile.entries().last().unwrap().id;
+    let (tx, rx) = channel();
+    owner.handle(Action::Reveal(Reveal::Server(foreign), tx));
+    assert!(rx.recv().is_err());
+    assert!(inbox.try_recv().is_err());
+    for bad in ["u:p@a.invalid", "https://host.invalid", "key=foo", "host.invalid/view", "one\ntwo"] {
+        assert!(!zzzvpn_core::server::valid_host(bad));
+    }
+}
+
+#[test]
+fn failed_trial_never_changes_a_working_profile_or_retries_as_another_client() {
+    let (mut c, inbox) = test_controller();
+    let url = "https://feed.invalid/trial";
+    c.profile.add_subscription(
+        url.into(),
+        subscription::parse("trojan://test@example.invalid:443#Сервер").unwrap(),
+        Duration::from_secs(3600),
+        SystemTime::now(),
+    );
+    let before = c.profile.clone();
+    c.handle(Action::Add(url.to_owned(), Client::Happ, 1));
+    let Action::Downloaded(mut d) = inbox.recv_timeout(Duration::from_secs(2)).unwrap() else { panic!() };
+    assert_eq!(d.client, Client::Happ);
+    assert_eq!(c.profile, before);
+    d.result = parse_reply(r#"{"outbounds":[{"protocol":"blackhole"}]}"#, &Default::default(), d.client, false);
+    c.handle(Action::Downloaded(d));
+    assert_eq!(c.imported.as_ref().unwrap().error.as_deref(), Some(HAPP_UNSUPPORTED));
+    assert!(inbox.try_recv().is_err() && c.transfers.current.is_empty());
+    assert_eq!(c.profile, before);
 }
 
 #[test]
@@ -1249,18 +1422,70 @@ fn save_failure_does_not_replace_the_choice_or_touch_the_servers() {
 }
 
 #[test]
-fn old_service_or_local_failure_never_commits_a_new_device_library() {
+fn incomplete_pair_never_interrupts_active_single_or_connects_by_itself() {
     let (mut c, _) = test_controller();
-    c.profile.add_servers(vec![zzzvpn_core::link::parse("trojan://synthetic@demo.invalid:443#lab").unwrap()]);
-    let before = c.profile.clone();
-    let mut list = before.device.clone();
-    list.enabled = true;
+    c.profile.add_servers(
+        ["a", "b"]
+            .into_iter()
+            .map(|n| zzzvpn_core::link::parse(&format!("trojan://fake@{n}.invalid:443#lab")).unwrap())
+            .collect(),
+    );
     c.status.phase = Phase::Connected;
-    let err = c.change_device(list.clone()).unwrap_err();
-    assert!(err.contains("поддерживает"));
-    assert_eq!(c.profile, before);
+    c.handle(Action::Draft(None, Some(2)));
+    assert_eq!(c.staged_exit, Some(2));
+    assert_eq!(c.profile.selected().unwrap().id, 1);
+    assert!(!c.profile.double);
+    assert_eq!(c.status.phase, Phase::Connected);
     c.status.phase = Phase::Disconnected;
-    assert!(c.change_device(list).unwrap_err().contains("сохранить"));
-    assert_eq!(c.profile, before);
+    c.settle_draft();
+    assert_eq!(c.profile.selected().unwrap().id, 2);
+    assert!(c.profile.route().is_err() && c.profile.double);
+    c.handle(Action::Toggle);
     assert_eq!(c.status.phase, Phase::Disconnected);
+    c.handle(Action::Pair(1, 2));
+    assert!(c.profile.route().unwrap().is_double());
+    c.handle(Action::Single);
+    assert_eq!(c.profile.matching_pair(), Some((1, 2)));
+}
+
+#[test]
+fn failed_write_reverts_clock_preference() {
+    let (mut c, _) = test_controller();
+    c.handle(Action::AutoZone(false));
+    assert!(c.profile.auto_zone);
+    assert!(c.notice.is_some_and(|n| n.is_error));
+}
+
+#[test]
+fn staged_exit_is_saved_as_incomplete_without_changing_the_live_single() {
+    let dir = std::env::temp_dir().join(format!(
+        "ZZZvpn-draft-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("servers.dat");
+    let (mut owner, _) = test_controller();
+    owner.storage = Some(Storage::isolated(path.clone()));
+    owner.profile.add_servers(
+        ["se", "de"]
+            .into_iter()
+            .map(|n| zzzvpn_core::link::parse(&format!("trojan://synthetic@{n}.invalid:443#{n}")).unwrap())
+            .collect(),
+    );
+    owner.status.phase = Phase::Connected;
+    owner.handle(Action::Draft(None, Some(2)));
+    assert_eq!(owner.profile.selected().unwrap().id, 1);
+    let restored = owner.storage.as_ref().unwrap().load().unwrap();
+    assert!(restored.double && restored.entry.is_none() && restored.route().is_err());
+    assert_eq!(restored.selected().unwrap().id, 2);
+    owner.handle(Action::Pair(2, 2));
+    assert_eq!(owner.staged_exit, Some(2));
+    assert_eq!(owner.profile.selected().unwrap().id, 1);
+    assert_eq!(owner.storage.as_ref().unwrap().load().unwrap(), restored);
+    owner.status.phase = Phase::Disconnected;
+    owner.settle_draft();
+    assert_eq!(owner.profile, restored);
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
 }

@@ -42,8 +42,6 @@ const NOTIFY_TIMEOUT_MS: u32 = 500;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Task {
-    Inspect(Box<crate::international::Inspect>),
-    Adjust(Vec<zzzvpn_core::device::journal::Write>),
     ReadProxy,
     WriteProxy(ProxySettings),
     AnnounceTimezone,
@@ -53,7 +51,6 @@ pub enum Task {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Reply {
-    Observed(Box<zzzvpn_core::device::journal::Observation>),
     Proxy(ProxySettings),
     Done,
     Timezone(zzzvpn_core::timezone::CurrentZone),
@@ -109,11 +106,6 @@ pub fn run(pipe: &str) -> Result<(), Box<dyn Error>> {
         return Err(io::Error::from(io::ErrorKind::InvalidData).into());
     }
     let answer = match serde_json::from_str(&task)? {
-        Task::Inspect(input) => Reply::Observed(Box::new(crate::international::inspect(&input))),
-        Task::Adjust(values) => {
-            crate::international::adjust(&values)?;
-            Reply::Done
-        }
         Task::ReadProxy => Reply::Proxy(read_proxy()?),
         Task::WriteProxy(settings) => {
             write_proxy(&settings)?;

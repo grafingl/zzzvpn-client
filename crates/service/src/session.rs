@@ -67,10 +67,10 @@ impl UserSession {
         Ok(Self { id, user: token_user(&token)?, is_active, token })
     }
 
-    pub fn owner(&self) -> zzzvpn_core::device::journal::Owner {
-        zzzvpn_core::device::journal::Owner { sid: self.user.clone(), session: self.id }
+    pub fn owner(&self) -> zzzvpn_core::journal::Owner {
+        zzzvpn_core::journal::Owner { sid: self.user.clone(), session: self.id }
     }
-    pub fn matching(owner: &zzzvpn_core::device::journal::Owner, restore: bool) -> io::Result<Self> {
+    pub fn matching(owner: &zzzvpn_core::journal::Owner, restore: bool) -> io::Result<Self> {
         let mut sessions = Self::all()?;
         if let Some(i) =
             sessions.iter().position(|s| s.user == owner.sid && s.id == owner.session && (s.is_active || restore))
@@ -83,22 +83,6 @@ impl UserSession {
         }
         Err(io::Error::other("Ожидается исходная учётная запись Windows."))
     }
-    pub fn inspect(
-        &self,
-        task: crate::international::Inspect,
-    ) -> io::Result<zzzvpn_core::device::journal::Observation> {
-        match self.run_agent(&Task::Inspect(Box::new(task)))? {
-            agent::Reply::Observed(snapshot) => Ok(*snapshot),
-            _ => Err(io::ErrorKind::InvalidData.into()),
-        }
-    }
-    pub fn adjust(&self, writes: &[zzzvpn_core::device::journal::Write]) -> io::Result<()> {
-        match self.run_agent(&Task::Adjust(writes.to_vec()))? {
-            agent::Reply::Done => Ok(()),
-            _ => Err(io::ErrorKind::InvalidData.into()),
-        }
-    }
-
     pub fn read_proxy(&self) -> io::Result<ProxySettings> {
         match self.run_agent(&Task::ReadProxy)? {
             agent::Reply::Proxy(data) => Ok(data),

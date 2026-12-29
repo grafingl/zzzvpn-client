@@ -1,0 +1,19 @@
+size 448 926
+wait 400
+page 1
+wait 300
+block-prefs
+click Свернуть · ⚡️ Север
+wait 300
+check-prefs locked
+mark locked
+unblock-prefs
+wait 2650
+check-prefs saved
+mark saved
+wait 290
+restart
+page 1
+wait 390
+mark restored
+wait 300

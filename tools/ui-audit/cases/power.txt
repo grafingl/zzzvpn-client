@@ -1,117 +1,22 @@
-reset
-move 1020 658
-wait 811
-shot idle-0
-wait 240
-shot idle-1
-wait 240
-shot idle-2
-wait 240
-shot idle-3
-wait 240
-shot idle-4
-wait 240
-shot idle-5
-wait 240
-shot idle-6
-wait 240
-shot idle-7
-wait 240
-shot idle-8
-wait 240
-shot idle-9
-wait 240
-shot idle-10
-wait 240
-shot idle-11
-wait 240
-shot idle-12
-wait 240
-shot idle-13
-wait 240
-shot idle-14
-wait 240
-shot idle-15
-wait 240
-shot idle-16
-wait 240
-shot idle-17
-wait 240
-shot idle-18
-wait 240
-shot idle-19
-wait 240
-shot idle-20
-wait 240
-shot idle-21
-wait 240
-shot idle-22
-wait 240
-shot idle-23
-wait 240
-shot idle-24
-wait 240
-shot idle-25
-wait 240
-shot idle-26
-wait 240
-shot idle-27
-wait 240
-shot idle-28
-wait 240
-shot idle-29
-wait 240
-shot idle-30
-wait 240
-shot idle-31
-wait 240
-move 565 201
-wait 360
-shot hover
+size 448 926
+wait 340
+shot idle
+move 224 286
+swipe 183 275 230
 down
-wait 247
+wait 170
 shot hold
-wait 379
-shot hold2
 up
-move 1050 667
-wait 180
-ensure-started
-wait 430
+move 2 2
+wait 460
 shot starting
-wait 440
-shot starting2
-wait 1970
-shot connected
-wait 473
-shot connected2
-toggle
-wait 331
-shot stopping
-wait 377
-shot stopping2
-wait 629
-shot stopped
-toggle
-wait 390
-toggle
-wait 1130
-shot cancelled
+wait 2420
+shot online
+click Отключить
+move 3 3
+wait 240
+shot stop
+wait 940
 fault
-wait 211
 shot fault
-wait 992
-shot fault2
-esc
-wait 422
-shot fault-home
-wait 335
-shot fault-motion
-reduced
-wait 681
-shot reduced
-wait 655
-shot reduced2
-wait 660
-shot reduced3
-wait 445
+wait 420

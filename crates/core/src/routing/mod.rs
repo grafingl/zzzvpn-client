@@ -122,7 +122,9 @@ pub fn looks_like(input: &str) -> bool {
     let lower = s.get(..s.len().min(1024)).unwrap_or(s).to_ascii_lowercase();
     lower.starts_with("happ://routing/")
         || lower.starts_with("incy://routing/")
-        || (s.starts_with('{') && (s.contains("\"RouteOrder\"") || s.contains("\"GlobalProxy\"")))
+        || (s.starts_with('{')
+            && !s.contains("\"outbounds\"")
+            && (s.contains("\"RouteOrder\"") || s.contains("\"GlobalProxy\"")))
         || repository(s).is_some()
         || (lower.starts_with("https://")
             && lower.split(['?', '#']).next().is_some_and(|path| {

@@ -1,0 +1,38 @@
+size 448 926
+wait 330
+key f8
+keyup f8
+move 2 2
+wait 350
+shot scenarios
+click Нет интернета
+move 3 3
+wait 660
+shot offline
+click Подробнее
+move 1 1
+shot explanation
+click Открыть диагностику
+move 3 3
+wait 540
+shot diagnosis
+click Назад
+mark fault-return
+page 0
+key f8
+keyup f8
+click Сервер не отвечает
+move 3 3
+wait 610
+shot timeout
+click Подробнее
+click Выбрать другой сервер
+mark choose
+page 0
+key f8
+keyup f8
+click Обрыв соединения
+move 1 1
+wait 690
+shot lost
+wait 350

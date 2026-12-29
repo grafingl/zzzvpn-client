@@ -1,0 +1,33 @@
+size 448 926
+wait 220
+click Серверы
+move 126 141
+tap
+type 👩🏽‍💻
+wait 440
+move 3 3
+shot zwj
+click Очистить поиск
+move 126 141
+tap
+typepaste 🇩🇪
+move 4 4
+shot flag
+click Сведения о сервере
+move 2 2
+shot frankfurt
+click Назад
+shot restored
+click Очистить поиск
+move 126 141
+tap
+type ⚡️ Север
+move 3 3
+shot subscription
+click Очистить поиск
+move 126 141
+tap
+type Финляндия
+move 3 3
+shot fi
+wait 380

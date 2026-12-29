@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 
 use windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE;
-use zzzvpn_core::device::journal::Owner;
+use zzzvpn_core::journal::Owner;
 use zzzvpn_core::journal::{Journal, SavedProxy, SavedTimezone};
 
 use crate::agent;
@@ -138,7 +138,6 @@ impl Settings {
     /// Возвращает всё, что записано в журнале. Что вернуть пока нельзя — например, прокси
     /// пользователя, который ещё не вошёл в Windows, — остаётся до следующей попытки.
     pub fn restore(&mut self) {
-        let _ = self.restore_device();
         self.restore_timezone();
         self.restore_proxies();
     }
@@ -209,7 +208,7 @@ impl Settings {
             Security::TOKEN_QUERY,
             System::Threading::{GetCurrentProcess, OpenProcessToken},
         };
-        if self.journal.proxies.is_empty() && self.journal.device.is_none() {
+        if self.journal.proxies.is_empty() {
             return Ok(());
         }
         let mut token = null_mut();
@@ -218,7 +217,6 @@ impl Settings {
             OwnedHandle::from_raw_handle(token)
         };
         let sid = crate::session::token_user(&token)?;
-        self.recover_local_device(&sid)?;
         if let Some(index) = self.journal.proxies.iter().position(|saved| saved.user == sid) {
             let current = agent::read_proxy()?;
             let next = self.journal.restored_proxy(&self.journal.proxies[index], &current);

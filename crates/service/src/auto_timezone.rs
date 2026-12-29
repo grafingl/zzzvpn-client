@@ -48,15 +48,6 @@ fn open(access: u32) -> io::Result<Handle> {
 pub fn enabled_start_type() -> io::Result<Option<u32>> {
     Ok(read_start_type()?.filter(|&t| t != SERVICE_DISABLED))
 }
-pub fn observe() -> zzzvpn_core::device::report::AutoZone {
-    use zzzvpn_core::device::report::AutoZone;
-    match read_start_type() {
-        Err(_) => AutoZone::Unknown,
-        Ok(None) => AutoZone::Missing,
-        Ok(Some(SERVICE_DISABLED)) => AutoZone::Disabled,
-        Ok(Some(t)) => AutoZone::Enabled(t),
-    }
-}
 fn read_start_type() -> io::Result<Option<u32>> {
     let service = match open(SERVICE_QUERY_CONFIG) {
         Err(error) if error.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST.cast_signed()) => return Ok(None),

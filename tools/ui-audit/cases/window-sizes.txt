@@ -1,0 +1,47 @@
+size 413 783
+wait 600
+page 3
+click Соединение
+click Оформление
+move 2 2
+wait 480
+shot original
+click Горизонтальное окно
+move 2 2
+wait 640
+mark first-wide
+click Горизонтальное окно
+move 2 2
+wait 620
+shot returned
+ctrl o
+wait 550
+size 754 558
+move 2 2
+wait 540
+shot custom-wide
+ctrl o
+wait 570
+mark key-tall
+ctrl o
+wait 650
+mark key-wide
+restart
+wait 460
+mark restarted-wide
+ctrl o
+wait 660
+shot restarted-tall
+max 1
+wait 520
+mark maximized
+max 0
+wait 740
+mark restored
+ctrl o
+wait 600
+mark after-max
+ctrl o
+wait 650
+mark final
+wait 350

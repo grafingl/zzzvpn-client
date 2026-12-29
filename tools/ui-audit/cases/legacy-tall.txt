@@ -1,0 +1,7 @@
+wait 420
+shot migrated
+double
+pair 10 1
+wait 310
+shot double
+wait 440

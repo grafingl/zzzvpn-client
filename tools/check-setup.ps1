@@ -7,7 +7,7 @@ $project = (Resolve-Path "$PSScriptRoot/..").Path
 if (!$SetupPath) {
     $manifest = Get-Content "$project/Cargo.toml" -Raw
     if ($manifest -notmatch '(?m)^version = "(\d+\.\d+\.\d+)"') { throw 'No version' }
-    $SetupPath = Join-Path $project "dist/$($Matches[1])-audit/ZZZvpn-Setup.exe"
+    $SetupPath = Join-Path $project "dist/$($Matches[1])-windows/ZZZvpn-Setup.exe"
 }
 $exe = Get-Item -LiteralPath $SetupPath
 if ($exe.Name -ne 'ZZZvpn-Setup.exe' -or $exe.VersionInfo.FileDescription -ne 'Установка ZZZvpn') {

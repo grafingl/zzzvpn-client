@@ -1,0 +1,41 @@
+size 448 926
+wait 560
+move 2 2
+background 0
+wait 290
+shot portrait
+move 342 266
+tap
+wait 260
+mark outside
+move 318 266
+tap
+wait 360
+mark started
+esc
+wait 1380
+move 2 2
+pair 10 1
+wait 390
+shot double
+single
+wait 350
+size 754 558
+wait 620
+move 2 2
+shot wide
+move 305 216
+tap
+wait 270
+mark wide-outside
+move 281 216
+tap
+wait 360
+mark wide-started
+esc
+wait 1390
+pair 10 1
+move 1 1
+wait 400
+shot wide-double
+wait 340

@@ -1,11 +1,12 @@
 //! One protected routing workflow for the home page, connection menu,
 //! settings, diagnostics, tray, and general-purpose import.
 use crate::{
-    art::{CC, Canvas, Icon, LC},
+    art::{Canvas, Icon, LC},
     audio::Cue,
     controller::{self, Action, View},
+    pages::Section,
     theme::*,
-    window::{Popup, Window},
+    window::Window,
 };
 use eframe::egui::*;
 use std::sync::{
@@ -54,7 +55,7 @@ pub struct Panel {
 }
 
 pub fn route_label(v: &View) -> String {
-    if crate::device_ui::split(v) {
+    if v.split() {
         let coverage = "Раздельная маршрутизация";
         return v
             .status
@@ -164,8 +165,8 @@ fn paragraph(d: &Canvas, y: &mut f32, w: f32, text: impl Into<String>, size: f32
     d.p.galley(d.xy(0., *y), g, ink);
     *y += height + 9.;
 }
-fn source_name(it: &Installation, demo: bool) -> String {
-    if demo && it.bundle.variant != "Профиль" {
+fn source_name(it: &Installation) -> String {
+    if crate::OFFLINE && it.bundle.variant != "Профиль" {
         "Демо · срез 77dacea2".into()
     } else if it.source.as_ref().is_some_and(|s| s.starts_with("https://raw.githubusercontent.com/")) {
         "GitHub".into()
@@ -189,9 +190,34 @@ impl Panel {
         self.expanded = false;
     }
     fn clear(&mut self) {
-        *self = Self::default();
+        use zeroize::Zeroize;
+        self.input.zeroize();
+        let epoch = self.epoch.wrapping_add(1);
+        *self = Self { epoch, ..Default::default() };
     }
-    fn dispatch(&mut self, v: &View, demo: bool, card: Option<Card>, ctx: Context) {
+    pub fn close_editor(&mut self) {
+        // Dropping a preview cancels its receiver. A change already sent to
+        // the controller still needs its acknowledgement on the next visit.
+        let pending = self.pending.take();
+        self.clear();
+        self.pending = pending;
+    }
+    pub fn editing(&self) -> bool {
+        self.page == Page::Add
+    }
+    pub fn back(&mut self) -> bool {
+        if self.page == Page::Library || self.pending.is_some() {
+            return false;
+        }
+        if self.page == Page::Preview && !self.cards.is_empty() && !self.existing {
+            self.go(Page::Catalog);
+            self.preview = None;
+        } else {
+            self.clear();
+        }
+        true
+    }
+    fn dispatch(&mut self, v: &View, card: Option<Card>, ctx: Context) {
         if self.receiver.is_some() {
             return;
         }
@@ -207,16 +233,16 @@ impl Panel {
         std::thread::spawn(move || {
             let fetch = || -> ResponseData {
                 if card.is_none() && routing::repository(&input).is_some() {
-                    if demo && routing::repository(&input) != routing::repository(ROOT) {
+                    if crate::OFFLINE && routing::repository(&input) != routing::repository(ROOT) {
                         return Err("В демо доступен только контрольный каталог.".into());
                     }
-                    return Ok(Loaded::Cards(if demo {
+                    return Ok(Loaded::Cards(if crate::OFFLINE {
                         demo_cards()
                     } else {
                         routing::fetch_catalog(&input, transport?)?
                     }));
                 }
-                let item = if demo {
+                let item = if crate::OFFLINE {
                     demo_load(&input, card.as_ref())?
                 } else {
                     routing::load_with(&input, card.as_ref(), |url, max| routing::fetch(url, transport?, max))?
@@ -323,17 +349,18 @@ impl Panel {
         }
         self.send(w, next);
     }
-    fn load_entry(&mut self, w: &mut Window, v: &View, ui: &Ui, entry: &Installation) {
+    fn load_entry(&mut self, v: &View, ui: &Ui, entry: &Installation) {
         self.replace = Some(entry.id);
         self.go(Page::Add);
         self.input = entry.source.clone().unwrap_or_default();
         if entry.source.is_some() {
-            self.dispatch(v, w.demo, None, ui.ctx().clone());
+            self.dispatch(v, None, ui.ctx().clone());
         }
     }
     fn library(&mut self, w: &mut Window, ui: &Ui, d: &Canvas, v: &View, width: f32) -> f32 {
         let mut y = 4.;
-        if w.button(ui, d, "add-profile", d.rect(0., y, width, 44.), "+   Установить профиль", true) {
+        if w.action_button(ui, d, "add-profile", d.rect(0., y, width, 44.), Icon::Plus, "Установить профиль", true)
+        {
             self.replace = None;
             self.input.clear();
             self.go(Page::Add);
@@ -362,15 +389,14 @@ impl Panel {
             {
                 self.replace = None;
                 self.input = ROOT.into();
-                self.dispatch(v, w.demo, None, ui.ctx().clone());
+                self.dispatch(v, None, ui.ctx().clone());
             }
             y += 75.;
         }
         for item in &v.routing.profiles {
             let current = v.routing.enabled == Some(item.id);
             let active = v.status.active_routing.as_ref().is_some_and(|s| s.id == item.id);
-            let two = width < 530.;
-            let h = if two { 159. } else { 113. };
+            let h = 159.;
             d.plate(d.rect(0., y, width, h), 16., d.c.raised, 3.);
             let mut a = d.shift(12., y);
             a.font = a.font.min(1.05);
@@ -384,7 +410,7 @@ impl Panel {
             } else {
                 "Установлен"
             };
-            let summary = format!("{}  ·  {}  ·  {note}", source_name(item, w.demo), item.bundle.variant);
+            let summary = format!("{}  ·  {}  ·  {note}", source_name(item), item.bundle.variant);
             w.marquee(
                 ui,
                 &a,
@@ -396,7 +422,7 @@ impl Panel {
                 true,
                 false,
             );
-            let n = if two { 2 } else { 4 };
+            let n = 2;
             let step = (width + 7.) / n as f32;
             for (i, title) in [
                 "Правила",
@@ -429,7 +455,7 @@ impl Panel {
                             self.replace = None;
                             self.preview(item.clone(), v, true);
                         }
-                        2 => self.load_entry(w, v, ui, item),
+                        2 => self.load_entry(v, ui, item),
                         _ => self.go(Page::Confirm(item.id)),
                     }
                 }
@@ -457,7 +483,7 @@ impl Panel {
             d.c.text,
         );
         let field = d.rect(0., y + 5., width, 108.);
-        d.fill(field, 15., d.c.raised);
+        d.inset(field, false);
         let bounds = field.shrink(11. * d.k);
         let mut area = ui.new_child(UiBuilder::new().id_salt("routing-source").max_rect(bounds));
         area.set_clip_rect(bounds.intersect(ui.clip_rect()));
@@ -482,7 +508,8 @@ impl Panel {
         }
         y += 124.;
         let half = (width - 12.) / 2.;
-        if w.button(ui, d, "paste-routing", d.rect(0., y, half, 39.), "Из буфера", false) {
+        if w.action_button(ui, d, "paste-routing", d.rect(0., y, half, 39.), Icon::Clipboard, "Из буфера", false)
+        {
             match clipboard() {
                 Ok(data) => {
                     self.input = data;
@@ -492,7 +519,8 @@ impl Panel {
                 Err(e) => self.error = Some(e),
             }
         }
-        if w.button(ui, d, "file-routing", d.rect(half + 12., y, half, 39.), "Из файла", false) {
+        if w.action_button(ui, d, "file-routing", d.rect(half + 12., y, half, 39.), Icon::Import, "Из файла", false)
+        {
             match select_file() {
                 Ok(Some(data)) => {
                     self.input = data;
@@ -505,13 +533,13 @@ impl Panel {
         y += 53.;
         if w.button(ui, d, "roscom", d.rect(0., y, width, 40.), "Каталог RoscomVPN", false) {
             self.input = ROOT.into();
-            self.dispatch(v, w.demo, None, ui.ctx().clone());
+            self.dispatch(v, None, ui.ctx().clone());
         }
         y += 57.;
         if w.button(ui, d, "route-parse", d.rect(0., y, width, 44.), "Проверить и посмотреть", true)
             || ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter))
         {
-            self.dispatch(v, w.demo, None, ui.ctx().clone());
+            self.dispatch(v, None, ui.ctx().clone());
         }
         y += 63.;
         paragraph(
@@ -545,7 +573,7 @@ impl Panel {
             d,
             &mut y,
             width,
-            if w.demo {
+            if crate::OFFLINE {
                 "Демонстрационный каталог · 77dacea2"
             } else {
                 "GitHub · выберите вариант"
@@ -556,11 +584,7 @@ impl Panel {
         let mut pick = None;
         for (i, card) in self.cards.iter().enumerate().filter(|(_, c)| c.format == self.format) {
             let t = w.hit(ui, d, ("card", i), d.rect(0., y, width, 68.), crate::physics::Kind::Card, &card.variant);
-            if width > 340. {
-                w.accents.card(d, t.rect, 17., if t.over() { YELLOW } else { d.c.raised }, 3.)
-            } else {
-                d.plate_surface(t.rect, 17., if t.over() { YELLOW } else { d.c.raised }, 3.)
-            }
+            d.panel(t.rect, 17., if t.over() { YELLOW } else { d.c.raised }, 2., 2.);
             let ink = if t.over() { BLACK } else { d.c.text };
             w.marquee(
                 ui,
@@ -576,7 +600,7 @@ impl Panel {
             d.label(
                 17.,
                 y + 47.,
-                if w.demo || card.paired.is_some() {
+                if crate::OFFLINE || card.paired.is_some() {
                     "JSON и ссылка · один профиль"
                 } else {
                     "Файл маршрутизации"
@@ -592,7 +616,7 @@ impl Panel {
             y += 82.;
         }
         if let Some(item) = pick {
-            self.dispatch(v, w.demo, Some(item), ui.ctx().clone());
+            self.dispatch(v, Some(item), ui.ctx().clone());
         }
         if y < 140. {
             paragraph(d, &mut y, width, "В этой папке нет вариантов.", 15., d.c.muted);
@@ -608,14 +632,13 @@ impl Panel {
         w.marquee(ui, d, "profile-title", (0., y + 11., width), &header, 19., c.text, true, false);
         y += 32.;
         let date = m.last_updated.parse().ok().map_or_else(|| "без даты".into(), |t| crate::groups::local(t, true));
-        paragraph(d, &mut y, width, format!("{}  ·  {}  ·  {date}", m.name, source_name(&it, w.demo)), 14., c.muted);
-        let cols = if width < 490. { 1 } else { 3 };
-        let size = (width + 10.) / cols as f32;
-        let height = if cols == 1 { 39. } else { 62. };
+        paragraph(d, &mut y, width, format!("{}  ·  {}  ·  {date}", m.name, source_name(&it)), 14., c.muted);
+        let size = width + 10.;
+        let height = 39.;
         for (i, (caption, n)) in ["Напрямую", "Через VPN", "Блокировать"].into_iter().zip(self.counts).enumerate()
         {
-            let x = (i % cols) as f32 * size;
-            let top = y + (i / cols) as f32 * (height + 7.);
+            let x = 0.;
+            let top = y + i as f32 * (height + 7.);
             let color = match i {
                 0 => {
                     if c.light {
@@ -627,18 +650,11 @@ impl Panel {
                 1 => c.green,
                 _ => c.warning,
             };
-            d.fill(d.rect(x, top, size - 10., height), 13., c.raised);
+            d.panel(d.rect(x, top, size - 10., height), 13., c.raised, 1.8, 1.2);
             d.label(x + 13., top + 19., caption, 13.4, c.text, LC);
-            d.title(
-                if cols == 1 { width - 14. } else { x + 13. },
-                top + if cols == 1 { 19. } else { 43. },
-                n,
-                17.,
-                color,
-                if cols == 1 { crate::art::RC } else { LC },
-            );
+            d.title(width - 14., top + 19., n, 17., color, crate::art::RC);
         }
-        y += (height + 7.) * (3 / cols) as f32 + 3.;
+        y += (height + 7.) * 3. + 3.;
         if m.has_direct() {
             paragraph(d, &mut y, width, "Этот трафик пойдёт вне VPN", 14.6, c.warning);
         }
@@ -769,27 +785,22 @@ impl Panel {
                 self.commit(w, v, true)
             }
         } else {
-            let stack = width < 490.;
-            let first = if stack { width } else { width * 0.39 };
             if w.button(
                 ui,
                 d,
                 "install-only",
-                d.rect(0., y, first, 43.),
+                d.rect(0., y, width, 43.),
                 if self.replace.is_some() { "Обновить" } else { "Установить" },
                 false,
             ) {
                 self.commit(w, v, false)
             }
-            if stack {
-                y += 52.;
-            }
-            let x = if stack { 0. } else { first + 12. };
+            y += 52.;
             if w.button(
                 ui,
                 d,
                 "install-active",
-                d.rect(x, y, width - x, 43.),
+                d.rect(0., y, width, 43.),
                 if self.replace.is_some() {
                     "Обновить и включить"
                 } else {
@@ -832,149 +843,77 @@ impl Panel {
         }
         y + 55.
     }
-    fn draw(&mut self, w: &mut Window, ui: &mut Ui, d: &Canvas, v: &View, screen: Rect) {
+    /// Render inside Settings' scroll area. Only the multi-line edit box
+    /// keeps its own scroll position. Other controls share the page scroll.
+    fn draw(&mut self, w: &mut Window, ui: &mut Ui, d: &Canvas, v: &View, width: f32) -> f32 {
+        let epoch = self.epoch;
         self.poll(v);
-        let span = (screen.width() / d.k - 24.).min(742.);
-        let h = (screen.height() / d.k - 42.).min(if span < 500. { 840. } else { 608. });
-        let shift = if w.settings.reduced { 0. } else { (1. - (w.pop_age * 4.4).min(1.)).powi(3) * -40. };
-        let a =
-            Canvas { o: screen.center() - vec2(span / 2., h / 2. - shift) * d.k, font: d.font.min(1.13), ..d.clone() };
-        let rect = a.rect(0., 0., span, h);
-        let c = d.c;
-        d.fill(screen, 0., alpha(BLACK, 0.68));
-        a.plate(rect, 24., c.plate, 8.);
-        let title = match self.page {
-            Page::Library => "Маршрутизация",
-            Page::Add => "Установить профиль",
-            Page::Catalog => "RoscomVPN",
-            Page::Preview => "Проверка профиля",
-            Page::Confirm(_) => "Удаление профиля",
-        };
-        if self.page != Page::Library {
-            if w.button(ui, &a, "route-back", a.rect(14., 13., 52., 39.), "‹", false) {
-                self.go(if self.page == Page::Preview && !self.cards.is_empty() && !self.existing {
-                    Page::Catalog
-                } else {
-                    Page::Library
-                });
-                return;
-            }
-        } else {
-            a.stripes(21., 24., 3, 15., if c.light { BLACK } else { YELLOW });
-        }
-        a.title(77., 33., title, if span < 475. { 16.8 } else { 22. }, c.text, LC);
-        if w.icon_button(ui, &a, "routing-close", a.rect(span - 53., 14., 37., 37.), Icon::Close, "Закрыть") {
-            self.clear();
-            w.dismiss();
-            return;
-        }
+        let mut y = 5.;
         let busy = self.pending.is_some() || self.receiver.is_some();
-        let bottom = if busy || self.error.is_some() { 80. } else { 14. };
-        let gutter = if span < 500. { 18. } else { 31. };
-        let bounds = a.rect(gutter, 67., span - 2. * gutter, h - 67. - bottom);
-        let mut front = ui.new_child(UiBuilder::new().id_salt(("routing", self.epoch)).max_rect(bounds));
-        front.set_clip_rect(bounds);
-        if busy {
-            front.disable();
+        let title = match self.page {
+            Page::Library => None,
+            Page::Add => Some("Установить профиль"),
+            Page::Catalog => Some("RoscomVPN"),
+            Page::Preview => Some("Проверка профиля"),
+            Page::Confirm(_) => Some("Удаление профиля"),
+        };
+        if let Some(title) = title {
+            if w.icon_button(ui, d, "route-back", d.rect(0., y, 36., 36.), Icon::Back, "Назад к профилям")
+                && self.back()
+            {
+                w.audio.play(Cue::Close);
+                w.clear_routing_history();
+            }
+            d.label(46., y + 18., title, 16., d.c.text, LC);
+            y += 48.;
         }
-        ScrollArea::vertical().id_salt(("profiles", self.page, self.epoch)).auto_shrink(false).show(&mut front, |ui| {
-            let d = Canvas { o: ui.max_rect().min, p: a.p.with_clip_rect(ui.clip_rect()), ..a.clone() };
-            let width = (bounds.width() / d.k - 14.).max(180.);
-            let height = match self.page {
-                Page::Add => self.add(w, ui, &d, v, width),
-                Page::Library => self.library(w, ui, &d, v, width),
-                Page::Catalog => self.catalog(w, ui, &d, v, width),
-                Page::Preview => self.details(w, ui, &d, v, width),
-                Page::Confirm(id) => self.confirm(w, ui, &d, v, width, id),
-            };
-            ui.set_height((height + 10.) * d.k);
-        });
         if busy {
-            a.label(
-                span * 0.5,
-                h - 41.,
-                if self.pending.is_some() {
-                    "Ожидание подтверждения…"
-                } else {
-                    "Проверка источника и баз…"
-                },
-                14.,
-                c.text,
-                CC,
-            );
+            let text = if self.pending.is_some() {
+                "Ожидание подтверждения…"
+            } else {
+                "Проверка источника и баз…"
+            };
+            paragraph(d, &mut y, width, text, 14., d.c.muted);
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
         } else if let Some(error) = &self.error {
-            a.wrap(gutter, h - 71., span - 2. * gutter, error, 13.2, c.warning);
+            paragraph(d, &mut y, width, error, 14., d.c.warning);
         }
+        let p = d.shift(0., y);
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .id_salt(("route-editor", self.page, self.epoch))
+                .max_rect(Rect::from_min_size(p.o, vec2(width * d.k, 0.))),
+        );
+        child.set_clip_rect(ui.clip_rect());
+        if busy {
+            child.disable();
+        }
+        y += match self.page {
+            Page::Library => self.library(w, &child, &p, v, width),
+            Page::Add => self.add(w, &mut child, &p, v, width),
+            Page::Catalog => self.catalog(w, &child, &p, v, width),
+            Page::Preview => self.details(w, &child, &p, v, width),
+            Page::Confirm(id) => self.confirm(w, &child, &p, v, width, id),
+        };
+        if self.epoch != epoch {
+            // Keep the active heading reachable when a long rules list is replaced.
+            w.panels.reveal_routing(self.page != Page::Library, ui.clip_rect().height() / d.k);
+            ui.ctx().request_repaint();
+        }
+        y
     }
 }
 
 impl Window {
-    pub fn routing_dialog(&mut self, ui: &mut Ui, d: &Canvas, v: &View, screen: Rect) {
+    pub fn routing_panel(&mut self, ui: &mut Ui, d: &Canvas, v: &View, width: f32) -> f32 {
         let mut panel = std::mem::take(&mut self.routing);
-        panel.draw(self, ui, d, v, screen);
-        if self.popup == Some(Popup::Routing) {
-            self.routing = panel;
-        }
-    }
-    pub fn route_shortcut(&mut self, ui: &Ui, d: &Canvas, v: &View, r: Rect) {
-        let t = self.hit(ui, d, "route-shortcut", r, crate::physics::Kind::Nav, "Маршрутизация");
-        let p = Canvas { o: t.rect.left_center(), ..d.clone() };
-        let width = t.rect.width() / d.k;
-        let color = if t.over() {
-            BLACK
-        } else if v.status.active_routing.is_some() {
-            d.c.accent
-        } else {
-            d.c.text
-        };
-        p.fill(t.rect, 16., if t.over() { YELLOW } else { d.c.plate });
-        p.icon(Icon::Chain, 18., 0., 16., color, t.pose.angle);
-        let available = width - 47.;
-        if crate::device_ui::split(v) {
-            let ink = if t.over() || d.c.light { BLACK } else { d.c.text };
-            if let Some(route) = &v.status.active_routing {
-                self.marquee(
-                    ui,
-                    &p,
-                    "active-profile",
-                    (36., -7.5, available),
-                    &route.label,
-                    12.3 / d.font.max(1.),
-                    ink,
-                    true,
-                    t.res.has_focus(),
-                );
-                let label = "Раздельная маршрутизация";
-                let measured = p.p.layout_no_wrap(label.into(), FontId::proportional(11.7 * p.k), ink).size().x;
-                let fit = (available * p.k / (measured + 3. * p.k)).min(1.) * 11.7;
-                p.label(36., 7.6, label, fit / d.font, ink, LC);
-            } else {
-                let size = 12.4 / d.font.max(1.);
-                p.label(36., -7.6, "Раздельная", size, ink, LC);
-                p.label(36., 7.6, "маршрутизация", size, ink, LC);
-            }
-        } else {
-            self.marquee(
-                ui,
-                &p,
-                "active-profile",
-                (36., 0., available),
-                &route_label(v),
-                12.8,
-                color,
-                true,
-                t.res.has_focus(),
-            );
-        }
-        self.tooltip(&t, format!("Маршрутизация\n{}", route_label(v)));
-        if t.clicked() {
-            self.open(Popup::Routing);
-        }
+        let height = panel.draw(self, ui, d, v, width);
+        self.routing = panel;
+        height
     }
     pub fn offer_routing(&mut self) {
         let data = std::mem::take(&mut self.input);
-        self.open(Popup::Routing);
+        self.show_section(Section::Routing);
         self.routing.clear();
         self.routing.input = data;
         self.routing.go(Page::Add);

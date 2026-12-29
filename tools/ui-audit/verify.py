@@ -1,0 +1,465 @@
+"""Verify the current run's states and hit targets. No golden screenshots."""
+import json
+import re
+import struct
+
+
+def verify(case, folder):
+    lines = (folder/'check.log').read_text(encoding="utf-8").splitlines()
+    states = {l.split()[1]: l for l in lines if l.startswith(("mark ", "shot "))}
+    expected = [l.split()[1] for l in case.read_text(encoding='utf-8').splitlines() if l.startswith(("shot ", "mark "))]
+    assert list(states) == expected, (case.stem, list(states), expected)
+
+    def state(key, *parts):
+        for part in parts:
+            assert part in states[key], (key, part, states[key])
+
+    def controls(name):
+        return (folder / f'{name}.targets').read_text(encoding="utf-8").splitlines()
+
+    def labels(key):
+        return [s.split(" ", 2)[2] for s in controls(key)]
+
+    def requires(key, *names):
+        current = labels(key)
+        for name in names:
+            assert any(line.startswith(name) for line in current), (case.stem, key, name, current)
+
+    def picture(key):
+        return (folder/f'{key}.png').read_bytes()
+
+    for name in expected:
+        # The four navigation destinations have the same baseline on every screen.
+        items = controls(name)
+        bar = [item.split(" ", 2) for item in items[-4:]]
+        assert [item[2] for item in bar] == ['Главная', 'Серверы', 'Избранное', 'Настройки'], (name, bar)
+        assert len({item[1] for item in bar}) == 1, (name, bar)
+        line = states[name]
+        if line.startswith("shot "):
+            w, h = struct.unpack('>II', picture(name)[16:24])
+            scale = float(re.search(r'ppp=([0-9.]+)', line)[1])
+            assert all(0 <= float(x) * scale < w and 0 <= float(y) * scale < h for x, y, _ in bar), name
+            assert not any(token in picture(name) for token in [b"example.invalid", b"fixture@"])
+
+    stem = case.stem
+    if stem=="power-size":
+        from PIL import Image
+        for key in ("outside","wide-outside"):
+            state(key,"state=Disconnected","modal=None")
+        for key in ("started","wide-started"):
+            state(key,"state=Connecting","modal=None")
+        for key in ("portrait","double","wide","wide-double"):
+            wide=key.startswith("wide")
+            state(key,"double="+str("double" in key).lower(),"state=Disconnected")
+            target=next(line for line in controls(key) if line.endswith(" Подключить"))
+            cx,cy=map(float,target.split()[:2])
+            with Image.open(folder/(key+".png")) as im:
+                assert im.size==((754,558) if wide else (448,926))
+                # Measure the bright outer arcs separately from the dark rim.
+                points=[(x,y) for y in range(int(cy)-115,int(cy)+116) for x in range(int(cx)-115,int(cx)+116)
+                        if min(im.getpixel((x,y))[:3])>180]
+            xs,ys=zip(*points)
+            assert abs((max(xs)+min(xs))/2-cx)<3 and abs((max(ys)+min(ys))/2-cy)<3
+            # White arc outer edges sit 112 of 119 design units from centre.
+            expected_diameter=209 if wide else 214
+            for axis in (xs,ys):
+                span=max(axis)-min(axis)+1
+                assert abs(span-expected_diameter*112/119)<=4,(key,span)
+    if stem=="window-sizes":
+        for key in ("original","returned","key-tall","restarted-tall","restored","final"):
+            state(key,"viewport=[413.0 783.0]")
+        state("first-wide","viewport=[944.0 636.0]")
+        for key in ("custom-wide","key-wide","restarted-wide","after-max"):
+            state(key,"viewport=[754.0 558.0]")
+        for key in ("original","returned","custom-wide"):
+            state(key,"section=Some(Appearance)")
+        prefs=json.loads((folder/"profile"/"ZZZvpn"/"demo.json").read_text(encoding="utf-8"))
+        assert [(prefs[k]["w"],prefs[k]["h"]) for k in ("bounds","alternate_bounds")]==[(413,783),(754,558)]
+    if stem=="scrollbars":
+        from PIL import Image
+        def thumb(key,x,y):
+            with Image.open(folder/(key+".png")) as im:
+                return [im.getpixel((x,j))[:3] for j in range(y-8,y+9)]
+        for base,held,x,y in [("hovered","held",422,202),("settings-hover","settings-held",443,148),
+                            ("light-hover","light-held",422,331)]:
+            colors=thumb(held,x,y)
+            assert all(max(c)<55 if base=="light-hover" else min(c)>215 for c in colors), (held,colors)
+            assert colors==thumb(base,x,y),held
+        assert min(thumb("dragged",422,331)[0])>215 and max(thumb("dragged",422,185)[0])<65
+    if stem=="diagnostic-view":
+        for key in ("all","diagnostics"):
+            state(key,"section=Some(Diagnostics)","modal=None")
+            items=labels(key)
+            assert "Маршрутизация" not in items[items.index("Диагностика")+1:]
+        requires("all","Маршрутизация")
+        requires("diagnostics","Скопировать команду")
+    if stem=="grouping":
+        for key in ("subscriptions","restored","favorites","quick","entry","exit","fresh"):
+            requires(key,"По подпискам","Свернуть · ⚡️ Север")
+            assert "По странам" not in labels(key)
+        for key in ("countries","favorite-countries","quick-countries","remember-session"):
+            requires(key,"По странам","Германия ·")
+            assert "По подпискам" not in labels(key)
+    if stem=="dimming":
+        import csv
+        from collections import defaultdict
+        values=defaultdict(list)
+        with (folder/'dimming.csv').open(encoding="utf-8") as file:
+            for _,_,name,page,menu in csv.reader(file):
+                values[name].append((float(page),float(menu)))
+        def check(name,index,low,high):
+            samples=[pair[index] for pair in values[name]]
+            assert samples[0]==low and samples[-1]==high, (name,samples)
+            assert len(set(samples))>=5, (name,samples)
+            assert samples==sorted(samples,reverse=low>high), (name,samples)
+        check("enter",0,0.,0.27)
+        check("leave",0,0.27,0.)
+        check("popup",0,0.,0.27)
+        check("dismiss",0,0.27,0.)
+        check("menu",1,0.,0.18)
+        check("close-menu",1,0.18,0.)
+        assert set(values["base"])=={(0.,0.)}
+        assert set(values["steady"])=={(0.27,0.)}
+        assert all(page==0.27 for page,_ in values["menu"]+values["close-menu"])
+        reverse=[page for page,_ in values["reverse"]]
+        assert reverse[0]==reverse[-1]==0. and 0.<max(reverse)<0.27
+        assert set(values["reduced"])=={(0.,0.),(0.27,0.)}
+        state('servers','page=Серверы')
+        state('home','page=Главная')
+        state('picker','modal=Some(Quick)')
+        state('final','page=Главная','modal=None')
+    if stem=="faults":
+        state("scenarios","modal=Some(Demo)")
+        for key in ("offline","lost","timeout"):
+            state(key,"state=Failed","modal=None")
+            requires(key,"Подробнее об ошибке")
+        state("explanation","modal=Some(Fault)")
+        state("diagnosis","page=Настройки","section=Some(Diagnostics)")
+        state("fault-return","modal=Some(Fault)")
+        state("choose","page=Серверы")
+    if stem=="extras":
+        state("look","section=Some(Appearance)","light=false")
+        state("day","light=true")
+        state("rotated","viewport=[944.0 636.0]","light=true","section=Some(Appearance)")
+        state("closed","section=None")
+        for key in ("add","invalid"):
+            state(key,"section=Some(Routing)","modal=None","viewport=[448.0 926.0]")
+            requires(key,"Из файла","Проверить и посмотреть")
+        state("info","modal=Some(Details(4))")
+    if stem=="reference":
+        assert controls("reference")[-1].endswith("Настройки")
+        assert struct.unpack('>II',picture('reference')[16:24])==(872,1802)
+        state("reference","state=Disconnected","double=false","B=Some(1)","mode=Tun","light=false")
+        requires("reference","Страна · Германия","Настройки TUN","Kill Switch · Выкл.")
+    if stem=="landscape":
+        state("wide","viewport=[944.0 636.0]")
+        state("pair","double=true","A=None B=Some(1)")
+        state("selected","A=Some(10) B=Some(1)")
+        requires("end","Швеция")
+        state("servers","page=Серверы")
+        state("stars","page=Избранное")
+        state("settings","page=Настройки")
+        state("back","viewport=[448.0 926.0]","A=Some(10) B=Some(1)","page=Настройки","light=true")
+    if stem=="landscape-dpi":
+        for key in expected:
+            pct=int(key.rsplit("-",1)[1])
+            state(key,f"ppp={pct/100:.2f}","A=Some(10) B=Some(1)")
+            if states[key].startswith("shot "):
+                w,h=struct.unpack('>II',picture(key)[16:24])
+                sw,sh=(696,524) if key.startswith("mini") else (944,636)
+                assert abs(w-sw*pct/100)<=1 and abs(h-sh*pct/100)<=1,(key,w,h)
+        for pct in ("100","125","150","200"):
+            state("picker-"+pct,"modal=Some(Pick(Entry))")
+            state("details-"+pct,"modal=Some(Details(1))")
+            state("star-"+pct,"page=Избранное")
+            state("routing-"+pct,"section=Some(Routing)")
+            state("folded-"+pct,"section=None")
+            state("exit-"+pct,"modal=Some(Pick(Exit))")
+    if stem=="restore-view":
+        state("restored","viewport=[944.0 636.0]","double=true")
+        state("tall","viewport=[448.0 926.0]","double=true")
+    if stem=="accordion-arrows":
+        base=controls("all-folded")
+        for group in ("Connection","Routing","Login","Zone","Diagnostics","Appearance","About"):
+            for n in range(3):
+                state(f"show-{group}-{n}",f"section=Some({group})","modal=None")
+                close=f"hide-{group}-{n}"
+                state(close,"section=None","modal=None")
+                assert controls(close)==base,(group,n)
+        assert controls("closed")==base
+    if stem in ("accordion","accordion-small"):
+        headers = ["Соединение","Маршрутизация","Автозапуск и подключение","Часовой пояс",
+                   "Диагностика","Оформление, движение и звук","О программе"]
+        base="closed" if stem=="accordion" else "small-closed"
+        for key in expected:
+            if key.endswith("-closed") or key in ("closed","small-again"):
+                state(key,"section=None","modal=None")
+                requires(key,*headers)
+                assert controls(key)==controls(base), (key,controls(key))
+                assert not any(name in labels(key) for name in
+                    ["TUN","Прокси","Светлая тема","Восстанавливать маршрут","Выйти","Часовой пояс по IP выхода"]),key
+        for key,panel in [("login","Login"),("zone","Zone"),("about","About"),("route","Routing"),("diagnostics","Diagnostics")]:
+            state(key,"section=Some("+panel+")","modal=None")
+        # Repeated clicks at the same coordinates must always close the current group.
+        for view, active in [('route',1), ('login', 2), ('zone', 3), ('diagnostics',4), ('appearance', 5), ('about', 6), ('connection', 0)]:
+            if stem=="accordion-small":
+                view={"connection":"small-open", "appearance":"small-appearance"}.get(view,view)
+            for line in controls(base):
+                if line.split(" ", 2)[2] in headers[:active+1]:
+                    assert line in controls(view), (view,line)
+        if stem=="accordion":
+            for key in ("initial","connection","reenter","shortcut"):
+                state(key,"section=Some(Connection)")
+                requires(key,"TUN","Прокси","Kill Switch")
+            state("appearance","section=Some(Appearance)")
+            requires("appearance","Светлая тема")
+            state("switch","section=Some(Login)","modal=None")
+            requires("switch","Восстанавливать маршрут")
+        else:
+            state("small-appearance","section=Some(Appearance)","light=true")
+            requires("small-appearance","Светлая тема")
+            state("small-open","section=Some(Connection)")
+            requires("small-open","TUN","Прокси")
+    if stem == "drag":
+        state('dragged','order=[102, 101, 103, 104]')
+        state('unchanged','order=[102, 101, 103, 104]')
+    if stem == "background":
+        from PIL import Image
+        def edges(key):
+            with Image.open(folder/(key+".png")) as im:
+                return [im.getpixel((x,y)) for x in [*range(6,54),*range(394,442)] for y in range(63,487) if (x-224)**2+(y-285)**2 > 228**2]
+        assert edges('moving')!=edges('moving-next')
+        assert edges('left')==edges('right')==edges('over-power')
+        assert edges('later')!=edges('left')
+    if stem == "keys":
+        state('servers','page=Серверы')
+        state('stars','page=Избранное')
+        state('settings','page=Настройки','section=Some(Connection)')
+        state('unchanged','page=Настройки','section=Some(Connection)','modal=None','viewport=[448.0 926.0]')
+        state('home','page=Главная')
+        state('starting','state=Connecting')
+        state('cancelled','state=Disconnected')
+    if stem == "journey":
+        state('partial', 'A=None B=Some(1) double=true')
+        state('ready', 'A=Some(10) B=Some(1) double=true')
+        state('swapped', 'A=Some(1) B=Some(10)')
+        state('cancelled', 'modal=None', 'A=Some(1) B=Some(10)')
+        state('returned', 'A=None B=Some(1) double=false')
+        state('restored', 'A=Some(10) B=Some(1) double=true')
+        state('connecting', 'state=Connecting')
+        state('connected', 'state=Connected')
+        state('disconnect', 'state=Disconnecting')
+        state('failed', 'state=Failed', 'modal=None')
+        state('fault', 'modal=Some(Fault)')
+        requires('german-nodes','🇩🇪 Frankfurt · Германия · ⚡️ Север','🇩🇪 Frankfurt · Германия · Орбита')
+    if stem == "parity":
+        commands = ['Сортировка', 'Фильтр по стране', 'Избранные', 'Все', 'Добавить подписку или сервер',
+                    'Убрать из избранного', 'Проверить пинг', 'Сведения о сервере', 'Проверить все серверы',
+                    'Обновить подписку', 'Управление подпиской', 'Свернуть · ⚡️ Север', '🇩🇪 Frankfurt · Германия · ⚡️ Север']
+        for key in ('servers','favorites','quick','entry','exit','city','de','russian'):
+            requires(key, *commands)
+        for key in ('details', 'favorite-detail', 'quick-detail', 'search-detail', 'entry-detail', 'exit-detail'):
+            state(key, 'modal=Some(Details(1))')
+            requires(key, 'Проверить пинг', 'Убрать из избранного', 'Управление подпиской', 'Удалить сервер')
+        for key in ('quick','entry','exit'):
+            assert controls(key) == controls(key+'-return'), key
+            requires(key+'-manage', 'Показать ссылку', 'Вернуть имя', 'Сохранить', 'Сохранить и обновить',
+                     'Happ для Windows', 'Выше', 'Ниже', 'Удалить подписку')
+        requires('protocol', 'NL Амстердам')
+    if stem == "live-edit":
+        for key in ('staged','changed-exit'):
+            state(key, 'state=Connected', 'A=None', 'staged=true')
+        state('reconnect', 'state=Connecting', 'A=Some(10) B=Some(2)')
+        for key in ('ready','browsing','sorted','manage','returned','same'):
+            state(key,'state=Connected', 'A=Some(10) B=Some(2)')
+    if stem == "scroll":
+        assert controls('after') == controls('before') == controls('after-manage')
+        requires('last', '👩🏽‍💻 Тест')
+    if stem == 'motion':
+        assert picture('quiet')==picture('quiet-next')
+        assert picture('eco')==picture('eco-next')
+        requires('starred','Убрать из избранного')
+        requires('all','Добавить в избранное')
+    if stem == "settings-keyboard":
+        for key in ("focus","reopened"):
+            state(key,"section=Some(Connection)","modal=None")
+            requires(key,"TUN","Прокси","Kill Switch")
+        state("closed","section=None","modal=None")
+        assert "TUN" not in labels("closed")
+    if stem == "settings-actions":
+        for key in ("protection","cancelled"):
+            state(key,"section=Some(Connection)","modal=None")
+        requires("protection","Отмена")
+        assert "Отмена" not in labels("cancelled")
+        state("catalog","section=Some(Routing)","modal=None")
+        requires("catalog","Назад к профилям","DEFAULT")
+        for key in ("closed","route-closed"):
+            state(key,"section=None","modal=None")
+        state("library","section=Some(Routing)","modal=None")
+        requires("library","Установить профиль")
+        assert "Назад к профилям" not in labels("library")
+        for key in ("sound","reset","reset-cancelled"):
+            state(key,"section=Some(Appearance)","modal=None")
+        requires("reset","Сбросить","Отмена")
+        assert "Отмена" not in labels("reset-cancelled")
+        state("diagnostic-shortcut","page=Настройки","section=Some(Diagnostics)","modal=None")
+        state("returned","page=Главная","modal=None")
+    if stem == "folds-retry":
+        for key in ("locked","saved","restored"):
+            state(key,"folds={101}")
+            requires(key,"Развернуть · ⚡️ Север")
+    if stem == "folds":
+        for key in ("collapsed","refreshed","favorites","search","by-country","quick","entry","exit","moved","again"):
+            state(key,"folds={101}")
+            requires(key,"Развернуть · ⚡️ Север")
+            assert not any(" · ⚡️ Север" in title and not title.startswith("Развернуть ·") for title in labels(key))
+        for key in ("moved","again","restored"):
+            state(key,"order=[102, 101, 103, 104]")
+        for key in ("hit","clear","favorite-open","restored"):
+            state(key,"folds={}")
+            requires(key,"Свернуть · ⚡️ Север")
+        requires("hit","FI Хельсинки")
+        requires("favorite-open","🇩🇪 Frankfurt")
+        assert "compact_collapsed" not in json.loads((folder/"profile"/"ZZZvpn"/"demo.json").read_text(encoding="utf-8"))
+    if stem == "profile-address-small":
+        state("small","revealed=false","viewport=[364.0 524.0]")
+        state("visible","revealed=true","viewport=[364.0 524.0]","light=true")
+        requires("small","Показать адрес")
+        requires("visible","Скрыть адрес")
+        # No scrolling is allowed after reveal. Check the visible IPv6 row
+        # including its right end above the fixed network bar.
+        from PIL import Image
+        button=next(float(line.split()[1]) for line in controls("visible") if line.endswith("Скрыть адрес"))
+        bottom=next(float(line.split()[1]) for line in controls("visible") if "Kill Switch ·" in line)-20
+        assert button+78 < bottom
+        with Image.open(folder/"visible.png") as im:
+            for x1,x2 in [(21,60),(290,330)]:
+                assert sum(1 for x in range(x1,x2) for y in range(int(button)+49,int(button)+67)
+                           if max(im.getpixel((x,y))[:3])<130) > 18
+        for key in ("renamed","reopened"):
+            requires(key,"🇸🇪 Личный узел номер два 👩🏽‍💻 · Проверка длинной строки · Швеция")
+            state(key,"B=Some(1)","rows=1","revealed=false")
+    if stem == "profile-personal":
+        for key in ("masked","masked-again","blurred","reopened-masked","renamed"):
+            requires(key,"Показать адрес","Переименовать сервер")
+            state(key,"revealed=false","modal=Some(Details(1))")
+        for key in ("revealed","hostname"):
+            requires(key,"Скрыть адрес")
+            state(key,"revealed=true")
+        for key in ("edit","unsafe"):
+            state(key,"modal=Some(RenameManual(Some(1)))","revealed=false")
+            requires(key,"Сохранить","Вернуть исходное имя","Отмена")
+            assert "Готово" not in labels(key)
+        for key in ("named","duplicate","reopened","by-group","by-node","cancelled"):
+            state(key,"B=Some(1)","rows=1","favorites={1, 3}","revealed=false")
+            requires(key,"Свернуть · ⚡️ Личные","👩🏽‍💻 Дом · Германия · ⚡️ Личные · Выбран","Переименовать группу")
+        requires("new-country","🇸🇪 Лето · Швеция · ⚡️ Личные · Выбран")
+        state("new-country","B=Some(1)","rows=1","favorites={1, 3}")
+        requires("restored","Свернуть · Мои серверы","🇩🇪 Frankfurt · Германия")
+        state("personal-folded","folds={0}","rows=2","revealed=false")
+        requires("personal-folded","Развернуть · Мои серверы")
+        requires("both","🇩🇪 Frankfurt","Резерв")
+        for key in expected:
+            assert all("192.0.2.24" not in label and "manual.invalid" not in label and "fixture" not in label for label in labels(key))
+        data=(folder/"profile"/"ZZZvpn"/"demo.json").read_text(encoding="utf-8")
+        assert not any(s in data for s in ("192.0.2.24","manual.invalid","Дом","Личные","fixture"))
+    if stem == "profile-happ":
+        state("happ-mode","groups=0 rows=0","modal=Some(Import)")
+        for key in ("added","refreshed","folded","restarted","expanded","reimported"):
+            state(key,"modal=None","client=Some(Happ)","groups=1 rows=6","content_chars=0")
+            if key in ("folded","restarted"):
+                state(key,"folds={1}")
+                requires(key,"Развернуть · ⚡️ Север · JSON")
+            else:
+                requires(key,"Свернуть · ⚡️ Север · JSON","🇩🇪 Frankfurt","🇸🇪 Стокгольм 🚀","🇯🇵 Токио")
+        state("provider-node","modal=Some(Details(2))")
+        assert not {"Переименовать сервер","Показать адрес"}.intersection(labels("provider-node"))
+        state("standard","groups=1 rows=3","client=Some(Standard)","modal=None","B=None")
+        requires("standard","Свернуть · ⚡️ Север")
+        for key in ("added","refreshed","restarted","expanded"):
+            state(key,"B=Some(2)")
+    if stem == "profile-retry":
+        for key in ("unsupported","rejected-again"):
+            state(key,"modal=Some(Import)","result=Some(true)")
+            requires(key,"Попробовать стандартный профиль","Повторить","Показать ссылку")
+        state("unsupported","groups=0 rows=0")
+        for key in ("accepted","rejected-again","preserved","updated"):
+            state(key,"groups=1 rows=3","client=Some(Standard)","B=Some(2)")
+        requires("updated","Свернуть · ⚡️ Север")
+    if stem == "profile-chain":
+        state('imported-empty','modal=Some(Pick(Entry))','A=None B=None double=true','rows=3')
+        state('first-entry','A=Some(3) B=None double=true')
+        state('entry-restart','A=Some(3) B=None double=true')
+        state('both-selected','A=Some(3) B=Some(2) double=true')
+        state('reversed','A=Some(2) B=Some(3) double=true')
+        state('only-b','A=None B=Some(3) double=false')
+        state('single-restart','A=None B=Some(3) double=false')
+        state('pair-restart','A=Some(2) B=Some(3) double=true')
+    if stem == "profile":
+        state('imported','groups=1 rows=3')
+        state('refreshed','groups=1 rows=3')
+        state('reopened','groups=1 rows=4')
+        for key in ('before-reopen','reopened','scrolling','scrolling-later'):
+            requires(key,'Свернуть · ⚡️ Север','🇩🇪 Frankfurt','🇸🇪 Стокгольм 🚀','👩🏽‍💻 Тест')
+        assert controls('before-reopen') == controls('reopened')
+        assert picture('scrolling') != picture('scrolling-later')
+        data=(folder/'profile'/'ZZZvpn'/'servers.dat').read_bytes()
+        assert all(word.encode() not in data for word in ('fixture@','Стокгольм','Север','feed.invalid'))
+    if stem == "library":
+        state('star','favorites={1, 3, 4}', 'B=Some(1)')
+        state('ping','B=Some(1)', 'token=Some(1)')
+        state('running','checked=true')
+        state('cancelled','checked=false')
+        state('reordered','order=[102, 101, 103, 104]')
+        requires('shown-link','Скрыть ссылку')
+    if stem == "compatibility":
+        for key in ('initial','rejected','same-node'):
+            state(key,'A=Some(3) B=Some(9)')
+        state('same-country','A=Some(1) B=Some(8)')
+        state('same-reversed','A=Some(8) B=Some(1)')
+    if stem == "editing":
+        state('hidden-running','checked=true')
+        requires('hidden-running','Развернуть · ⚡️ Север')
+        requires('name-saved','Свернуть · ⚡️ Переименованная подписка')
+        requires('reset-name','Свернуть · ⚡️ Север')
+        for key in ('preserved-node','preserved-feed'):
+            state(key,'groups=4 rows=10')
+    if stem == "empty":
+        state('empty-pair','A=None B=None double=true','rows=0')
+        requires('empty-picker','Добавить подписку или сервер')
+        state('return','modal=Some(Pick(Entry))')
+        state('single-pick','modal=Some(Quick)')
+    if stem == "protection":
+        state('blocked','mode=Proxy', 'state=Disconnected')
+        requires('blocked','Kill Switch · Сеть закрыта')
+        requires('guarded','Kill Switch · Вкл.')
+        requires('released','Kill Switch · Выкл.')
+    if stem == "stress":
+        state('found','rows=500')
+        requires('found','Местоположение неизвестно · Узел 498')
+        state('all','из 492', 'checked=true')
+        state('cancelled','checked=false')
+        assert any(re.fullmatch(r'minimized ms=\d{4,} frames=0', l) for l in lines)
+    if stem == 'search':
+        requires('zwj','👩🏽‍💻 Тест')
+        requires('flag','🇩🇪 Frankfurt')
+        requires('subscription','Свернуть · ⚡️ Север')
+        requires('fi','FI Хельсинки')
+        state('restored','query_chars=2')
+    if stem == 'dpi':
+        for name in expected:
+            pct = 125 if '125' in name else 150 if '150' in name else 200
+            state(name, f'ppp={pct/100:.2f}')
+            width,height = (364,524) if name.endswith('-min') else (448,926)
+            w,h=struct.unpack('>II',picture(name)[16:24])
+            assert abs(w-width*pct/100)<=1 and abs(h-height*pct/100)<=1, (name,w,h)
+    if stem.startswith('legacy-'):
+        size = '448.0 926.0' if stem == 'legacy-wide' else '364.0 524.0'
+        state('migrated', f'viewport=[{size}]', 'favorites={1, 3}')
+        prefs = json.loads((folder/'profile'/'ZZZvpn'/'demo.json').read_text(encoding='utf-8'))
+        assert all(k not in prefs for k in ('vertical','pinned','expanded'))
+        assert isinstance(prefs['bounds'],dict)
+        if stem=='legacy-wide':
+            state('restored', f'viewport=[{size}]')
+    if stem=='happ-incy':
+        requires('selected-incy','Включить','Отключить','Правила','Удалить')

@@ -1,0 +1,39 @@
+size 448 926
+wait 430
+click Серверы
+move 2 2
+wait 440
+shot subscriptions
+click По подпискам
+move 2 2
+wait 340
+shot countries
+click По странам
+mark restored
+click Избранное
+mark favorites
+click По подпискам
+mark favorite-countries
+page 0
+click Страна ·
+mark quick
+click По подпискам
+mark quick-countries
+click Назад
+click Двойной VPN
+wait 350
+click Вход ·
+mark entry
+click Назад
+click Выход ·
+mark exit
+click Назад
+page 1
+click По подпискам
+mark remember-session
+wait 420
+restart
+page 1
+wait 420
+mark fresh
+wait 290

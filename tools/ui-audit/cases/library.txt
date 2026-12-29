@@ -1,0 +1,49 @@
+size 448 926
+wait 320
+click Серверы
+move 1 1
+shot servers
+click Добавить в избранное
+mark star
+click Проверить пинг
+move 2 3
+wait 850
+shot ping
+click Проверить все
+mark running
+click Проверка ·
+mark cancelled
+click Обновить
+move 4 4
+shot updating
+wait 1080
+click Управление подпиской
+move 2 2
+shot manage
+click Показать ссылку
+move 2 2
+shot shown-link
+click Скрыть ссылку
+click Ниже
+mark reordered
+click Назад
+shot moved
+click Сведения о сервере
+move 3 3
+shot details
+click Назад
+click Сортировка
+move 3 3
+shot sort
+click Страна от А
+click Готово
+click Фильтр по стране
+move 2 2
+shot filter
+click Германия
+click Готово
+shot filtered
+click Добавить подписку
+move 2 2
+shot import
+wait 350

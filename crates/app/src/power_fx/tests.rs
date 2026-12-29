@@ -1,11 +1,7 @@
 //! Only deterministic model and egui tests. No shell, window or VPN required.
 use super::model::HZ;
 use super::*;
-use crate::{
-    accents::ButtonMotion,
-    physics::Pose,
-    theme::{LIME, ORANGE, PURE, Palette, RED},
-};
+use crate::{physics::Pose, theme::Palette};
 use eframe::egui::{Context, RawInput, Sense, pos2, vec2};
 
 fn positions(s: &Simulation) -> Vec<Vec2> {
@@ -122,16 +118,14 @@ fn idle_never_stalls_repeats_or_locks_the_lanes() {
         "idle_s=15 min_mean_step_250ms={shortest:.3} min_distance_from_first={closest:.3} cross={near_count} distinct_speeds={differences}"
     );
     assert!(shortest > 1.0 && closest > 1. && near_count > 0 && differences > 35);
-    assert_eq!(sim.offsets(), [0.; 3], "No spring drift in the original idle wave");
 }
 #[test]
-fn bounded_vertices_and_stroke_clearance_in_all_phases() {
+fn bounded_vertices_and_ribbons_in_all_phases() {
     let origin = pos2(578., 220.);
     let mut sim = Simulation::default();
     let mut longest = 0f32;
     let mut frames = 0;
     let mut vertices = 0;
-    let mut spring_peak = 0f32;
     for (mass, rate) in [(0.4, 1.8), (1., 1.), (1.8, 0.5)] {
         let mut tune = Settings { speed: rate, inertia: mass, bounce: 2., swing: 2., ..Default::default() };
         for i in 0..600 {
@@ -178,15 +172,10 @@ fn bounded_vertices_and_stroke_clearance_in_all_phases() {
                     assert!(knots[1].p.is_finite() && knots[1].v.is_finite() && knots[1].p.length() <= 76.01);
                 }
             }
-            for shift in sim.offsets() {
-                assert!(shift.abs() <= 2.201);
-                spring_peak = spring_peak.max(shift.abs());
-            }
             assert!(sim.water.waves.len() <= 3);
         }
     }
-    println!("mask_frames={frames} vertices={vertices} max_link_ratio={longest:.3} spring_peak={spring_peak:.3}");
-    assert!(spring_peak > 0.3);
+    println!("mask_frames={frames} vertices={vertices} max_link_ratio={longest:.3}");
     assert!(longest < 1.6, "unresolved stretch");
 }
 
@@ -197,17 +186,16 @@ fn damping_shortens_trails_and_oscillations() {
     sim.pulse(Kind::Press, vec2(0., 63.), &tune);
     sim.nudge(1., &tune);
     step(&mut sim, 12, motion(Some(vec2(-70., 0.))), Phase::Disconnected, &tune);
-    let at_peak = sim.offsets();
+    let at_peak = sim.water.dimple(1.).abs();
     for x in 0..12 {
         step(&mut sim, 1, motion(Some(vec2(-70. + 12. * x as f32, 0.))), Phase::Disconnected, &tune);
     }
     let longest = |s: &Simulation| s.motes.iter().map(|m| m.trail.length()).fold(0., f32::max);
     let peak = longest(&sim);
     let ghosts = sim.water.wakes.iter().filter(|w| w.intensity > 0.2).count();
-    assert!(at_peak.iter().any(|v| v.abs() > 0.05) && ghosts > 0);
+    assert!(at_peak > 0.01 && ghosts > 0);
     step(&mut sim, 300, Motion::default(), Phase::Disconnected, &tune);
     assert!(sim.water.waves.is_empty() && sim.water.wakes.iter().all(|w| w.intensity == 0.));
-    assert!(sim.offsets().iter().all(|v| v.abs() < 0.01));
     assert!(sim.water.dimple(1.).abs() < 0.001);
     println!("wake_points={ghosts} fast_max_length={peak:.3} settled_max_length={:.3}", longest(&sim));
     assert!(peak > longest(&sim));
@@ -256,7 +244,6 @@ fn pause_reduced_disabled_and_eco_are_independent() {
     let at = positions(&fx);
     step(&mut fx, 100, motion(Some(vec2(-70., 0.))), Phase::Disconnected, &s);
     assert_ne!(positions(&fx), at);
-    assert_eq!(fx.offsets(), [0.; 3]);
     assert!(fx.water.waves.is_empty());
 }
 
@@ -356,7 +343,7 @@ fn external_commands_pair_swaps_mode_changes_and_no_replay() {
 }
 
 #[test]
-fn fixed_one_step_per_frame_and_no_pointer_jump_after_rotation() {
+fn fixed_one_step_per_frame_and_no_pointer_jump_after_dpi_change() {
     let mut fx = PowerFx::default();
     let s = Settings::default();
     let bounds = Rect::from_min_size(Pos2::ZERO, vec2(1120., 700.));
@@ -367,7 +354,7 @@ fn fixed_one_step_per_frame_and_no_pointer_jump_after_rotation() {
     }
     for _ in 0..3 {
         fx.begin(41, 1. / 60., Forces::default(), true);
-        if let Some(force) = fx.prepare(false, 1., 1., bounds, o) {
+        if let Some(force) = fx.prepare(1., 1., bounds, o) {
             let pointer = Pointer {
                 pos: Some(point),
                 press: Some(point),
@@ -383,13 +370,13 @@ fn fixed_one_step_per_frame_and_no_pointer_jump_after_rotation() {
     assert_eq!(fx.sim.water.waves.len(), 1);
     let before = positions(&fx.sim);
     fx.begin(42, 0., Forces { near: vec2(99., 0.), far: Vec2::ZERO }, true);
-    let f = fx.prepare(true, 2., 0.782, bounds, pos2(224., 300.)).unwrap();
+    let f = fx.prepare(2., 0.782, bounds, pos2(224., 300.)).unwrap();
     assert_eq!(f, Vec2::ZERO);
     assert_eq!(before, positions(&fx.sim));
     assert!(fx.held.is_none());
     fx.begin(43, 1. / 60., Forces::default(), false);
     fx.begin(44, 0.3, Forces::default(), true);
-    let force = fx.prepare(true, 2., 0.782, bounds, pos2(224., 300.)).unwrap();
+    let force = fx.prepare(2., 0.782, bounds, pos2(224., 300.)).unwrap();
     fx.react(Pointer::default(), Phase::Disconnected, force, &s);
     assert_eq!(fx.sim.ticks, 2);
     assert!(fx.sim.water.waves.is_empty());
@@ -440,48 +427,4 @@ fn egui_same_frame_tap_and_popup_blocking() {
     assert!(outside.press.is_none() && outside.pos.is_none());
     let blocked = button_input(&ctx, tap(p), false);
     assert!(!blocked.enabled && blocked.press.is_none() && blocked.pos.is_none());
-}
-#[test]
-fn all_three_opaque_foreground_marks_survive_forces_and_transitions() {
-    let mut marks = ButtonMotion::default();
-    let mut fx = Simulation::default();
-    let ctx = Context::default();
-    let center = pos2(310., 190.);
-    let mut prefs = Settings::default();
-    for frame in 0..600 {
-        let phase = [Phase::Disconnected, Phase::Connecting, Phase::Connected, Phase::Disconnecting, Phase::Failed]
-            [frame / 120];
-        let ink = match phase {
-            Phase::Disconnected => PURE,
-            Phase::Connected => LIME,
-            Phase::Failed => RED,
-            _ => ORANGE,
-        };
-        if frame % 40 == 0 {
-            fx.pulse(Kind::Press, vec2(-9., 64.), &prefs);
-        }
-        prefs.reduced = (400..450).contains(&frame);
-        prefs.eco = (150..230).contains(&frame);
-        prefs.physics = frame < 520;
-        let k = [0.6, 0.782, 1., 1.4][frame % 4];
-        marks.advance(1. / 60., &prefs);
-        fx.advance(1. / 60., Motion { force: vec2(8., -6.), ..motion(Some(vec2(9., 63.))) }, phase, &prefs);
-        marks.set_power_offsets(fx.offsets());
-        let mut output = ctx.run_ui(RawInput::default(), |ui| {
-            let d = Canvas { p: ui.painter().clone(), o: center, k, c: Palette::new(false), font: 1. };
-            fx.paint(&d, phase);
-            marks.power(&d, ink);
-        });
-        output.textures_delta.clear();
-        let mut count = 0;
-        for shape in output.shapes.iter().rev().take(3) {
-            let eframe::egui::Shape::Path(p) = &shape.shape else { panic!("foreground order") };
-            assert!(p.closed && p.points.len() == 4 && p.fill == ink && ink.a() == 255);
-            let xy = (Rect::from_points(&p.points).center() - center) / k;
-            assert!((xy.x - 9. + count as f32 * 9.).abs() < 0.001);
-            assert!((xy.y - 64.).abs() < 5.06);
-            count += 1;
-        }
-        assert_eq!(count, 3);
-    }
 }

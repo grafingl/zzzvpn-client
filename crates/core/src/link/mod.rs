@@ -2,12 +2,14 @@
 
 mod hysteria2;
 mod shadowsocks;
+mod socks;
 mod transport;
 mod trojan;
 mod tuic;
 mod uri;
 mod vless;
 mod vmess;
+pub(crate) mod xray;
 
 use base64::Engine;
 use base64::alphabet;
@@ -36,7 +38,7 @@ pub enum LinkError {
     Server(#[from] ServerError),
 }
 
-const SCHEMES: [&str; 7] = ["hysteria2", "hy2", "vless", "vmess", "trojan", "ss", "tuic"];
+const SCHEMES: [&str; 9] = ["hysteria2", "hy2", "vless", "vmess", "trojan", "ss", "tuic", "socks", "socks5"];
 
 /// Находит ссылку в строке. Перед ней может стоять текст: «Германия: hy2://…».
 pub fn find(line: &str) -> Option<&str> {
@@ -57,6 +59,7 @@ pub fn parse(link: &str) -> Result<Server, LinkError> {
         "vmess" => vmess::parse(body),
         "trojan" => trojan::parse(&Uri::parse(body)?),
         "ss" => shadowsocks::parse(body),
+        "socks" | "socks5" => socks::parse(body),
         "tuic" => tuic::parse(&Uri::parse(body)?),
         _ => Err(LinkError::NotALink),
     }

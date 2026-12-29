@@ -17,6 +17,10 @@ pub struct Storage {
 }
 
 impl Storage {
+    #[cfg(test)]
+    pub(crate) fn isolated(file: PathBuf) -> Self {
+        Self { file }
+    }
     pub fn open() -> io::Result<Self> {
         let base = std::env::var_os("LOCALAPPDATA").ok_or(io::ErrorKind::NotFound)?;
         let folder = PathBuf::from(base).join(APP_NAME);
@@ -50,6 +54,15 @@ impl Storage {
 
     pub fn load(&self) -> io::Result<Profile> {
         Ok(serde_json::from_slice(&decrypt(&fs::read(&self.file)?)?)?)
+    }
+
+    /// An unreadable profile is not a first launch. Do not retain a writer
+    /// that might replace data belonging to another Windows account.
+    pub fn load_or_empty(&self) -> io::Result<Profile> {
+        match self.load() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !self.file.try_exists()? => Ok(Profile::default()),
+            result => result,
+        }
     }
 
     /// Запись через временный файл: внезапное выключение не испортит список.
@@ -200,44 +213,58 @@ fn encrypted_routing_snapshot_is_independent_and_survives_reload() {
 }
 
 #[test]
-fn legacy_upgrade_and_device_settings_survive_reopen_without_server_changes() {
-    use zzzvpn_core::device::{Field, Mode, Rule};
+fn old_profile_keeps_route_subscriptions_and_independent_timezone() {
     let dir = std::env::temp_dir().join(format!(
-        "ZZZvpn-device-{}-{}",
+        "ZZZvpn-legacy-{}-{}",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     ));
     fs::create_dir(&dir).unwrap();
     let storage = Storage { file: dir.join("servers.dat") };
     let mut original = Profile::default();
-    original.add_servers(vec![zzzvpn_core::link::parse("trojan://synthetic@127.0.0.1:443#EXAMPLE").unwrap()]);
+    original.add_servers(vec![zzzvpn_core::link::parse("trojan://synthetic@de.invalid:443#🇩🇪 Frankfurt").unwrap()]);
+    original.add_subscription(
+        "https://synthetic.invalid/secret".into(),
+        vec![zzzvpn_core::link::parse("trojan://synthetic@se.invalid:443#🇸🇪 Стокгольм 🚀").unwrap()],
+        std::time::Duration::from_secs(3600),
+        std::time::SystemTime::now(),
+    );
+    original.rename(2, Some("⚡️ Север".into()));
+    original.set_pair(3, 1).unwrap();
     let mut old = serde_json::to_value(&original).unwrap();
-    old.as_object_mut().unwrap().remove("device");
+    old.as_object_mut().unwrap().remove("auto_zone");
+    old["device"] = serde_json::json!({"enabled":true, "ignored":true});
     fs::write(&storage.file, encrypt(&serde_json::to_vec(&old).unwrap()).unwrap()).unwrap();
     let mut upgraded = storage.load().unwrap();
     assert_eq!(upgraded, original);
-    assert!(!upgraded.device.enabled && !upgraded.device.browser_consent);
-    let list = &mut upgraded.device;
-    list.enabled = true;
-    list.browser_consent = true;
-    let profile = list.entries.get_mut(&1).unwrap();
-    profile.name = "Local-private-fixture".into();
-    profile.regions.insert("CA".into(), "fr-CA".into());
-    let mut rule = Rule::with(Mode::Manual, Field::Location);
-    rule.value = "48.20834 12.01234 4000".into();
-    profile.rules.insert(Field::Location, rule);
-    profile.rules.insert(Field::Rects, Rule::with(Mode::Round, Field::Rects));
-    profile.rules.get_mut(&Field::Date).unwrap().pinned = true;
-    list.validate().unwrap();
+    upgraded.auto_zone = false;
     storage.save(&upgraded).unwrap();
     let encrypted = fs::read(&storage.file).unwrap();
-    for text in ["Local-private-fixture", "48.20834", "synthetic", "fr-CA"] {
+    for text in ["Север", "Стокгольм", "synthetic"] {
         assert!(!encrypted.windows(text.len()).any(|x| x == text.as_bytes()));
     }
-    let mut after = Storage { file: storage.file.clone() }.load().unwrap();
+    let after = Storage { file: storage.file.clone() }.load().unwrap();
     assert_eq!(after, upgraded);
-    after.device = Default::default();
-    assert_eq!(after, original);
+    assert!(after.route().unwrap().is_double());
+    assert_eq!(after.subscriptions()[0].title(), "⚡️ Север");
+    assert!(!serde_json::to_value(after).unwrap().as_object().unwrap().contains_key("device"));
     fs::remove_file(storage.file).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn unreadable_storage_is_not_a_blank_profile() {
+    let dir = std::env::temp_dir().join(format!(
+        "ZZZvpn-read-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let store = Storage { file: dir.join("servers.dat") };
+    assert_eq!(store.load_or_empty().unwrap(), Profile::default());
+    fs::write(&store.file, b"unreadable").unwrap();
+    assert!(store.load_or_empty().is_err());
+    assert_eq!(fs::read(&store.file).unwrap(), b"unreadable");
+    fs::remove_file(store.file).unwrap();
     fs::remove_dir(dir).unwrap();
 }

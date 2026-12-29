@@ -1,0 +1,177 @@
+pair 10 1
+scale 1.2
+move 2 2
+background 0
+zoom 1.0
+wait 480
+size 944 636
+wait 560
+dark
+page 0
+wait 330
+shot wide-100
+click Вход ·
+move 2 2
+wait 230
+shot picker-100
+click Назад
+click Серверы
+move 2 2
+wait 310
+shot servers-100
+click Сведения о сервере
+mark details-100
+click Назад
+click Избранное
+mark star-100
+click Настройки
+move 2 2
+wait 340
+shot settings-100
+click Соединение
+click Маршрутизация
+move 3 3
+wait 360
+shot routing-100
+click Маршрутизация
+mark folded-100
+light
+page 0
+wait 370
+shot paper-100
+size 696 524
+wait 580
+shot mini-100
+click Выход ·
+mark exit-100
+click Назад
+zoom 1.25
+wait 480
+size 944 636
+wait 560
+dark
+page 0
+wait 330
+shot wide-125
+click Вход ·
+move 2 2
+wait 230
+shot picker-125
+click Назад
+click Серверы
+move 2 2
+wait 310
+shot servers-125
+click Сведения о сервере
+mark details-125
+click Назад
+click Избранное
+mark star-125
+click Настройки
+move 2 2
+wait 340
+shot settings-125
+click Соединение
+click Маршрутизация
+move 3 3
+wait 360
+shot routing-125
+click Маршрутизация
+mark folded-125
+light
+page 0
+wait 370
+shot paper-125
+size 696 524
+wait 580
+shot mini-125
+click Выход ·
+mark exit-125
+click Назад
+zoom 1.5
+wait 480
+size 944 636
+wait 560
+dark
+page 0
+wait 330
+shot wide-150
+click Вход ·
+move 2 2
+wait 230
+shot picker-150
+click Назад
+click Серверы
+move 2 2
+wait 310
+shot servers-150
+click Сведения о сервере
+mark details-150
+click Назад
+click Избранное
+mark star-150
+click Настройки
+move 2 2
+wait 340
+shot settings-150
+click Соединение
+click Маршрутизация
+move 3 3
+wait 360
+shot routing-150
+click Маршрутизация
+mark folded-150
+light
+page 0
+wait 370
+shot paper-150
+size 696 524
+wait 580
+shot mini-150
+click Выход ·
+mark exit-150
+click Назад
+zoom 2.0
+wait 480
+size 944 636
+wait 560
+dark
+page 0
+wait 330
+shot wide-200
+click Вход ·
+move 2 2
+wait 230
+shot picker-200
+click Назад
+click Серверы
+move 2 2
+wait 310
+shot servers-200
+click Сведения о сервере
+mark details-200
+click Назад
+click Избранное
+mark star-200
+click Настройки
+move 2 2
+wait 340
+shot settings-200
+click Соединение
+click Маршрутизация
+move 3 3
+wait 360
+shot routing-200
+click Маршрутизация
+mark folded-200
+light
+page 0
+wait 370
+shot paper-200
+size 696 524
+wait 580
+shot mini-200
+click Выход ·
+mark exit-200
+click Назад
+wait 340

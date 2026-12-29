@@ -23,7 +23,7 @@ $displayVersion=$version -replace '\.0$',''
 $dist=if($OutputDirectory){
     [IO.Path]::GetFullPath($OutputDirectory, $PWD.Path)
 }else{
-    Join-Path $PWD "dist/$version-audit"
+    Join-Path $PWD "dist/$version-windows"
 }
 $stage=Join-Path $dist ("stage-"+[guid]::NewGuid().ToString('N'))
 $files=Join-Path $stage 'files'
@@ -51,8 +51,8 @@ if($Tests){
         if($LASTEXITCODE){throw 'Network tests failed'}
         cargo test -p zzzvpn-app --locked https_profile_roundtrip -- --ignored
         if($LASTEXITCODE){throw 'HTTPS test failed'}
-        cargo test -p zzzvpn-service --locked loopback_metrics -- --ignored
-        if($LASTEXITCODE){throw 'Loopback traffic test failed'}
+        cargo test -p zzzvpn-service --locked loopback_proxy -- --ignored
+        if($LASTEXITCODE){throw 'Loopback proxy test failed'}
     }
     cargo fmt --all --check
     if($LASTEXITCODE){throw 'Formatting failed'}
@@ -66,7 +66,7 @@ if($env:CARGO_BUILD_TARGET){$target=Join-Path $target $env:CARGO_BUILD_TARGET}
 Copy-Item "$target/release/zzzvpn-app.exe" "$files/$name.exe"
 Copy-Item "$target/release/zzzvpn-service.exe" "$files/$name Service.exe"
 Copy-Item installer/mihomo-LICENSE.txt "$files/mihomo-LICENSE.txt"
-Copy-Item README.md,DEVICE.md,ASSETS.md -Destination $files
+Copy-Item README.md,ASSETS.md -Destination $files
 $licenses=New-Item "$files/licenses" -ItemType Directory
 Copy-Item crates/app/assets/audio/*.txt,crates/app/assets/fonts/*.txt,crates/app/assets/flags-MIT.txt -Destination $licenses
 "mihomo $coreVersion (unmodified) https://github.com/MetaCubeX/mihomo/tree/$coreVersion" | Set-Content "$files/mihomo-SOURCE.txt"
@@ -88,15 +88,12 @@ try{
     $env:ZZZVPN_PACKAGE=$priorPayload
     $env:ZZZVPN_HELPER=$priorHelper
 }
-cargo build --locked --release -p zzzvpn-app --features demo-only
-if($LASTEXITCODE){throw 'Demo build failed'}
-Copy-Item "$target/release/zzzvpn-app.exe" "$stage/$name-Demo.exe"
 cargo build --release --locked --workspace
 if($LASTEXITCODE){throw 'Restore app target failed'}
 Move-Item -LiteralPath "$stage/$name-Setup.exe" -Destination "$dist/$name-Setup.exe" -Force
-Move-Item -LiteralPath "$stage/$name-Demo.exe" -Destination "$dist/$name-Demo.exe" -Force
+Copy-Item -LiteralPath "$files/$name.exe" -Destination "$dist/$name.exe" -Force
 $resolved=(Resolve-Path -LiteralPath $stage).Path
 if(([IO.Path]::GetDirectoryName($resolved) -eq $dist) -and ([IO.Path]::GetFileName($resolved) -match '^stage-[0-9a-f]{32}$')){
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }
-Get-FileHash "$dist/$name-Setup.exe","$dist/$name-Demo.exe" | Format-Table -AutoSize
+Get-FileHash "$dist/$name-Setup.exe","$dist/$name.exe" | Format-Table -AutoSize

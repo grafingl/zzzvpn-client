@@ -1,0 +1,25 @@
+size 364 524
+wait 400
+empty
+wait 400
+shot empty-home
+click Двойной VPN
+move 4 4
+shot empty-pair
+click Вход ·
+shot empty-picker
+click 2|Добавить подписку
+move 3 3
+shot empty-import
+click Назад
+mark return
+click Назад
+click Обычный
+click Страна ·
+shot single-pick
+click Назад
+click Серверы
+shot empty-list
+click Избранное
+shot empty-stars
+wait 380

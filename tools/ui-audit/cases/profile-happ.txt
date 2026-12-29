@@ -1,0 +1,50 @@
+size 448 926
+wait 370
+page 1
+click Добавить подписку
+wait 380
+typepaste https://feed.invalid/happ
+click Happ для Windows
+move 2 2
+wait 350
+shot happ-mode
+click Добавить
+wait 570
+move 2 2
+shot added
+click Обновить подписку
+wait 480
+mark refreshed
+click Сведения о сервере
+mark provider-node
+click Назад
+click Свернуть · ⚡️ Север · JSON
+click Обновить подписку
+wait 450
+mark folded
+wait 380
+restart
+page 1
+move 2 2
+wait 350
+mark restarted
+click Развернуть · ⚡️ Север · JSON
+click Обновить подписку
+wait 520
+mark expanded
+click Добавить подписку
+wait 280
+typepaste https://feed.invalid/happ
+ctrlenter
+ctrlenterup
+wait 540
+mark standard
+click Добавить подписку
+wait 350
+typepaste https://feed.invalid/happ
+click Happ для Windows
+click Добавить
+wait 610
+move 3 3
+shot reimported
+wait 350

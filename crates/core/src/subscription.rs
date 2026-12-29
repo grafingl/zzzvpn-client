@@ -1,4 +1,4 @@
-//! Содержимое подписки: список ссылок, тот же список в base64 или YAML в формате Clash.
+//! Содержимое подписки: ссылки, Xray JSON, Clash YAML/JSON и оболочка Base64.
 
 use std::time::Duration;
 
@@ -98,10 +98,27 @@ pub fn safe_title(text: &str) -> Option<String> {
         || s.contains('@')
         || ["token=", "password=", "secret=", "authorization:", "key="].iter().any(|n| lower.contains(n))
         || s.split_whitespace().any(|t| {
-            t.parse::<std::net::IpAddr>().is_ok()
-                || t.len() >= 32
-                    && t.is_ascii()
-                    && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_+/=".contains(&b))
+            let word = t.trim_matches(|c: char| !c.is_ascii() || matches!(c, '[' | ']' | '(' | ')' | ',' | ';'));
+            let domain = |part: &str| {
+                let host = part.split(':').next().unwrap_or_default().trim_matches('.');
+                host.contains('.')
+                    && host
+                        .rsplit('.')
+                        .next()
+                        .is_some_and(|last| last.len() >= 2 && last.bytes().all(|ch| ch.is_ascii_alphabetic()))
+                    && host
+                        .split('.')
+                        .all(|label| !label.is_empty() && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+            };
+            t.parse::<std::net::SocketAddr>().is_ok()
+                || word.parse::<std::net::IpAddr>().is_ok()
+                || word.split(['=', '/', '#', '|', '@', ';', ',']).any(|s| {
+                    let s = s.trim_matches(['[', ']', '(', ')']);
+                    s.parse::<std::net::IpAddr>().is_ok() || s.parse::<std::net::SocketAddr>().is_ok() || domain(s)
+                })
+                || word.len() >= 32
+                    && word.is_ascii()
+                    && word.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_+/=".contains(&b))
         })
     {
         return None;
@@ -154,10 +171,29 @@ pub fn parse_feed(body: &str, headers: &crate::http::Headers) -> Result<Feed, No
     {
         hours = Some(h.clone());
     }
-    let mut servers = parse_links(text);
-    if servers.is_empty() {
-        servers = parse_clash(text);
-    }
+    let servers = if looks_structured(text) {
+        let cleaned = text.lines().filter(|l| !l.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n");
+        let documents =
+            serde_json::Deserializer::from_str(cleaned.trim_start_matches('\u{feff}').trim()).into_iter::<Value>();
+        let mut result = Vec::new();
+        let mut remaining = crate::http::MAX_BODY as usize;
+        for document in documents {
+            let Ok(doc) = document else {
+                // YAML flow mappings (e.g. "{proxies: [...]}" ) are not necessarily JSON.
+                result = parse_clash(&cleaned);
+                break;
+            };
+            if doc.get("proxies").is_some() {
+                result.extend(parse_clash(&doc.to_string()));
+            } else {
+                result.extend(link::xray::extract(&doc, &mut remaining).ok_or(NoServers)?);
+            }
+        }
+        result
+    } else {
+        let links = parse_links(text);
+        if links.is_empty() { parse_clash(text) } else { links }
+    };
     if servers.is_empty() {
         return Err(NoServers);
     }
@@ -174,6 +210,16 @@ pub fn interval(header: Option<&str>) -> Duration {
         .filter(|hours| hours.is_finite() && *hours > 0.0)
         .map_or(DEFAULT_INTERVAL, |hours| HOUR.mul_f64(hours.min(24.0 * 365.0)))
         .clamp(HOUR, MAX_INTERVAL)
+}
+
+pub(crate) fn looks_structured(text: &str) -> bool {
+    text.trim_start_matches('\u{feff}')
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with('#'))
+        .is_some_and(|s| {
+            s.starts_with('{') || s.starts_with('[') && (s.len() == 1 || s[1..].trim_start().starts_with(['{', '"']))
+        })
 }
 
 fn parse_links(text: &str) -> Vec<Server> {
@@ -366,5 +412,22 @@ mod metadata_tests {
         for job in jobs {
             job.join().unwrap();
         }
+    }
+}
+
+#[test]
+fn attached_emoji_cannot_disguise_a_private_caption() {
+    for s in [
+        "🇩🇪192.0.2.1",
+        "🚀node.invalid:443",
+        "🔥00000000-0000-4000-8000-000000000001",
+        "server=203.0.113.1",
+        "🇩🇪token=example",
+    ] {
+        assert_eq!(safe_title(s), None, "{s}");
+    }
+    for s in ["⚡️ Север", "👩🏽‍💻 Тест", "🇸🇪 Стокгольм 🚀", "🇩🇪 Frankfurt"]
+    {
+        assert_eq!(safe_title(s).as_deref(), Some(s));
     }
 }

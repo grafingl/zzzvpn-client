@@ -1,0 +1,9 @@
+wait 420
+shot migrated
+max 1
+wait 570
+shot maximized
+max 0
+wait 630
+shot restored
+wait 400

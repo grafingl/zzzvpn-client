@@ -1,0 +1,24 @@
+size 448 926
+wait 310
+reduced
+move 2 2
+wait 430
+shot quiet
+wait 950
+shot quiet-next
+eco
+off
+wait 430
+shot eco
+wait 730
+shot eco-next
+page 1
+search NoMatchZz000
+move 3 3
+shot search-empty
+click Очистить поиск
+click Избранные
+mark starred
+click Все
+mark all
+wait 340

@@ -12,7 +12,7 @@ getrandom = { version = "0.3", features = ["std"] }
 sha2 = "0.10"
 ureq = { version = "3", default-features = false, features = ["json"] }
 windows-service = "0.8"
-windows = { version = "0.62", features = ["Foundation_Metadata","Win32_System_WinRT","Win32_Storage_Packaging_Appx","Win32_UI_Shell","Win32_System_Com","Win32_System_Com_StructuredStorage","Win32_Storage_FileSystem","Win32_Foundation"] }
+windows = { version = "0.62", features = ["Win32_UI_Shell","Win32_System_Com","Win32_System_Com_StructuredStorage","Win32_Storage_FileSystem","Win32_Foundation"] }
 windows-sys = { workspace = true, features = [
     "Win32_Globalization","Win32_Security_Cryptography","Win32_Foundation","Win32_System_Diagnostics_ToolHelp","Win32_System_Com",
     "Win32_NetworkManagement_IpHelper",

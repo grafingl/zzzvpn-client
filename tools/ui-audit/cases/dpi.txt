@@ -1,38 +1,72 @@
-reset
+zoom 1.25
+wait 500
+size 364 524
+wait 580
+pair 10 1
 scale 1.2
+shot dark125-min
+page 1
+shot servers125-min
+page 3
+shot settings125-min
+light
+wait 200
+page 0
+shot light125-min
+size 448 926
+wait 650
+shot light125
+dark
+shot dark125
 zoom 1.5
-wait 1200
-shot dpi-home
-pair 1 3
+wait 490
+size 448 926
 wait 670
-shot dpi-double
+shot dark150
+page 3
+shot settings150
+light
+page 0
+shot light150
+size 364 524
+wait 600
+shot light150-min
 top
-wait 476
-shot dpi-entry
-edge
-wait 446
-shot dpi-exit
+shot input150-min
 close
 page 1
-wait 649
-shot dpi-servers
-portrait
-wait 949
-shot dpi-tall
+shot servers150-min
+page 3
+shot settings150-min
+dark
 page 0
-wait 646
-shot dpi-thome
-modal import
-wait 593
-shot dpi-import
-close
+shot dark150-min
+wait 340
+
+zoom 2
+wait 520
+size 448 926
+wait 640
+shot dark200
+page 1
+shot servers200
+page 3
+shot settings200
 light
-wait 371
-route 0
-wait 505
-shot dpi-happ
+wait 280
+page 0
+shot light200
+size 364 524
+wait 590
+shot light200-min
+top
+shot input200-min
 close
-page 4
-wait 638
-shot dpi-prefs
-wait 350
+page 1
+shot servers200-min
+page 3
+shot settings200-min
+dark
+page 0
+shot dark200-min
+wait 370

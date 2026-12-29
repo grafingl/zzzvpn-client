@@ -5,13 +5,14 @@ pub type Ink = Color32;
 pub const fn rgb(v: u32) -> Ink {
     Ink::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
-pub const BLACK: Ink = rgb(0x0b0b0d);
+pub const BLACK: Ink = rgb(0x050506);
 pub const PURE: Ink = rgb(0xffffff);
 pub const LIME: Ink = rgb(0xb2ff00);
-pub const WHITE: Ink = rgb(0xfaf9f4);
-pub const YELLOW: Ink = rgb(0xf4ff00);
-pub const ORANGE: Ink = rgb(0xff8400);
-pub const RED: Ink = rgb(0xff3443);
+pub const WHITE: Ink = rgb(0xf9f8f9);
+pub const YELLOW: Ink = rgb(0xfff405);
+pub const CORAL: Ink = rgb(0xf86c59);
+pub const ORANGE: Ink = rgb(0xff8a16);
+pub const RED: Ink = rgb(0xff4851);
 pub fn alpha(c: Ink, t: f32) -> Ink {
     c.gamma_multiply(t.clamp(0., 1.))
 }
@@ -33,28 +34,28 @@ impl Palette {
         if light {
             Self {
                 light,
-                bg: rgb(0xf8f7f4),
-                plate: rgb(0xfffefb),
-                raised: rgb(0xecebe6),
-                edge: rgb(0xd0cec7),
-                text: rgb(0x111113),
-                muted: rgb(0x5c5b5c),
+                bg: rgb(0xf6f5f2),
+                plate: rgb(0xfffefd),
+                raised: rgb(0xeae8e6),
+                edge: rgb(0xb5b3b0),
+                text: rgb(0x100f12),
+                muted: rgb(0x525056),
                 green: rgb(0x85cb00),
-                accent: rgb(0xf9d900),
+                accent: rgb(0xd8b900),
                 warning: rgb(0xc1192b),
             }
         } else {
             Self {
                 light,
-                bg: rgb(0x101012),
-                plate: rgb(0x202023),
-                raised: rgb(0x303035),
-                edge: rgb(0x424246),
+                bg: rgb(0x0d0c0e),
+                plate: rgb(0x1d1c1e),
+                raised: rgb(0x2a292c),
+                edge: rgb(0x4a474e),
                 text: WHITE,
-                muted: rgb(0xafafb4),
+                muted: rgb(0xb9b6bb),
                 green: rgb(0xafff00),
                 accent: YELLOW,
-                warning: rgb(0xff5360),
+                warning: rgb(0xff7060),
             }
         }
     }
@@ -65,7 +66,9 @@ pub fn install(ctx: &Context) {
     for (name, data, weight) in [
         ("speed", include_bytes!("../assets/fonts/russoone.ttf").as_slice(), 400.),
         ("impact", include_bytes!("../assets/fonts/unbounded.ttf").as_slice(), 890.),
-        ("golos", include_bytes!("../assets/fonts/golostext.ttf").as_slice(), 580.),
+        ("golos", include_bytes!("../assets/fonts/golostext.ttf").as_slice(), 535.),
+        ("bold", include_bytes!("../assets/fonts/golostext.ttf").as_slice(), 657.),
+        ("black", include_bytes!("../assets/fonts/golostext.ttf").as_slice(), 765.),
     ] {
         let mut face = FontData::from_static(data);
         face.tweak.coords = VariationCoords::new([(b"wght", weight)]);
@@ -74,12 +77,22 @@ pub fn install(ctx: &Context) {
         f.families.insert(family, std::iter::once(name.into()).chain(fallback.clone()).collect());
     }
     ctx.set_fonts(f);
+    crate::glyphs::install(ctx);
     for theme in [Theme::Light, Theme::Dark] {
         let c = Palette::new(theme == Theme::Light);
         ctx.style_mut_of(theme, |s| {
             s.interaction.selectable_labels = false;
             s.visuals.window_fill = c.plate;
-            s.visuals.window_stroke = Stroke::new(1.5, c.edge);
+            s.visuals.window_stroke = Stroke::new(2., BLACK);
+            s.visuals.widgets.inactive.bg_fill = c.plate;
+            s.visuals.widgets.inactive.fg_stroke = Stroke::new(1.4, c.muted);
+            s.visuals.widgets.hovered.bg_fill = c.raised;
+            s.visuals.widgets.hovered.fg_stroke = Stroke::new(1.6, c.text);
+            // Floating scrollbars use this foreground while dragging. Keep
+            // the thumb at its hover contrast, independent of custom buttons.
+            s.spacing.scroll.foreground_color = true;
+            s.visuals.widgets.active.bg_fill = c.raised;
+            s.visuals.widgets.active.fg_stroke = Stroke::new(1.8, c.text);
             s.visuals.selection.bg_fill = rgb(0x776b00);
             s.visuals.override_text_color = Some(c.text);
             s.visuals.text_edit_bg_color = Some(c.raised);

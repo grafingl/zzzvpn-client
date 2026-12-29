@@ -25,6 +25,11 @@ pub enum ImportError {
 /// Одна испорченная строка не мешает добавить остальные; ошибка — только если не подошла ни одна.
 pub fn recognize(text: &str) -> Result<Import, ImportError> {
     let mut import = Import::default();
+    // Embedded URLs in Xray metadata, DNS and policy fields are not subscriptions.
+    if subscription::looks_structured(text) {
+        import.servers = subscription::parse(text).map_err(|_| ImportError::Nothing)?;
+        return Ok(import);
+    }
     let mut problem = None;
     for line in text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')) {
         if let Some(link) = link::find(line) {

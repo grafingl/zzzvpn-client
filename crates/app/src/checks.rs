@@ -1,8 +1,9 @@
 //! Shared, context-keyed measurements. A live connection's latency is
 //! intentionally absent here: it belongs to Status and only the active path.
 use crate::{
-    art::{CC, Canvas, Icon, LC},
+    art::{CC, Canvas, LC},
     controller::{Action, Row, View},
+    directory::Command,
     groups::Hop,
     physics::Kind,
     theme::{BLACK, ORANGE, YELLOW},
@@ -282,7 +283,7 @@ impl Window {
         } else {
             sample.map_or_else(|| "Не проверен".into(), Sample::label)
         };
-        let title = if running { "Отменить проверку" } else { "Проверить пинг" };
+        let (icon, title) = if running { Command::Stop } else { Command::Ping }.presentation();
         let t = self.hit(ui, d, ("ping", role, row.id), rect, Kind::Toggle, title);
         let p = Canvas { o: t.rect.center(), ..d.clone() };
         let w = rect.width() / d.k;
@@ -296,18 +297,23 @@ impl Window {
             d.c.muted
         };
         if t.over() {
-            p.fill(t.rect, 13., YELLOW);
+            p.fill(t.rect, 11., YELLOW);
         }
-        if running {
-            p.icon(Icon::Close, -w / 2. + 13., 0., 12., ink, 0.);
-        } else if let Some(ms) = sample.and_then(|s| s.ms(now())) {
-            p.bars(-w / 2. + 4., 0., 14., Some(ms));
+        if w < 86. {
+            if running {
+                p.icon(icon, 0., 0., 18., ink, 0.);
+            } else if let Some(ms) = sample.and_then(|s| s.ms(now())) {
+                p.label(0., 0., format!("{ms} мс"), 11.8 / d.font, ink, CC);
+            } else if sample.is_some() {
+                p.icon(icon, 0., 0., 18., if t.over() { ink } else { d.c.warning }, 0.);
+            } else {
+                p.icon(icon, 0., 0., 18., ink, 0.);
+            }
         } else {
-            p.icon(Icon::Bars, -w / 2. + 14., 0., 15., ink, 0.);
+            p.icon(icon, -w * 0.5 + 14., 0., 17., ink, 0.);
+            let size = if val.ends_with(" мс") { 14. } else { 12.2 };
+            p.label(-w * 0.5 + 29., 0., &val, size / d.font, ink, LC);
         }
-        let sz = if val.ends_with(" мс") { 14. } else { 11.3 };
-        let font = ((w - 29.) / (val.chars().count() as f32 * 0.59)).min(sz);
-        p.label(-w / 2. + 27., 0., val, font / d.font, ink, LC);
         self.tooltip(
             &t,
             format!(
@@ -333,16 +339,10 @@ impl Window {
     pub fn group_ping(&mut self, ui: &Ui, d: &Canvas, v: &View, group: Id, rect: Rect, role: Role) {
         let n = v.rows.iter().filter(|r| r.subscription.unwrap_or(0) == group).count();
         let running = self.checks.group(group);
-        let label = running.map_or_else(|| format!("Все {n}"), |(done, n)| format!("{done} из {n}"));
-        let title = if running.is_some() {
-            "Отменить проверку"
-        } else {
-            "Проверить все серверы"
-        };
+
+        let (icon, title) = if running.is_some() { Command::Stop } else { Command::Batch }.presentation();
         let t = self.hit(ui, d, ("ping-group", group), rect, Kind::Toggle, title);
         let a = Canvas { o: t.rect.center(), ..d.clone() };
-        let w = rect.width() / d.k;
-        let fill = if t.over() { YELLOW } else { d.c.plate };
         let ink = if t.over() {
             BLACK
         } else if running.is_some() {
@@ -350,9 +350,10 @@ impl Window {
         } else {
             d.c.text
         };
-        a.fill(t.rect, 12., fill);
-        a.icon(if running.is_some() { Icon::Close } else { Icon::Bars }, -w / 2. + 15., 0., 15., ink, t.pose.angle);
-        a.label(9., 0., &label, ((w - 32.) / (label.chars().count() as f32 * 0.58)).min(12.5) / d.font, ink, CC);
+        if t.over() {
+            a.fill(t.rect, 11., YELLOW);
+        }
+        a.icon(icon, 0., 0., 18., ink, 0.);
         self.tooltip(&t, format!("{title} · {n}, включая скрытые\n{}", context_label(v, role)));
         if t.clicked() {
             if running.is_some() {
@@ -373,6 +374,8 @@ mod tests {
     fn view() -> View {
         let rows = (1..=421)
             .map(|id| Row {
+                country: if id % 5 == 1 { "DE" } else { "" },
+                hop: Default::default(),
                 id,
                 version: id,
                 name: if id % 5 == 1 {

@@ -16,6 +16,18 @@ pub struct Uri {
 }
 
 impl Uri {
+    /// Keep structured fields separate. A password in JSON is a literal, even if it
+    /// contains URI syntax or an existing percent escape.
+    pub(super) fn from_fields(host: &str, port: u16, secret: &str, name: &str, query: Vec<(String, String)>) -> Self {
+        Self {
+            credentials: Some(secret.replace('%', "%25")),
+            host: host.into(),
+            port: Some(port.to_string()),
+            name: name.into(),
+            query,
+        }
+    }
+
     /// Разбирает часть ссылки после `://`.
     pub fn parse(body: &str) -> Result<Self, LinkError> {
         let (body, name) = body.split_once('#').unwrap_or((body, ""));

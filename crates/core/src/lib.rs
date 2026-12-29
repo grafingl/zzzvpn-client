@@ -2,7 +2,6 @@
 
 pub mod config;
 pub mod country;
-pub mod device;
 pub mod failure;
 pub mod geo;
 pub mod http;

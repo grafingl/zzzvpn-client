@@ -22,6 +22,13 @@ pub struct Season {
     pub starts: [u16; 8],
 }
 
+/// Windows user and interactive session that requested a system change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Owner {
+    pub sid: String,
+    pub session: u32,
+}
+
 /// Системный прокси пользователя Windows.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProxySettings {
@@ -48,11 +55,9 @@ pub struct ClockPreferences {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Journal {
     #[serde(default)]
-    pub device: Option<crate::device::journal::Ledger>,
-    #[serde(default)]
     pub zone_previous: Option<SavedTimezone>,
     #[serde(default)]
-    pub zone_owner: Option<crate::device::journal::Owner>,
+    pub zone_owner: Option<Owner>,
     #[serde(default)]
     pub proxy_previous: std::collections::BTreeMap<String, ProxySettings>,
     #[serde(default)]

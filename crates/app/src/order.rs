@@ -99,91 +99,111 @@ impl ListMode<'_> {
     }
 }
 impl Window {
-    pub fn sort_button(&mut self, ui: &Ui, d: &Canvas, scope: usize, r: Rect) {
-        let order = &self.settings.order[scope];
-        let active = order != &Order::default();
-        let text = if !active {
-            "Сортировка"
-        } else if order.sort == Sort::Original {
-            "Фильтры •"
-        } else {
-            order.sort.caption()
-        };
-        if self.button(ui, d, ("sort", scope), r, text, active) {
-            self.sort_open = Some(scope);
-            self.audio.play(crate::audio::Cue::Open);
-        }
-    }
     pub fn sort_menu(&mut self, ui: &mut Ui, d: &Canvas, v: &View, scope: usize, screen: Rect) {
         self.tip = None;
-        d.fill(screen, 0., alpha(BLACK, 0.68));
-        let k = d.k.min((screen.width() - 18.) / 393.).min((screen.height() - 20.) / 546.);
-        let a = Canvas { o: screen.center() - vec2(196., 273.) * k, k, font: d.font.min(1.09), ..d.clone() };
-        let rect = a.rect(0., 0., 392., 546.);
-        a.plate(rect, 24., d.c.plate, 7.);
-        a.stripes(24., 23., 3, 14., if d.c.light { BLACK } else { YELLOW });
-        a.title(69., 30., "Сортировка", 22., d.c.text, LC);
-        if self.icon_button(ui, &a, "sort-close", a.rect(337., 12., 38., 38.), Icon::Close, "Закрыть сортировку")
-        {
+        let filter = self.directory.filter_first;
+        let (title, icon) = if filter {
+            ("Фильтр по стране", Icon::Filter)
+        } else {
+            ("Сортировка", Icon::Sort)
+        };
+        d.icon(icon, 36., 29., 20., d.c.text, 0.);
+        d.title(64., 29., title, 21., d.c.text, LC);
+        if self.icon_button(ui, d, "filter-close", d.rect(383., 8., 40., 40.), Icon::Close, "Закрыть") {
             self.sort_open = None;
             return;
         }
         let mut order = self.settings.order[scope].clone();
-        for (i, s) in [Sort::Original, Sort::Fast, Sort::Slow, Sort::Country, Sort::Reverse].into_iter().enumerate() {
-            let (x, y, w) = if i == 0 {
-                (20., 61., 352.)
-            } else {
-                (20. + ((i - 1) % 2) as f32 * 180., 61. + i.div_ceil(2) as f32 * 45., 172.)
-            };
-            if self.button(ui, &a, ("sort-item", i), a.rect(x, y, w, 37.), s.caption(), order.sort == s) {
-                if i == 0 { order = Order::default() } else { order.sort = s }
-            }
-        }
-        order.favorites_first = self.switch(ui, &a, (23., 218., 344.), "Сначала избранные", order.favorites_first);
-        if scope == 1 {
-            a.label(23., 259., "Только избранные · этот раздел", 14., d.c.muted, LC);
-        } else {
-            order.only = self.switch(ui, &a, (23., 259., 344.), "Только избранные", order.only);
-        }
-        a.title(23., 302., "Страна", 16., d.c.text, LC);
-        let mut countries: BTreeMap<&str, &str> = BTreeMap::new();
-        for row in v.rows.iter() {
-            let (code, name, _) = place(row, v);
-            if code.is_empty() {
-                countries.insert("Без страны", "");
-            } else {
-                countries.insert(name, code);
-            }
-        }
-        let rect = a.rect(20., 323., 352., 141.);
-        let mut inside = ui.new_child(UiBuilder::new().id_salt("sort-countries").max_rect(rect));
-        ScrollArea::vertical().id_salt(("country", scope)).auto_shrink(false).show(&mut inside, |ui| {
-            let b = Canvas { o: ui.max_rect().min, p: a.p.with_clip_rect(ui.clip_rect()), ..a.clone() };
+        let bottom = screen.height() / d.k - 58.;
+        let bounds = d.rect(22., 66., 405., bottom - 72.);
+        let mut child = ui.new_child(UiBuilder::new().id_salt(("order", scope, filter)).max_rect(bounds));
+        child.set_clip_rect(bounds);
+        ScrollArea::vertical().id_salt(("choices", scope, filter)).auto_shrink(false).show(&mut child, |ui| {
+            let p = Canvas { o: ui.max_rect().min, p: d.p.with_clip_rect(ui.clip_rect()), ..d.clone() };
             let mut y = 0.;
-            for (i, (label, code)) in std::iter::once(("Все страны", None))
-                .chain(countries.into_iter().map(|(name, code)| (name, Some(code))))
-                .enumerate()
-            {
-                if self.button(
-                    ui,
-                    &b,
-                    ("country", i),
-                    b.rect(1., y, 332., 35.),
-                    label,
-                    order.country.as_deref() == code,
-                ) {
-                    order.country = code.map(str::to_owned);
+            if filter {
+                let mut countries = BTreeMap::new();
+                for row in v.rows.iter() {
+                    let (code, name, _) = place(row, v);
+                    countries.insert(name, code);
                 }
+                for (title, code) in std::iter::once(("Все страны", None))
+                    .chain(countries.into_iter().map(|(name, code)| (name, Some(code))))
+                {
+                    let t =
+                        self.hit(ui, &p, ("filter", code), p.rect(0., y, 391., 47.), crate::physics::Kind::Nav, title);
+                    let on = order.country.as_deref() == code;
+                    p.panel(t.rect.shrink(p.k), 13., if on || t.over() { p.c.raised } else { p.c.plate }, 1.7, 1.3);
+                    if on {
+                        p.coin(367., y + 23., 13., true);
+                    }
+                    if let Some(cc) = code.filter(|cc| !cc.is_empty()) {
+                        self.assets.flag(&p, cc, 28., y + 23., 25.);
+                    } else {
+                        p.icon(Icon::Globe, 28., y + 23., 18., p.c.muted, 0.);
+                    }
+                    self.marquee(
+                        ui,
+                        &p,
+                        ("filter-name", code),
+                        (56., y + 23., 279.),
+                        title,
+                        15.,
+                        p.c.text,
+                        false,
+                        t.res.has_focus(),
+                    );
+                    if on {
+                        p.icon(Icon::Save, 367., y + 23., 14., BLACK, 0.);
+                    }
+                    if t.clicked() {
+                        order.country = code.map(str::to_owned);
+                    }
+                    y += 51.;
+                }
+            } else {
+                for (i, s) in
+                    [Sort::Original, Sort::Fast, Sort::Slow, Sort::Country, Sort::Reverse].into_iter().enumerate()
+                {
+                    if self.button(ui, &p, ("sort", i), p.rect(2., y + 3., 389., 43.), s.caption(), order.sort == s) {
+                        order.sort = s;
+                        if s == Sort::Original {
+                            order.favorites_first = false;
+                        }
+                    }
+                    y += 53.;
+                }
+                y += 20.;
+                order.favorites_first = self.switch(ui, &p, (8., y, 374.), "Сначала избранные", order.favorites_first);
                 y += 41.;
+                p.wrap(
+                    9.,
+                    y,
+                    370.,
+                    "Порядок подписок сохраняется. Сортировка действует внутри каждой группы.",
+                    14.,
+                    d.c.muted,
+                );
+                y += 83.;
             }
-            ui.set_height(y * b.k);
+            ui.set_height((y + 8.) * p.k);
         });
-        if self.button(ui, &a, "sort-done", a.rect(20., 485., 352., 41.), "Готово", true) {
+        if self.button(ui, d, "reset-order", d.rect(22., bottom, 194., 44.), "Сбросить", false) {
+            if filter {
+                order.country = None;
+            } else {
+                order.sort = Sort::Original;
+                order.favorites_first = false;
+            }
+        }
+        if self.button(ui, d, "sort-done", d.rect(226., bottom, 198., 44.), "Готово", true) {
             self.sort_open = None;
             self.audio.play(crate::audio::Cue::Close);
         }
         if self.settings.order[scope] != order {
             self.settings.order[scope] = order;
+            self.directory.opened[scope] = None;
+            self.directory.scroll_top[scope] = true;
             self.directory.invalidate();
             self.audio.play(crate::audio::Cue::Tab);
         }

@@ -1,5 +1,4 @@
-//! This file is compiled only into the isolated, disposable demo recorder.
-//! The full client and standalone demo never include recording or input hooks.
+//! Compiled only in a temporary copy of the isolated offline recorder.
 use crate::{art::Canvas, controller::Action, theme::Ink, window::Window};
 use eframe::egui::*;
 use std::{
@@ -121,7 +120,7 @@ impl Scene {
             clock: Instant::now(),
             t: -1.,
             pressed: false,
-            cursor: pos2(384., 237.),
+            cursor: pos2(12., 304.),
             previous: -5.,
             samples: Default::default(),
             movie: std::env::var_os("QA_MOVIE").is_some(),
@@ -151,28 +150,28 @@ fn gesture(t: f64) -> (Pos2, bool, Vec2) {
     let p = interpolate(
         t,
         &[
-            (0., 388., 237.),
-            (1.50, 410., 244.),
-            (2.40, 525., 185.),
-            (2.96, 626., 221.),
-            (3.20, 693., 213.),
-            (3.50, 464., 246.),
-            (3.82, 680., 184.),
-            (4.11, 605., 247.),
-            (4.53, 485., 196.),
-            (5.04, 485., 196.),
-            (5.55, 399., 226.),
-            (6.76, 416., 178.),
-            (7.96, 409., 147.),
-            (9.13, 435., 182.),
-            (10.03, 482., 28.),
-            (12.81, 482., 28.),
-            (13.47, 721., 190.),
-            (14.63, 671., 235.),
-            (15.09, 671., 235.),
-            (15.63, 747., 252.),
-            (16.74, 745., 227.),
-            (18.5, 848., 187.),
+            (0.,15.00,304.20),
+            (1.50,39.20,311.90),
+            (2.40,165.70,247.00),
+            (2.96,276.80,286.60),
+            (3.20,350.50,277.80),
+            (3.50,98.60,314.10),
+            (3.82,336.20,245.90),
+            (4.11,253.70,315.20),
+            (4.53,121.70,259.10),
+            (5.04,121.70,259.10),
+            (5.55,27.10,292.10),
+            (6.76,45.80,239.30),
+            (7.96,38.10,205.20),
+            (9.13,66.70,243.70),
+            (10.03,244.,28.),
+            (12.81,244.,28.),
+            (13.47,381.30,252.50),
+            (14.63,326.30,302.00),
+            (15.09,326.30,302.00),
+            (15.63,409.90,320.70),
+            (16.74,407.70,293.20),
+            (18.5,433.00,249.20),
         ],
     );
     let down = (4.73..4.93).contains(&t) || (10.19..12.71).contains(&t) || (14.78..14.97).contains(&t);
@@ -214,7 +213,7 @@ impl Window {
         let (mut point, mut down, delta) = if scene.movie {
             gesture(t)
         } else if t < 15.32 {
-            (pos2(940., 190.), false, Vec2::ZERO)
+            (pos2(12., 140.), false, Vec2::ZERO)
         } else {
             gesture(t - 15.32)
         };
@@ -229,7 +228,7 @@ impl Window {
                 self.send(Action::Toggle);
             }
             if t > 33.95 {
-                point = pos2(988., 334.);
+                point = pos2(432., 321.);
                 down = false;
             }
         }
@@ -241,8 +240,7 @@ impl Window {
             v.focused = Some(true);
             v.minimized = Some(false);
         }
-        let k = if scene.movie { 1.4 } else { 1. };
-        let pos = point * k;
+        let pos = point;
         scene.cursor = pos;
         input.events.push(Event::PointerMoved(pos));
         if scene.pressed != down {
@@ -287,8 +285,7 @@ impl Window {
         layer.add(Shape::closed_line(points.to_vec(), Stroke::new(1.8, Color32::BLACK)));
     }
 }
-// Read back the actual composited wgpu pixels. The single-frame fiducials
-// are the existing three opaque marks, never injected test patterns.
+// Read back the actual composited disk, including the area below the sign.
 #[derive(Clone, Copy)]
 struct Snapshot {
     tick: u64,
@@ -299,7 +296,6 @@ struct Snapshot {
     o: Pos2,
     k: f32,
     ink: Ink,
-    ys: [f32; 3],
     shielded: bool,
 }
 fn hash(prev: &mut u64, pixel: Color32) {
@@ -323,15 +319,15 @@ impl Scene {
         if capture.t < 0. || capture.t >= if self.movie { DURATION } else { VERIFY } {
             return;
         }
-        let Snapshot { tick, t, corner: (wx, wy), mouse, down, o, k, ink, ys, shielded } = capture;
+        let Snapshot { tick, t, corner: (wx, wy), mouse, down, o, k, ink, shielded } = capture;
         let mut repeat = 0;
         let saved = self.sent;
         let [red, green, blue, _] = ink.to_array();
         let data = im.pixels();
         let mut marks = [0; 3];
         for i in 0..3 {
-            let center = o + vec2(-9. + 9. * i as f32, ys[i]) * k;
-            for y in ((center.y - k * 2.7).max(0.) as usize)..((center.y + k * 2.7).ceil() as usize).min(h) {
+            let center = o + vec2(-9. + 9. * i as f32, 64.) * k;
+            for y in ((center.y - k * 7.).max(0.) as usize)..((center.y + k * 7.).ceil() as usize).min(h) {
                 for x in ((center.x - k * 3.9).max(0.) as usize)..((center.x + k * 3.9).ceil() as usize).min(w) {
                     let pixel = data[y * w + x];
                     if red.abs_diff(pixel.r()) <= 11
@@ -351,7 +347,7 @@ impl Scene {
                     let dx = (x as f32 + 0.5 - o.x) / k;
                     let pixel = data[y * w + x];
                     let r = dx * dx + dy * dy;
-                    let sy = dy + 3.;
+                    let sy = dy - 4.2;
                     let sign = dx * dx + sy * sy;
                     if (53. * 53. ..79. * 79.).contains(&r)
                         && !(dx.abs() < 21. && dy > 51.)
@@ -390,7 +386,7 @@ static MODAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 pub fn modal(show: bool) {
     MODAL.store(show, Relaxed);
 }
-pub fn measure(d: &Canvas, ink: Ink, wave: [f32; 4], offset: [f32; 3]) {
+pub fn measure(d: &Canvas, ink: Ink) {
     let mut scene = scene();
     let t = scene.t;
     let ctx = d.p.ctx();
@@ -413,7 +409,6 @@ pub fn measure(d: &Canvas, ink: Ink, wave: [f32; 4], offset: [f32; 3]) {
         o: d.o * scale,
         k: d.k * scale,
         ink,
-        ys: std::array::from_fn(|i| 64. - 2.85 * wave[i] + offset[i]),
         shielded: MODAL.load(Relaxed),
     };
     scene.samples.insert(id, sample);

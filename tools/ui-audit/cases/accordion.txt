@@ -1,0 +1,57 @@
+size 448 926
+wait 350
+page 3
+move 2 2
+wait 250
+mark initial
+click Соединение
+move 3 3
+wait 220
+shot closed
+click Автозапуск и подключение
+mark login
+tap
+mark login-closed
+click Часовой пояс
+mark zone
+tap
+mark zone-closed
+click Оформление, движение и звук
+move 4 4
+wait 380
+shot appearance
+click Оформление, движение и звук
+move 2 2
+wait 310
+shot appearance-closed
+click О программе
+mark about
+tap
+mark about-closed
+click Соединение
+mark connection
+tap
+mark connection-closed
+click Часовой пояс
+click Автозапуск и подключение
+mark switch
+click Маршрутизация
+move 2 2
+wait 270
+shot route
+click Маршрутизация
+mark route-closed
+click Диагностика
+move 2 2
+wait 270
+shot diagnostics
+click Диагностика
+mark diagnostics-closed
+page 0
+page 3
+mark reenter
+click Соединение
+click Kill Switch ·
+mark shortcut
+move 2 2
+wait 400

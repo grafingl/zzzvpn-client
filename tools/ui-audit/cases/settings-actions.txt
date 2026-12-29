@@ -1,0 +1,43 @@
+size 448 926
+wait 370
+page 3
+click Kill Switch
+mark protection
+click Отмена
+mark cancelled
+click Соединение
+click Маршрутизация
+click RoscomVPN
+wait 470
+mark catalog
+click Маршрутизация
+mark route-closed
+click Маршрутизация
+mark library
+click Маршрутизация
+click Оформление
+move 130 555
+scroll -2400
+wait 950
+move 3 3
+mark sound
+click Сбросить настройки
+move 160 550
+scroll -740
+wait 820
+move 3 3
+shot reset
+click Отмена
+wait 330
+mark reset-cancelled
+move 162 521
+scroll 2900
+wait 950
+click Оформление
+mark closed
+page 0
+click Сведения о подключении
+mark diagnostic-shortcut
+esc
+mark returned
+wait 470

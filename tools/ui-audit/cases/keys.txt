@@ -1,0 +1,26 @@
+size 448 926
+wait 330
+ctrl 2
+mark servers
+ctrl 3
+mark stars
+ctrl 4
+mark settings
+ctrl 5
+ctrl 6
+ctrl b
+ctrl i
+mark unchanged
+ctrl 1
+mark home
+focus-power
+wait 220
+shot focus
+key space
+keyup space
+wait 340
+mark starting
+esc
+wait 1360
+mark cancelled
+wait 400

@@ -1,0 +1,45 @@
+size 448 650
+wait 520
+page 1
+click Фильтр по стране
+wait 430
+move 422 202
+wait 590
+shot hovered
+down
+wait 450
+shot held
+swipe 422 331 330
+wait 380
+shot dragged
+up
+move 2 2
+wait 500
+shot released
+wait 340
+light
+wait 440
+move 422 331
+wait 480
+shot light-hover
+down
+wait 430
+shot light-held
+up
+move 2 2
+wait 390
+click Готово
+dark
+page 3
+click Соединение
+click Оформление
+wait 370
+move 443 148
+wait 560
+shot settings-hover
+down
+wait 390
+shot settings-held
+up
+move 1 1
+wait 350

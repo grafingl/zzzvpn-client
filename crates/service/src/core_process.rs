@@ -24,7 +24,6 @@ use windows_sys::Win32::System::JobObjects::{
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 use zzzvpn_core::config::{self, Endpoints, Mode};
 use zzzvpn_core::failure::Failure;
-use zzzvpn_core::ipc::Traffic;
 use zzzvpn_core::server::Route;
 use zzzvpn_core::{
     http, mihomo,
@@ -46,7 +45,6 @@ pub struct Core {
     child: Child,
     base: Value,
     running: Value,
-    origin: Instant,
     /// При закрытии завершает ядро, даже если службу принудительно остановили.
     _job: OwnedHandle,
     endpoints: Endpoints,
@@ -113,33 +111,11 @@ impl Core {
         if let Some(output) = child.stdout.take() {
             watch_messages(output, Arc::clone(&problem));
         }
-        Ok(Self {
-            child,
-            base: Value::Null,
-            running: Value::Null,
-            origin: Instant::now(),
-            _job: job,
-            endpoints,
-            problem,
-        })
+        Ok(Self { child, base: Value::Null, running: Value::Null, _job: job, endpoints, problem })
     }
 
     pub fn proxy_port(&self) -> u16 {
         self.endpoints.proxy_port
-    }
-
-    /// Отдельный короткий запрос не задерживает отмену и управление туннелем.
-    pub fn counters(&self) -> thread::JoinHandle<Option<Traffic>> {
-        let origin = self.origin;
-        let url = self.url("connections");
-        let auth = self.authorization();
-        thread::spawn(move || {
-            let agent = http::plain_agent(None, Duration::from_millis(650));
-            let mut answer = agent.get(url).header("Authorization", auth).call().ok()?;
-            let mut traffic: Traffic = answer.body_mut().with_config().limit(8 << 20).read_json().ok()?;
-            traffic.sample_ms = origin.elapsed().as_millis() as u64;
-            Some(traffic)
-        })
     }
 
     pub fn on_exit(&self, notify: impl FnOnce() + Send + 'static) {
@@ -379,7 +355,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 // Тест на настоящем ядре без регистрации службы, системного прокси и TUN.
 #[test]
 #[ignore = "set MIHOMO to the pinned Windows binary"]
-fn loopback_metrics() {
+fn loopback_proxy() {
     use std::io::Read;
     let exe = PathBuf::from(std::env::var_os("MIHOMO").expect("MIHOMO")).canonicalize().unwrap();
     verify(&exe).unwrap();
@@ -390,7 +366,6 @@ fn loopback_metrics() {
     let config = config::build(&server, Mode::Proxy, &endpoints).to_string();
     let mut core = Core::spawn(&exe, &config, endpoints).unwrap();
     core.wait_ready(&|| false).unwrap();
-    let initial = core.counters().join().unwrap().unwrap();
     let origin = thread::spawn(move || {
         let (mut client, _) = local.accept().unwrap();
         client.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
@@ -403,11 +378,7 @@ fn loopback_metrics() {
     let reply = http::get(&agent, &format!("http://{address}/"), "").unwrap();
     assert_eq!(reply.body.len(), 32768);
     origin.join().unwrap();
-    thread::sleep(Duration::from_millis(1050));
-    let updated = core.counters().join().unwrap().unwrap();
     core.stop();
-    assert!(updated.download_total >= initial.download_total + 32768);
-    assert!(updated.upload_total > initial.upload_total);
 }
 
 fn confirmed_rules(expected: &[Value], actual: &[Value]) -> bool {

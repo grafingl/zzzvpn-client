@@ -1,0 +1,54 @@
+size 754 558
+wait 440
+empty
+background 0
+move 2 2
+wait 380
+fade base
+wait 450
+fade enter
+click Серверы
+move 2 2
+wait 520
+mark servers
+fade steady
+click Избранное
+click Настройки
+click Серверы
+move 2 2
+wait 320
+fade menu
+click Сортировка
+move 2 2
+wait 400
+mark sort
+fade close-menu
+click Готово
+move 3 3
+wait 370
+fade leave
+click Главная
+move 2 2
+wait 510
+mark home
+fade reverse
+page 1
+page 0
+wait 430
+fade popup
+click Страна ·
+move 3 3
+wait 330
+mark picker
+fade dismiss
+click Назад
+wait 360
+fade reduced
+reduced
+page 1
+wait 220
+page 0
+wait 320
+fade end
+mark final
+wait 260

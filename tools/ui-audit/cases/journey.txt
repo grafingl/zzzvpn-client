@@ -1,0 +1,50 @@
+size 448 926
+wait 300
+click Двойной VPN
+mark partial
+click Вход ·
+click По подпискам
+shot choose-entry
+click Швеция
+move 2 2
+shot ready
+click Выход ·
+click По подпискам
+click Германия
+move 3 3
+shot german-nodes
+click 🇩🇪 Frankfurt · Германия · ⚡️
+mark pair
+click Поменять
+move 4 4
+shot swapped
+click Вход ·
+esc
+wait 200
+mark cancelled
+click Поменять
+click Обычный
+shot returned
+click Двойной VPN
+mark restored
+click Подключить
+move 3 3
+wait 540
+shot connecting
+wait 2450
+shot connected
+click Сведения о подключении
+move 3 3
+shot diagnostics
+click Назад
+click Отключить
+move 2 2
+wait 200
+shot disconnect
+wait 1150
+fault
+shot failed
+click Подробнее
+move 3 3
+shot fault
+wait 400

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZZZvpn · Сравнение главной</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e0e10;color:#faf9fa;font:16px/1.53 "Segoe UI",sans-serif}main{max-width:1160px;width:92%;margin:2rem auto 5rem}
+a{color:#fff405;text-underline-offset:4px}p{color:#bab8bc}h1{font-size:clamp(2rem,4vw,3.8rem);font-style:italic;letter-spacing:-.05em;line-height:1.04}
+.layout{display:grid;grid-template-columns:minmax(285px,445px) 1fr;gap:4vw;align-items:start}.view{position:relative;cursor:ew-resize;touch-action:pan-y;user-select:none;background:#1a191c;--pct:50%;box-shadow:0 0 0 3px #000;overflow:hidden;border-radius:12px}
+.view img{display:block;width:100%;height:auto;pointer-events:none}.view img+img{position:absolute;inset:0;clip-path:inset(0 0 0 var(--pct))}
+.view:after{content:"";position:absolute;top:0;bottom:0;left:var(--pct);width:2px;background:#ffed00;pointer-events:none}
+.view.fade img+img{opacity:var(--pct);clip-path:none}.view.fade:after{display:none}
+aside{min-width:0}label{display:flex;justify-content:space-between;font-weight:700}
+input{width:100%;accent-color:#fff405;cursor:ew-resize;margin:15px 0 20px}
+button{color:#fff;background:#222124;border:2px solid #000;border-radius:18px;font:italic 800 15px "Segoe UI",sans-serif;padding:.75em 1.4em;margin-right:.45em;cursor:pointer}
+button[aria-pressed=true]{color:black;background:#fff405}button:focus-visible,input:focus-visible{outline:2px solid #f86c59}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #39383c;text-align:left;padding:8px 6px}th{font-weight:600}thead th{color:#fff405}.table{overflow:auto}
+.links{display:flex;flex-wrap:wrap;gap:16px;margin:22px 0}
+@media(max-width:850px){.layout{grid-template-columns:1fr}.view{max-width:440px;margin:auto}td,th{font-size:13px}.controls{position:sticky;bottom:0;background:#0e0e10;padding:10px 0}}
+</style></head>
+<body><main><a href="../index.html">← Галерея ZZZvpn</a><h1>Главная в масштабе 1:1</h1>
+<p>Оба кадра имеют размер 872 × 1802. В клиенте диаметр кнопки выбран равным 80% от исходного. Подпись и элементы ниже сдвинулись вместе с ней. Для просмотра в исходном размере откройте PNG.</p>
+<div class="layout"><div class="view" id="view"><img src="reference.png" alt="Исходный эталон"><img src="client.png" alt="Кадр работающего клиента с тестовыми данными"></div>
+<aside><div class="controls"><label for="slider"><span id="a">Эталон</span><output id="percent">50%</output><span>Клиент</span></label>
+<input id="slider" type="range" min="0" max="100" value="50" aria-label="Граница сравнения">
+<button id="split" aria-pressed="true">Разделитель</button><button id="fade" aria-pressed="false">Наложение</button></div>
+<p id="note">Переместите разделитель, чтобы проверить совпадение краёв.</p>
+<div class="links"><a href="side-by-side.png">Рядом</a><a href="overlay-50.png">Наложение 50%</a><a href="reference.png">Эталон</a><a href="client.png">Кадр клиента</a></div>
+<h2>Измерения</h2>
+<p>Указаны координаты яркой части каждого элемента в пикселях. В каждой ячейке идут левая, верхняя, правая и нижняя границы. Порог яркости по максимальному каналу RGB превышает 105.</p>
+<div class="table"><table><thead><tr><th>Элемент</th><th>Эталон</th><th>Клиент</th></tr></thead><tbody>{areas}</tbody></table></div>
+<p>Средняя абсолютная разница составляет {error} из 255 на канал RGB. Расчёт учитывает весь кадр, включая фон и текстуры. Меньшее значение означает более близкие цвета в соответствующих пикселях.</p>
+<a href="metrics.json">Загрузить измерения</a></aside></div></main>
+<script>
+const get=id=>document.getElementById(id), v=get('view'), range=get('slider');
+function slide(){v.style.setProperty('--pct',range.value+'%');get('percent').value=range.value+'%'}
+function mode(blend){v.classList.toggle('fade',blend);range.value=50;slide();get('split').setAttribute('aria-pressed',String(!blend));get('fade').setAttribute('aria-pressed',String(blend));get('note').textContent=blend?'Ползунок задаёт непрозрачность кадра клиента поверх эталона.':'Переместите разделитель, чтобы проверить совпадение краёв.'}
+range.addEventListener('input',slide);get('fade').onclick=()=>mode(true);get('split').onclick=()=>mode(false);
+v.onpointerdown=e=>{v.setPointerCapture(e.pointerId);move(e)};v.onpointermove=e=>{if(v.hasPointerCapture(e.pointerId))move(e)};
+function move(e){const box=v.getBoundingClientRect();range.value=Math.round((e.clientX-box.left)*100/box.width);slide()}
+</script></body></html>

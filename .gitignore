@@ -5,3 +5,5 @@
 *.zzzfp
 *.zzzfp-*.new
 
+__pycache__/
+*.pyc

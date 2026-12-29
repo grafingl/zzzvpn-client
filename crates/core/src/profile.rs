@@ -38,6 +38,15 @@ pub struct Entry {
     pub id: Id,
     pub server: Server,
     pub subscription: Option<Id>,
+    // A personal label must not change the outbound, its probe version or duplicate detection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    manual_alias: Option<String>,
+}
+
+impl Entry {
+    pub fn manual_alias(&self) -> Option<&str> {
+        if self.subscription.is_none() { self.manual_alias.as_deref() } else { None }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +79,43 @@ impl Subscription {
         self.alias.clone().or_else(|| self.info.title.clone()).unwrap_or_else(|| format!("Подписка №{}", self.id))
     }
 }
+/// Keep the behaviour of existing Windows installations.
+pub fn default_auto_zone() -> bool {
+    true
+}
+
+/// Accept only the previous zone preference. No other user overrides,
+/// arbitrary zone names or adapter settings are retained or applied.
+fn read_auto_zone<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Preference {
+        Enabled(bool),
+        Legacy { enabled: bool, selected: u64, entries: HashMap<String, OldEntry> },
+        Unknown(serde::de::IgnoredAny),
+    }
+    #[derive(Deserialize)]
+    struct OldEntry {
+        rules: OldRules,
+    }
+    #[derive(Deserialize)]
+    struct OldRules {
+        zone: Option<OldZone>,
+    }
+    #[derive(Deserialize)]
+    struct OldZone {
+        mode: String,
+    }
+    Ok(match Preference::deserialize(d)? {
+        Preference::Enabled(on) => on,
+        Preference::Legacy { enabled: true, selected, entries } => entries
+            .get(&selected.to_string())
+            .and_then(|r| r.rules.zone.as_ref())
+            .is_some_and(|zone| zone.mode == "exit"),
+        _ => default_auto_zone(),
+    })
+}
+
 impl Default for Profile {
     fn default() -> Self {
         Self {
@@ -80,9 +126,11 @@ impl Default for Profile {
             double: false,
             entries: vec![],
             subscriptions: vec![],
+            manual_name: None,
             last_id: 0,
             routing: Default::default(),
-            device: Default::default(),
+            auto_zone: default_auto_zone(),
+            last_pair: None,
         }
     }
 }
@@ -95,8 +143,10 @@ fn fresh_profile_has_no_route_or_subscriptions() {
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
+    #[serde(default = "default_auto_zone", alias = "device", deserialize_with = "read_auto_zone")]
+    pub auto_zone: bool,
     #[serde(default)]
-    pub device: crate::device::Library,
+    last_pair: Option<(Id, Id)>,
     #[serde(default)]
     pub routing: crate::routing::Library,
     pub mode: Mode,
@@ -109,6 +159,8 @@ pub struct Profile {
     pub double: bool,
     entries: Vec<Entry>,
     subscriptions: Vec<Subscription>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    manual_name: Option<String>,
     last_id: Id,
 }
 
@@ -139,10 +191,40 @@ impl Profile {
     pub fn set_pair(&mut self, a: Id, b: Id) -> Result<(), RouteError> {
         let entry = self.get(a).ok_or(RouteError::MissingEntry)?;
         let exit = self.get(b).ok_or(RouteError::MissingExit)?;
-        Route::double(entry.server.clone(), exit.server.clone())?;
+        Route::check(&entry.server, &exit.server)?;
         self.double = true;
+        self.last_pair = Some((a, b));
         self.entry = Some(a);
         self.selected = Some(b);
+        Ok(())
+    }
+    /// A saved entry only belongs to the exit it was selected with.
+    pub fn matching_pair(&self) -> Option<(Id, Id)> {
+        let b = self.selected()?.id;
+        let (a, saved_b) = self.last_pair.or_else(|| Some((self.entry?, b)))?;
+        (b == saved_b && Route::check(&self.get(a)?.server, &self.get(b)?.server).is_ok()).then_some((a, b))
+    }
+    pub fn single(&mut self) {
+        if self.double && self.route().is_ok() {
+            self.last_pair = self.entry.zip(self.selected);
+        }
+        self.double = false;
+        self.entry = None;
+    }
+    /// Incomplete chains can be saved but are never valid connection requests.
+    pub fn draft(&mut self, a: Option<Id>, b: Option<Id>) -> Result<(), RouteError> {
+        if let (Some(a), Some(b)) = (a, b) {
+            return self.set_pair(a, b);
+        }
+        if a.is_some_and(|id| self.get(id).is_none()) {
+            return Err(RouteError::MissingEntry);
+        }
+        if b.is_some_and(|id| self.get(id).is_none()) {
+            return Err(RouteError::MissingExit);
+        }
+        self.double = true;
+        self.entry = a;
+        self.selected = b;
         Ok(())
     }
     /// Move only the subscription record. Entry IDs, row order and hops are unchanged.
@@ -154,6 +236,34 @@ impl Profile {
             sub.alias = title.as_deref().and_then(crate::subscription::safe_title);
         }
     }
+    /// None selects the personal group. Provider entries always keep their provider names.
+    pub fn manual_alias(&self, id: Option<Id>) -> Option<&str> {
+        match id {
+            Some(id) => self.get(id)?.manual_alias(),
+            None => self.manual_name.as_deref(),
+        }
+    }
+
+    pub fn rename_manual(&mut self, id: Option<Id>, name: Option<String>) -> bool {
+        let name = match name {
+            Some(value) => {
+                let Some(title) = crate::subscription::safe_title(&value) else { return false };
+                Some(title)
+            }
+            None => None,
+        };
+        match id {
+            None => self.manual_name = name,
+            Some(id) => {
+                let Some(entry) = self.entries.iter_mut().find(|e| e.id == id && e.subscription.is_none()) else {
+                    return false;
+                };
+                entry.manual_alias = name;
+            }
+        }
+        true
+    }
+
     pub fn set_client(&mut self, id: Id, client: Client) {
         if let Some(sub) = self.subscriptions.iter_mut().find(|s| s.id == id) {
             sub.client = client;
@@ -289,6 +399,7 @@ impl Profile {
                 id: known.unwrap_or_else(|| self.next_id()),
                 server,
                 subscription: Some(id),
+                manual_alias: None,
             })
             .collect::<Vec<_>>();
         let position = position.unwrap_or(kept.len()).min(kept.len());
@@ -298,6 +409,9 @@ impl Profile {
     }
 
     fn prune_selection(&mut self) {
+        if self.last_pair.is_some_and(|(a, b)| self.get(a).is_none() || self.get(b).is_none()) {
+            self.last_pair = None;
+        }
         if self.selected().is_none() {
             self.selected = None;
         }
@@ -354,7 +468,7 @@ impl Profile {
 
     fn push(&mut self, server: Server, subscription: Option<Id>) -> Id {
         let id = self.next_id();
-        self.entries.push(Entry { id, server, subscription });
+        self.entries.push(Entry { id, server, subscription, manual_alias: None });
         id
     }
 
@@ -508,6 +622,39 @@ mod identity_tests {
         .unwrap()
     }
     #[test]
+    fn personal_labels_survive_reopening_without_changing_the_route_or_credentials() {
+        let mut p = Profile::default();
+        let node = server("a.invalid", "🇩🇪 Frankfurt");
+        p.add_servers(vec![node.clone(), server("b.invalid", "Резерв")]);
+        let id = p.entries()[0].id;
+        let second = p.entries()[1].id;
+        let legacy = serde_json::to_value(&p).unwrap();
+        assert!(legacy.get("manual_name").is_none() && legacy["entries"][0].get("manual_alias").is_none());
+        let mut p: Profile = serde_json::from_value(legacy).unwrap();
+        p.set_pair(id, second).unwrap();
+        let route = p.route().unwrap();
+        assert!(p.rename_manual(None, Some("  ⚡️ Личные  ".into())));
+        assert!(p.rename_manual(Some(id), Some("👩🏽‍💻 Дом".into())));
+        assert!(!p.rename_manual(Some(id), Some("https://private.invalid/key".into())));
+        assert!(!p.rename_manual(Some(id), Some("  ".into())));
+        assert!(!p.rename_manual(Some(800), Some("Чужой".into())));
+        let mut p: Profile = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        assert_eq!(p.manual_alias(None), Some("⚡️ Личные"));
+        assert_eq!(p.get(id).unwrap().manual_alias(), Some("👩🏽‍💻 Дом"));
+        assert_eq!(p.matching_pair(), Some((id, second)));
+        assert_eq!(p.route().unwrap(), route);
+        p.add_servers(vec![node]);
+        assert_eq!(p.entries().len(), 2);
+        assert_eq!(p.manual_alias(Some(id)), Some("👩🏽‍💻 Дом"));
+        let foreign = p.push(server("f.invalid", "Север"), Some(100));
+        assert!(!p.rename_manual(Some(foreign), Some("Скрыть".into())));
+        assert!(p.rename_manual(Some(id), None));
+        assert_eq!(p.get(id).unwrap().server.name(), "🇩🇪 Frankfurt");
+        assert!(p.rename_manual(None, None));
+        assert!(p.manual_alias(None).is_none());
+    }
+
+    #[test]
     fn stable_groups_no_implicit_replacement() {
         let mut p = Profile::default();
         let now = SystemTime::UNIX_EPOCH;
@@ -576,5 +723,53 @@ mod identity_tests {
         assert_eq!(Route::double(a, alias).unwrap_err(), RouteError::Same);
         let a = server("127.0.0.1", "A");
         assert_eq!(Route::double(a, server("::ffff:127.0.0.1", "Alias")).unwrap_err(), RouteError::Same);
+    }
+}
+
+#[test]
+fn only_restore_a_matching_valid_pair_and_never_promote_a_draft() {
+    let mut p = Profile::default();
+    p.draft(None, None).unwrap();
+    p.add_servers(
+        ["se", "de", "fr"]
+            .into_iter()
+            .map(|name| crate::link::parse(&format!("trojan://synthetic@{name}.invalid:443#{name}")).unwrap())
+            .collect(),
+    );
+    assert!(p.route().is_err() && p.selected().is_none());
+    p.draft(Some(1), None).unwrap();
+    assert!(p.route().is_err());
+    p.set_pair(1, 2).unwrap();
+    let before = p.clone();
+    assert!(p.set_pair(1, 1).is_err());
+    assert_eq!(p, before);
+    p.single();
+    assert_eq!(p.selected().unwrap().id, 2);
+    let mut p: Profile = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+    assert_eq!(p.matching_pair(), Some((1, 2)));
+    p.select(3);
+    assert_eq!(p.matching_pair(), None);
+    p.select(2);
+    assert_eq!(p.matching_pair(), Some((1, 2)));
+    p.remove_server(1);
+    assert_eq!(p.matching_pair(), None);
+    p.draft(None, Some(2)).unwrap();
+    assert!(p.route().is_err());
+    assert!(p.double);
+}
+
+#[test]
+fn keep_only_the_previous_opt_in_to_the_exit_zone() {
+    for (enabled, mode, expected) in
+        [(true, "keep", false), (true, "manual", false), (true, "exit", true), (false, "keep", true)]
+    {
+        let mut old = serde_json::to_value(Profile::default()).unwrap();
+        old.as_object_mut().unwrap().remove("auto_zone");
+        old["device"] = serde_json::json!({"selected":4,"enabled":enabled,"entries":{"4":{"name":"old","rules":{"zone":{"mode":mode,"value":"UTC"},"other":{"value":"ignored"}}}}});
+        let p: Profile = serde_json::from_value(old).unwrap();
+        assert_eq!(p.auto_zone, expected, "{mode}");
+        let saved = serde_json::to_value(p).unwrap();
+        assert_eq!(saved["auto_zone"], expected);
+        assert!(saved.get("device").is_none());
     }
 }

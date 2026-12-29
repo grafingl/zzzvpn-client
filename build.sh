@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Собирает установщик dist/<версия>-audit/<название>-Setup.exe. Нужны Rust, NSIS, curl и unzip.
+# Собирает установщик dist/<версия>-windows/<название>-Setup.exe. Нужны Rust, NSIS, curl и unzip.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -22,7 +22,7 @@ CORE_SHA256="$(constant mihomo EXE_SHA256)"
 APP_VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)"
 
 DISPLAY_VERSION="${APP_VERSION%.0}"
-DIST="dist/$APP_VERSION-audit"
+DIST="dist/$APP_VERSION-windows"
 mkdir -p "$DIST" dist/cache
 STAGE="$(mktemp -d "$DIST/stage-XXXXXXXX")"
 FILES="$STAGE/files"
@@ -37,7 +37,7 @@ echo "$CORE_SHA256  $FILES/mihomo.exe" | sha256sum --check --quiet
 
 cargo build --release --locked --target "$TARGET"
 cp "target/$TARGET/release/zzzvpn-app.exe" "$FILES/$APP_NAME.exe"
-cp ASSETS.md README.md DEVICE.md "$FILES/"
+cp ASSETS.md README.md "$FILES/"
 cp crates/app/assets/audio/*.txt crates/app/assets/fonts/*.txt crates/app/assets/flags-MIT.txt "$FILES/licenses/"
 cp "target/$TARGET/release/zzzvpn-service.exe" "$FILES/$APP_NAME Service.exe"
 {
@@ -57,10 +57,9 @@ PAYLOAD="$PWD/$STAGE/engine.exe"
 if command -v cygpath >/dev/null; then PAYLOAD="$(cygpath -aw "$PAYLOAD")"; fi
 ZZZVPN_PACKAGE="$PAYLOAD" cargo build --locked --release --target "$TARGET" -p zzzvpn-app --features installer
 cp "target/$TARGET/release/zzzvpn-app.exe" "$STAGE/$APP_NAME-Setup.exe"
-cargo build --locked --release --target "$TARGET" -p zzzvpn-app --features demo-only
-cp "target/$TARGET/release/zzzvpn-app.exe" "$STAGE/$APP_NAME-Demo.exe"
 cargo build --locked --release --workspace --target "$TARGET"
-mv "$STAGE/$APP_NAME-Setup.exe" "$STAGE/$APP_NAME-Demo.exe" "$DIST/"
+mv "$STAGE/$APP_NAME-Setup.exe" "$DIST/"
+cp "$FILES/$APP_NAME.exe" "$DIST/"
 rm -rf -- "$STAGE"
-sha256sum "$DIST/$APP_NAME-Setup.exe" "$DIST/$APP_NAME-Demo.exe"
+sha256sum "$DIST/$APP_NAME-Setup.exe" "$DIST/$APP_NAME.exe"
 echo "Готово $DIST"

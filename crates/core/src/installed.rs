@@ -32,7 +32,7 @@ pub const APP_FILES: &[&str] = &[
     "Uninstall.exe",
     "mihomo.exe",
     "README.md",
-    "DEVICE.md",
+    "DEVICE.md", // Optional legacy manual, removed only from a verified older installation.
     "ASSETS.md",
     "mihomo-LICENSE.txt",
     "mihomo-SOURCE.txt",

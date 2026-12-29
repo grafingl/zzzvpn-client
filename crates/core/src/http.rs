@@ -7,7 +7,7 @@ use std::time::Duration;
 use ureq::Agent;
 use ureq::tls::{Certificate, RootCerts, TlsConfig};
 
-const MAX_BODY: u64 = 10 << 20;
+pub(crate) const MAX_BODY: u64 = 10 << 20;
 
 /// Удостоверяющие центры: список Mozilla и те, которым доверяет эта Windows.
 /// Вторые нужны, если защищённый трафик проверяет антивирус.

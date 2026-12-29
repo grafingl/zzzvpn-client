@@ -8,7 +8,7 @@ pub fn parse(body: &str) -> Result<Server, LinkError> {
     let encoded = body.split(['#', '?']).next().unwrap_or_default();
     match decode_base64_text(encoded).and_then(|text| serde_json::from_str(&text).ok()) {
         Some(Value::Object(fields)) => parse_v2rayn(&fields),
-        _ => parse_uri(&Uri::parse(body)?),
+        _ => parse_uri(&Uri::parse(body)?, 0),
     }
 }
 
@@ -62,13 +62,13 @@ fn parse_v2rayn(fields: &Map<String, Value>) -> Result<Server, LinkError> {
 }
 
 /// Ссылка в стиле `vless://`: формат Xray.
-fn parse_uri(uri: &Uri) -> Result<Server, LinkError> {
+pub(super) fn parse_uri(uri: &Uri, alter_id: u32) -> Result<Server, LinkError> {
     let mut options = Map::new();
     options.insert("type".into(), json!("vmess"));
     options.insert("server".into(), json!(uri.host));
     options.insert("port".into(), json!(uri.port));
     options.insert("uuid".into(), json!(uri.secret()?));
-    options.insert("alterId".into(), json!(0));
+    options.insert("alterId".into(), json!(alter_id));
     options.insert("cipher".into(), json!(uri.get("encryption").unwrap_or("auto")));
     options.insert("udp".into(), json!(true));
     transport::udp_encoding(uri, &mut options);

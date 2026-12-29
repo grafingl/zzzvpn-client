@@ -98,6 +98,19 @@ impl Server {
     }
 }
 
+/// Only an IP literal or host name can be revealed. Never display a URL,
+/// user info, a path or a raw configuration field as an address.
+pub fn valid_host(host: &str) -> bool {
+    host.parse::<std::net::IpAddr>().is_ok()
+        || (!host.is_empty()
+            && host.len() <= 253
+            && host.split('.').all(|label| {
+                !label.is_empty()
+                    && label.len() <= 63
+                    && label.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+            }))
+}
+
 fn text<'a>(options: &'a Map<String, Value>, field: &str) -> Option<&'a str> {
     options.get(field).and_then(Value::as_str)
 }
@@ -268,6 +281,39 @@ impl Server {
     }
 }
 
+/// The UI only needs transport features and an opaque, local endpoint group.
+/// Two credentials for one host and port belong to the same group.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Hop {
+    endpoint: u64,
+    needs_udp: bool,
+    udp: bool,
+    valid_exit: bool,
+}
+impl Hop {
+    pub fn from_server(node: &Server, endpoint: u64) -> Self {
+        let host = node.endpoint().0;
+        let valid_exit = host.parse::<std::net::IpAddr>().is_ok()
+            || (host.len() <= 253
+                && host.split('.').all(|l| {
+                    !l.is_empty() && l.len() <= 63 && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                }));
+        Self { endpoint, needs_udp: node.requires_udp(), udp: node.carries_udp(), valid_exit }
+    }
+    pub fn check(self, exit: Self) -> Result<(), RouteError> {
+        if self.endpoint == exit.endpoint {
+            return Err(RouteError::Same);
+        }
+        if !exit.valid_exit {
+            return Err(RouteError::InvalidExit);
+        }
+        if exit.needs_udp && !self.udp {
+            return Err(RouteError::Udp);
+        }
+        Ok(())
+    }
+}
+
 /// Доверенная запись маршрута. Роли не зависят от порядка строк в списке.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(try_from = "RouteFields")]
@@ -307,22 +353,11 @@ impl Route {
         Self { via: None, exit }
     }
     pub fn double(entry: Server, exit: Server) -> Result<Self, RouteError> {
-        let host = exit.endpoint().0;
-        if host.parse::<std::net::IpAddr>().is_err()
-            && (host.len() > 253
-                || host.split('.').any(|l| {
-                    l.is_empty() || l.len() > 63 || !l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                }))
-        {
-            return Err(RouteError::InvalidExit);
-        }
-        if entry.same_node(&exit) {
-            return Err(RouteError::Same);
-        }
-        if exit.requires_udp() && !entry.carries_udp() {
-            return Err(RouteError::Udp);
-        }
+        Self::check(&entry, &exit)?;
         Ok(Self { via: Some(entry), exit })
+    }
+    pub fn check(entry: &Server, exit: &Server) -> Result<(), RouteError> {
+        Hop::from_server(entry, 0).check(Hop::from_server(exit, u64::from(!entry.same_node(exit))))
     }
     pub fn first(&self) -> &Server {
         self.via.as_ref().unwrap_or(&self.exit)

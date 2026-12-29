@@ -189,7 +189,7 @@ impl Native {
                 let dx = cursor.x - g.cursor.x;
                 let dy = cursor.y - g.cursor.y;
                 let mut r = g.rect;
-                let small = self.min_size.unwrap_or_else(|| crate::layout::minimum(false));
+                let small = self.min_size.unwrap_or_else(crate::layout::minimum);
                 let (minw, minh) = ((small.x * dpi).ceil() as i32, (small.y * dpi).ceil() as i32);
                 if let Some(edge) = g.edge {
                     if matches!(edge, West | NorthWest | SouthWest) {
@@ -283,7 +283,6 @@ pub enum Kind {
     Card,
     Toggle,
     Sticker,
-    Dialog,
     Text,
 }
 impl Kind {
@@ -295,7 +294,6 @@ impl Kind {
             Self::Card => (1.25, 440., 32., 0.91),
             Self::Toggle => (0.65, 660., 23., 0.77),
             Self::Sticker => (0.95, 255., 15., 1.65),
-            Self::Dialog => (1.8, 380., 37., 0.76),
             Self::Text => (0.85, 480., 29., 0.61),
         }
     }
@@ -346,9 +344,6 @@ impl World {
         if self.tick.is_multiple_of(150) {
             self.bodies.retain(|_, b| b.seen + 150 >= self.tick);
         }
-    }
-    pub fn offset(&self, id: Id) -> Vec2 {
-        self.bodies.get(&id).map_or(Vec2::ZERO, |body| vec2(body.x.x, body.y.x))
     }
     pub fn value(&mut self, id: Id, goal: f32) -> f32 {
         let sp = self.sliders.entry(id).or_insert(Spring::at(goal));

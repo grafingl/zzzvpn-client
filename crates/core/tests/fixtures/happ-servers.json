@@ -1,0 +1,75 @@
+[
+  {
+    "remarks": "🇩🇪 Frankfurt",
+    "dns": {"servers": ["https://resolver.invalid/dns-query"]},
+    "inbounds": [{"protocol": "http", "port": 8000}],
+    "routing": {"rules": [{"type": "field", "network": "tcp", "outboundTag": "direct"}]},
+    "outbounds": [
+      {
+        "tag": "proxy", "protocol": "vless",
+        "settings": {"vnext": [{
+          "address": "de.invalid", "port": "443",
+          "users": [{"id": "00000000-0000-4000-8000-000000000001", "flow": "xtls-rprx-vision", "encryption": "none"}]
+        }]},
+        "streamSettings": {
+          "network": "raw", "security": "reality",
+          "realitySettings": {
+            "serverName": "www.invalid", "fingerprint": "chrome",
+            "publicKey": "fimLkpgIbXi3Rfigp5m7t2jKodGGqqx6lneWEgbi11U", "shortId": "0123"
+          }
+        }
+      },
+      {"tag": "direct", "protocol": "freedom"},
+      {"tag": "block", "protocol": "blackhole"}
+    ]
+  },
+  {
+    "remarks": "🇸🇪 Стокгольм 🚀",
+    "outbounds": [{
+      "protocol": "trojan",
+      "settings": {"servers": [{"address": "se.invalid", "port": 443, "password": "test%21#@?/&"}]},
+      "streamSettings": {
+        "network": "ws", "wsSettings": {"headers": {"Host": "edge.invalid"}, "path": "/ws?ed=2048"},
+        "security": "tls", "tlsSettings": {"serverName": "edge.invalid", "alpn": ["http/1.1"]}
+      }
+    }]
+  },
+  {
+    "remarks": "🇳🇱 Амстердам",
+    "outbounds": [{
+      "protocol": "vmess",
+      "settings": {"vnext": [{"address": "nl.invalid", "port": 443, "users": [
+        {"id": "00000000-0000-4000-8000-000000000003", "alterId": 0, "security": "auto"}
+      ]}]},
+      "streamSettings": {
+        "network": "grpc", "grpcSettings": {"serviceName": "example"},
+        "security": "tls", "tlsSettings": {"serverName": "tls.invalid", "fingerprint": "firefox", "alpn": ["h2"]}
+      }
+    }]
+  },
+  {
+    "remarks": "🇫🇮 Хельсинки",
+    "outbounds": [{
+      "protocol": "shadowsocks",
+      "settings": {"servers": [{"address": "fi.invalid", "port": 8388, "method": "aes-256-gcm", "password": "fixture"}]}
+    }]
+  },
+  {
+    "remarks": "🇫🇷 Париж",
+    "outbounds": [{
+      "protocol": "socks",
+      "settings": {"servers": [{"address": "2001:db8::8", "port": 1080, "users": [{"user": "test", "pass": "fixture"}]}]}
+    }]
+  },
+  {
+    "remarks": "🇯🇵 Токио",
+    "outbounds": [{
+      "protocol": "vless",
+      "settings": {"address": "jp.invalid", "port": 443, "id": "00000000-0000-4000-8000-000000000006", "encryption": "none"},
+      "streamSettings": {
+        "network": "xhttp", "security": "tls", "tlsSettings": {"serverName": "edge.invalid"},
+        "xhttpSettings": {"host": "edge.invalid", "path": "/connect", "mode": "packet-up", "extra": {"xPaddingBytes": "50-500"}}
+      }
+    }]
+  }
+]

@@ -241,7 +241,6 @@ pub(super) struct Water {
     steady: Vec2,
     lateral: Spring,
     focus: Spring,
-    marks: [Spring; 3],
     time: f64,
     drift: Vec2,
     turn: Vec2,
@@ -267,7 +266,6 @@ impl Water {
         self.pan = Point::default();
         self.lateral = Spring::default();
         self.dent = Spring::default();
-        self.marks = [Spring::default(); 3];
     }
     fn clear_pointer(&mut self) {
         self.cursor = None;
@@ -341,23 +339,6 @@ impl Water {
         let follow = ((goal - self.pan.p) * 318. - self.pan.v * 20.) / s.inertia;
         self.pan.update(follow, 188., 16.);
         self.lateral.update(0., s.inertia, 158., 14.);
-        for i in 0..3 {
-            let p = vec2(-9. + 9. * i as f32, 64.);
-            let mut wind = self.local(p) * 0.00225;
-            if held {
-                wind.y += weight((p - self.dent_point).length_sq(), 46.) * 1.1;
-            }
-            let mut target = wind.y + wind.x * (i as f32 - 1.) * 0.18;
-            target += self.pan.p.y * 0.1 + self.pan.p.x * (i as f32 - 1.) * 0.044;
-            target += self.lateral.x * (i as f32 - 1.) * 0.11;
-            let stiffness = 362. + i as f32 * 23.;
-            self.marks[i].update(
-                target.clamp(-2.8, 2.8) * s.bounce,
-                s.inertia * (0.82 + i as f32 * 0.13),
-                stiffness,
-                18.,
-            );
-        }
     }
 
     // A compactly supported displacement, plus the nearest moving part of
@@ -416,9 +397,6 @@ impl Water {
     }
     pub fn dimple(&self, t: f32) -> f32 {
         self.dent.at(t).clamp(-0.4, 1.3)
-    }
-    pub fn marks(&self, t: f32) -> [f32; 3] {
-        self.marks.map(|sp| sp.at(t).clamp(-2.2, 2.2))
     }
     pub fn cycle(&self, speed: f32, offset: f32) -> f32 {
         (self.time * speed as f64 + offset as f64).sin() as f32
@@ -700,9 +678,6 @@ impl Simulation {
         if s.motion() {
             self.water.lateral.v = (self.water.lateral.v + direction * 103. * s.bounce).clamp(-156., 156.);
         }
-    }
-    pub fn offsets(&self) -> [f32; 3] {
-        if self.physics { self.water.marks(self.mix) } else { [0.; 3] }
     }
     pub fn visible_motes(&self) -> impl Iterator<Item = &Mote> {
         self.motes.iter().filter(|m| !self.eco || m.economical)

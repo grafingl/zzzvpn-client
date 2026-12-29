@@ -1,0 +1,23 @@
+size 448 926
+wait 300
+pair 3 9
+wait 340
+shot initial
+click Поменять
+move 2 2
+shot rejected
+click Выход ·
+click По подпискам
+click Япония
+move 3 3
+shot same-node
+click Назад
+click Назад
+pair 1 8
+move 3 3
+wait 500
+shot same-country
+click Поменять
+wait 510
+shot same-reversed
+wait 350

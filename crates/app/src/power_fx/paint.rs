@@ -30,8 +30,7 @@ impl Disc {
     fn vertex(&mut self, local: Vec2, ink: Ink, opacity: f32) {
         let radius2 = local.length_sq();
         let opacity = if radius2 > 73. * 73. { opacity * (1. - smooth(73., 80.9, radius2.sqrt())) } else { opacity };
-        let behind_marks = (1. - smooth(12., 23., local.x.abs())) * (1. - smooth(4., 12., (local.y - 64.).abs()));
-        let mut gain = (1. - 0.89 * behind_marks) * opacity;
+        let mut gain = opacity;
         if self.phase == Phase::Failed && radius2 < 52. * 52. {
             gain *= 0.12 + 0.88 * smooth(38., 52., radius2.sqrt());
         }

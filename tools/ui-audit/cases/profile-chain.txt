@@ -1,0 +1,39 @@
+size 448 926
+wait 350
+click Двойной VPN
+click Вход ·
+click 2|Добавить подписку
+wait 320
+typepaste https://feed.invalid/north
+ctrlenter
+ctrlenterup
+wait 520
+mark imported-empty
+click По подпискам
+click Швеция
+move 2 2
+shot first-entry
+wait 390
+restart
+wait 450
+mark entry-restart
+click Выход ·
+click По подпискам
+click Германия
+move 3 3
+wait 310
+shot both-selected
+click Поменять
+mark reversed
+click Обычный
+wait 270
+mark only-b
+wait 410
+restart
+wait 490
+mark single-restart
+click Двойной VPN
+wait 530
+move 3 3
+shot pair-restart
+wait 470

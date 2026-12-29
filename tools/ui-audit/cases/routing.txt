@@ -1,0 +1,41 @@
+size 448 926
+wait 440
+page 3
+click Маршрутизация
+click RoscomVPN
+move 2 2
+wait 440
+shot catalog
+click DEFAULT
+move 3 3
+wait 800
+shot happ
+move 170 630
+scroll -1100
+wait 810
+move 3 3
+shot happ-actions
+click Показать правила
+wait 300
+move 205 675
+scroll -470
+wait 1100
+move 2 2
+shot happ-rules
+move 196 510
+scroll 1800
+wait 900
+click Назад
+click INCY
+move 3 3
+shot catalog-incy
+click WHITELIST
+move 2 2
+wait 1200
+shot incy
+move 220 650
+scroll -1400
+wait 900
+move 4 4
+shot incy-actions
+wait 500

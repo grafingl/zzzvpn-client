@@ -66,9 +66,7 @@ impl Cue {
             Nav(0) => wav!("select_001"),
             Nav(1) => wav!("select_002"),
             Nav(2) => wav!("pluck_001"),
-            Nav(3) => wav!("select_007"),
-            Nav(4) => wav!("select_008"),
-            Nav(_) => wav!("pluck_002"),
+            Nav(_) => wav!("select_008"),
             Expand => wav!("open_002"),
             Collapse => wav!("close_002"),
             Tab => wav!("toggle_004"),
@@ -343,8 +341,6 @@ fn check_embedded_samples() {
         Nav(1),
         Nav(2),
         Nav(3),
-        Nav(4),
-        Nav(5),
         Expand,
         Collapse,
         Tab,
@@ -382,7 +378,7 @@ fn check_embedded_samples() {
             files.insert(wav);
         }
     }
-    assert_eq!(files.len(), 48);
+    assert_eq!(files.len(), 46);
 }
 
 /// Проверяет весь тракт до системного микшера. Мастер тестового движка заглушён.
@@ -400,8 +396,6 @@ fn play_every_sample() {
         Nav(1),
         Nav(2),
         Nav(3),
-        Nav(4),
-        Nav(5),
         Expand,
         Collapse,
         Tab,
@@ -464,7 +458,7 @@ fn play_every_sample() {
                 count += 1;
             }
         }
-        assert_eq!(count, 48);
+        assert_eq!(count, 46);
         drop(pool);
         CoUninitialize();
     }

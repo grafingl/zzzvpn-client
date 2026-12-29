@@ -1,0 +1,62 @@
+size 448 926
+wait 350
+page 1
+click Свернуть · ⚡️ Север
+move 2 2
+wait 260
+shot collapsed
+click Обновить подписку
+wait 950
+mark refreshed
+page 2
+mark favorites
+page 1
+search Хельсинки
+mark search
+search
+page 0
+click Страна ·
+click По подпискам
+click Германия
+mark by-country
+esc
+click По странам
+mark quick
+click Назад
+pair 10 2
+wait 350
+click Вход ·
+mark entry
+click Назад
+click Выход ·
+mark exit
+click Назад
+page 1
+click Управление подпиской
+mark actions
+click Ниже
+wait 330
+click Назад
+move 3 3
+mark moved
+wait 440
+restart
+wait 400
+page 1
+move 2 2
+wait 300
+shot again
+search Хельсинки
+click Развернуть · ⚡️ Север
+mark hit
+search
+mark clear
+page 2
+mark favorite-open
+wait 400
+restart
+page 1
+move 3 3
+wait 330
+shot restored
+wait 300

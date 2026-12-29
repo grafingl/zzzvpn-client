@@ -1,0 +1,9 @@
+zoom 2
+wait 400
+size 436 901
+wait 520
+background 0
+move 2 2
+wait 550
+shot reference
+wait 420

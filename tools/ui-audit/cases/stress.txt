@@ -1,67 +1,32 @@
-reset
-scale 1.2
-wait 620
-pair 1 3
-toggle
-wait 3100
+size 448 926
+wait 400
 page 1
-wait 543
-search отделение
-wait 530
-testall
-wait 2487
-shot s-group
-portrait
-wait 804
-shot s-tall
-cancel
-wait 405
-shot s-cancel
-search
-wait 401
-top
-query 2 отделение
-role 3
-wait 646
-shot s-a
-close
-edge
-query 3 отделение
-role 4
-wait 640
-shot s-b
-close
-move 111 541
-scroll -1703
-wait 659
-move 1130 490
-shot s-scroll
-landscape
 wait 700
-shot s-same
-move 617 446
-scroll -3429
-wait 884
-move 1020 490
-shot s-many
-modal import
-wait 481
-typepaste https://subscription.invalid/sample
-wait 386
-shot hidden
-eye
+mark start
+move 130 650
+scroll -18000
+wait 1200
+shot middle
+sample 240
+mark measured
+scroll -28000
+wait 1100
+shot end
+search Узел 498
+wait 240
+shot found
+search
 wait 300
-shot shown
-portrait
-wait 721
-shot same-input
-close
-move 111 364
-scroll 5000
-wait 567
-page 0
-wait 580
-light
-wait 580
-shot s-pair
+testall
 wait 450
+shot all
+cancel
+mark cancelled
+page 0
+wait 500
+mark before-minimize
+minimize 2800
+mark after-minimize
+wait 610
+shot restored
+wait 380

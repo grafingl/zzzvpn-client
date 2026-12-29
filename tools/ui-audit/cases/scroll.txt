@@ -1,0 +1,24 @@
+size 364 524
+wait 420
+page 1
+move 150 315
+scroll -450
+wait 850
+move 1 1
+mark before
+click Сведения о сервере
+mark detail
+click Назад
+move 1 1
+mark after
+click Управление подпиской
+mark manage
+click Назад
+move 1 1
+mark after-manage
+move 150 330
+scroll -2400
+wait 630
+move 1 1
+shot last
+wait 400

@@ -1,0 +1,32 @@
+size 448 926
+wait 340
+page 1
+click Добавить подписку
+wait 300
+typepaste https://feed.invalid/standard-only
+click Happ для Windows
+click Добавить
+wait 610
+move 2 2
+shot unsupported
+click Попробовать стандартный профиль
+wait 590
+move 2 2
+mark accepted
+click Добавить подписку
+wait 340
+typepaste https://feed.invalid/standard-only
+click Happ для Windows
+click Добавить
+wait 590
+mark rejected-again
+esc
+wait 320
+restart
+page 1
+wait 350
+mark preserved
+click Обновить подписку
+wait 480
+mark updated
+wait 320

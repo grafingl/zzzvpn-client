@@ -1,0 +1,48 @@
+size 448 926
+wait 320
+page 3
+click Оформление
+move 2 2
+wait 390
+shot look
+click Светлая тема
+move 3 3
+wait 1180
+shot day
+click Горизонтальное окно
+wait 830
+move 3 3
+shot rotated
+move 711 371
+scroll 1700
+wait 630
+click Оформление
+mark closed
+ctrl o
+wait 810
+page 3
+click Маршрутизация
+click Установить профиль
+move 2 2
+wait 350
+shot add
+click Проверить и посмотреть
+wait 840
+move 2 2
+shot invalid
+esc
+mark returned
+click Соединение
+move 2 2
+wait 410
+shot connection
+page 1
+click 2|Сведения о сервере
+move 3 3
+wait 360
+shot info
+click Назад
+hover Добавить в избранное
+wait 1030
+shot tip
+wait 290

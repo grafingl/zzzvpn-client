@@ -60,18 +60,28 @@ pub fn encode(v: &Journal) -> io::Result<Vec<u8>> {
     sealed.extend(result?);
     Ok(sealed)
 }
+/// Never silently discard a pending transaction from a previous installation.
+/// The installer waits for the old service to finish restoring it before upgrade.
+fn parse_journal(bytes: &[u8]) -> io::Result<Journal> {
+    #[derive(serde::Deserialize)]
+    struct Legacy {
+        device: Option<serde::de::IgnoredAny>,
+    }
+    if serde_json::from_slice::<Legacy>(bytes)?.device.is_some() {
+        return Err(io::Error::other("Сначала завершите восстановление в предыдущей версии ZZZvpn."));
+    }
+    Ok(serde_json::from_slice(bytes)?)
+}
 pub fn decode(bytes: &[u8]) -> io::Result<Journal> {
     if let Some(data) = bytes.strip_prefix(MAGIC) {
         let mut opened = protect(data, false)?;
-        let result = serde_json::from_slice(&opened);
+        let result = parse_journal(&opened);
         opened.fill(0);
-        return Ok(result?);
+        return result;
     }
     // A prior interrupted 1.0 connection can leave the original journal.
-    // Plain JSON may never carry a device transaction.
-    let old: Journal = serde_json::from_slice(bytes)?;
-    if old.device.is_some()
-        || old.zone_owner.is_some()
+    let old = parse_journal(bytes)?;
+    if old.zone_owner.is_some()
         || !old.proxy_previous.is_empty()
         || old.zone_previous.is_some()
         || old.zone_planned.is_some()
@@ -111,9 +121,9 @@ pub fn private_file(path: &Path) -> io::Result<File> {
 }
 #[test]
 fn encrypted_recovery_bytes_reject_tampering_and_plaintext_profiles() {
-    use zzzvpn_core::device::journal::{Ledger, Owner};
+    use zzzvpn_core::journal::Owner;
     let j = Journal {
-        device: Some(Ledger::new(Owner { sid: "dummy-local-recovery-test".into(), session: 3 })),
+        zone_owner: Some(Owner { sid: "dummy-local-recovery-test".into(), session: 3 }),
         ..Default::default()
     };
     let mut packet = encode(&j).unwrap();
@@ -123,4 +133,13 @@ fn encrypted_recovery_bytes_reject_tampering_and_plaintext_profiles() {
     let last = packet.len() - 1;
     packet[last] ^= 1;
     assert!(decode(&packet).is_err());
+}
+
+#[test]
+fn pending_legacy_recovery_is_never_discarded() {
+    let mut json = serde_json::to_value(Journal::default()).unwrap();
+    json["device"] = serde_json::Value::Null;
+    assert_eq!(parse_journal(&serde_json::to_vec(&json).unwrap()).unwrap(), Journal::default());
+    json["device"] = serde_json::json!({"pending":true});
+    assert!(parse_journal(&serde_json::to_vec(&json).unwrap()).is_err());
 }

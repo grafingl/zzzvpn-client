@@ -3,8 +3,11 @@
 
 #![windows_subsystem = "windows"]
 
+/// The test source is fixed at build time. An application launch flag or
+/// a renamed executable cannot redirect the client to a different controller.
 #[cfg(windows)]
-mod accents;
+pub(crate) const OFFLINE: bool = cfg!(feature = "demo-only");
+
 #[cfg(windows)]
 mod art;
 #[cfg(windows)]
@@ -19,14 +22,21 @@ mod clock;
 mod compact;
 #[cfg(windows)]
 mod controller;
-#[cfg(windows)]
+#[cfg(all(windows, any(test, feature = "demo-only")))]
 mod demo;
 #[cfg(windows)]
-mod device_ui;
+mod dial;
+#[cfg(windows)]
+mod directory;
 #[cfg(windows)]
 mod edit;
 #[cfg(windows)]
 mod elevation;
+#[cfg(all(windows, feature = "ui-audit"))]
+#[path = "../../../tools/ui-audit/fixture.rs"]
+mod fixture;
+#[cfg(windows)]
+mod glyphs;
 #[cfg(windows)]
 mod groups;
 #[cfg(windows)]
@@ -39,8 +49,6 @@ mod login;
 mod marquee;
 #[cfg(windows)]
 mod mask;
-#[cfg(windows)]
-mod metrics;
 #[cfg(windows)]
 mod order;
 #[cfg(windows)]
@@ -62,12 +70,16 @@ mod instance;
 mod service;
 #[cfg(all(windows, any(feature = "installer", feature = "uninstaller")))]
 mod setup;
+#[cfg(all(windows, any(feature = "demo-only", feature = "installer", feature = "uninstaller")))]
+mod snapshot;
 #[cfg(windows)]
 mod storage;
 #[cfg(windows)]
 mod theme;
 #[cfg(windows)]
 mod tray;
+#[cfg(windows)]
+mod visual;
 #[cfg(windows)]
 mod widgets;
 #[cfg(windows)]
@@ -81,16 +93,16 @@ fn main() -> std::process::ExitCode {
     if setup::is_bundle() {
         return setup::run();
     }
+    if std::env::args_os()
+        .any(|a| a == "--internal-ui-audit" && !cfg!(feature = "ui-audit") || a == "--demo" && !OFFLINE)
+    {
+        return ExitCode::FAILURE;
+    }
     if zzzvpn_core::installed::removing() {
         return ExitCode::SUCCESS;
     }
-    // The distributed demo cannot accidentally become a VPN client when renamed.
-    let demo = cfg!(feature = "demo-only")
-        || std::env::args_os().any(|a| a == "--demo")
-        || std::env::current_exe()
-            .ok()
-            .and_then(|p| p.file_stem().map(|n| n.to_string_lossy().to_lowercase().starts_with("zzzvpn-demo")))
-            .unwrap_or(false);
+    // Only the dedicated internal audit build may use synthetic data.
+    let demo = OFFLINE;
     if !demo
         && let Some(op) = std::env::args_os().nth(1)
         && (op == "--protection-on" || op == "--protection-off")

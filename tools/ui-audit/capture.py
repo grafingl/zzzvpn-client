@@ -1,99 +1,81 @@
+"""Build an isolated internal test client and verify fresh WGPU captures.
+
+The fixture uses the same Window and controllers for layout, input and rendering.
+Only the offline data source is enabled. No installed client, OS proxy, timezone,
+VPN service, real server, clipboard or user profile is needed.
+"""
 from pathlib import Path
-import shutil
+import argparse
+import json
 import os
-if __name__ != '__main__':
-    raise RuntimeError("Run as a standalone tool")
-repo=Path(__file__).resolve().parents[2]
-os.chdir(repo)
-root=repo/'target'/'ui-audit'/'fixture'
-root.parent.mkdir(parents=True,exist_ok=True)
-root.mkdir(exist_ok=True)
-for path in ('Cargo.toml','Cargo.lock'):shutil.copyfile(path,root/path)
-shutil.copytree('crates',root/'crates',dirs_exist_ok=True,copy_function=shutil.copy2)
-app=root/'crates/app'
-p=app/'Cargo.toml';p.write_text(p.read_text().replace('name = "zzzvpn-app"','name = "zzzvpn-qa-review"'))
-src=app/'src'
-p=src/'main.rs';s=p.read_text()
+import shutil
+import subprocess
+from verify import verify
 
-p.write_text(s.replace('mod controller;', 'mod controller; mod fixture;'))
-shutil.copyfile('tools/ui-audit/fixture.rs',src/'fixture.rs')
-p=src/'instance.rs';p.write_text(p.read_text().replace('.Show','.Audit.Show'))
-p=src/'window.rs';s=p.read_text().replace('pub struct Window {','pub struct Window {pub qa:crate::fixture::Fixture,')
-s=s.replace('Ok(Self {','Ok(Self {qa:crate::fixture::Fixture::start(),').replace('.with_title(title)', '.with_title("ZZZvpn Audit").with_active(false).with_mouse_passthrough(true).with_window_level(WindowLevel::AlwaysOnBottom)')
-s=s.replace('fn raw_input_hook(&mut self, _: &Context, input: &mut RawInput) {','fn raw_input_hook(&mut self,ctx:&Context,input:&mut RawInput){self.inject(ctx,input);')
-s=s.replace('let dt = (now - self.last)','self.qa.frames+=1;let dt = (now - self.last)')
-p.write_text(s.replace('    shared: SharedView','    pub shared: SharedView').replace('pub enum Popup', '#[derive(Debug)] pub enum Popup'))
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+OUT = REPO / 'target' / 'ui-review'
 
 
-p=src/'demo.rs';s=p.read_text()
-where=s.index('    let shared = SharedView::default();')
-s=s[:where]+'''    if std::env::var_os("QA_NAMES").is_some(){
-        for n in Arc::make_mut(&mut v.rows){
-            if n.id==1||n.id==8 {n.name="DE Франкфурт · Основной вход с очень длинным названием · Выбор маршрута (запад)".into();}
-        }
-        v.groups[0].name="Север · Международная подписка с длинным названием · Домашняя сеть".into();
-    }
-    if std::env::var_os("QA_LONG_DIRECTORY").is_some(){
-        let sample=v.rows[0].clone();
-        for n in 11..=420{
-            let mut item=sample.clone();
-            item.id=n;item.version=n;
-            item.subscription=Some(101);
-            item.is_selected=false;
-            item.name=format!("{} · Узел {n:03} · Дополнительное отделение",["DE Франкфурт","RU Москва","KR Сеул","Местоположение неизвестно","NL Амстердам"][n as usize%5]);
-            Arc::make_mut(&mut v.rows).push(item);
-        }
-    }
-''' +s[where:]
-p.write_text(s)
-p=src/'routing_ui.rs'
-p.write_text(p.read_text()+'''
-impl Panel{
-pub fn fixture(&mut self,v:&View,code:&str){
-    if code=="catalog"{self.cards=demo_cards();self.format=Format::Happ;self.go(Page::Catalog);return}
-    if code=="add"{self.go(Page::Add);return}
-    let card=demo_cards()[code.parse::<usize>().unwrap()].clone();
-    self.preview(demo_load("",Some(&card)).unwrap(),v,false);
-}
-}
-''')
+def build(release=False):
+    mode = ['--release'] if release else []
+    subprocess.run(['cargo', 'build', '--locked', '--offline', '-p', 'zzzvpn-app',
+                    '--features', 'ui-audit', *mode], cwd=REPO, check=True)
+    target = Path(os.environ.get('CARGO_TARGET_DIR', REPO / 'target'))
+    binary = target / os.environ.get('CARGO_BUILD_TARGET', '') / ('release' if release else 'debug') / 'zzzvpn-app.exe'
+    exe = OUT / 'internal-audit.exe'
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(REPO / binary, exe)
+    # Leave only the ordinary client at the standard Cargo executable path.
+    subprocess.run(['cargo','build','--locked','--offline','-p','zzzvpn-app',*mode],cwd=REPO,check=True)
+    return exe
 
-# Test-only monitoring. No sampling or logging code in the distributed application.
-if (src/"power_fx.rs").exists():
-    from power_trace import instrument
-    instrument(src)
-import subprocess,sys,json
-target=root.parent/"artifacts"
-subprocess.run(["cargo","build","--manifest-path",str(root/"Cargo.toml"),"--target-dir",str(target),"-p","zzzvpn-qa-review","--features","demo-only","--offline"],check=True)
-exe=target/"debug/zzzvpn-qa-review.exe"
-if not exe.is_file():
-    raise RuntimeError("Expected Windows demo-only build")
-scenarios=sorted((repo/"tools/ui-audit/cases").glob("*.txt"))
-requested=set(sys.argv[1:])
-known={s.stem for s in scenarios}
-if requested-known: raise ValueError("Choose one of "+", ".join(sorted(known)))
-for case in scenarios:
-    if requested and case.stem not in requested: continue
-    folder=root.parent/"screens"/case.stem
-    folder.mkdir(parents=True,exist_ok=True)
-    profile=folder/"profile"/"ZZZvpn"
-    profile.mkdir(parents=True,exist_ok=True)
-    prefs={"mute":True,"stars":[1,3]}
-    # Existing coordinate scripts are authored against the wide viewport.
-    # The first-run case intentionally has no saved layout.
-    if case.stem!="portrait-default":
-        prefs["vertical"]=False
-    (profile/"demo.json").write_text(json.dumps(prefs))
-    shutil.copyfile(case,folder/"sequence.txt")
-    env=dict(os.environ,LOCALAPPDATA=str(profile.parent),QA_NAMES="1")
-    if case.stem in ("power","idle-eco","flow","power-physics","power-modes","power-guard","power-focus"):
-        env["QA_POWER_TRACE"]="1"
-    if case.stem=="portrait-default":env.pop("QA_NAMES",None)
-    if case.stem=="stress":env["QA_LONG_DIRECTORY"]="1"
-    # Do not count frames left behind by a previous version of a scenario.
-    expected={folder/(line.split()[1]+".png") for line in case.read_text().splitlines() if line.startswith("shot ")}
-    previous={f:f.stat().st_mtime_ns for f in expected if f.is_file()}
-    subprocess.run([str(exe),"--demo"],env=env,cwd=folder,check=True,timeout=240)
-    missing=[f.name for f in expected if not f.is_file() or f.stat().st_mtime_ns==previous.get(f)]
-    if missing:raise RuntimeError("Missing or stale demo frames: "+", ".join(sorted(missing)))
-    print(case.stem,"captured",len(expected),flush=True)
+
+def capture(exe, case):
+    folder = OUT / case.stem
+    profile = folder / 'profile' / 'ZZZvpn'
+    profile.mkdir(parents=True, exist_ok=True)
+    prefs = {'mute': True, 'stars': [1, 3], 'grain': True}
+    if case.stem.startswith('legacy-wide'):
+        prefs.update(vertical=False, expanded=True, pinned=True, bounds=[
+            {'x':3500, 'y':-500, 'w':1120, 'h':700, 'dpi':96}, None])
+    if case.stem.startswith('legacy-tall'):
+        prefs.update(vertical=True, bounds=[None, {'x':55, 'y':40, 'w':364, 'h':524,'dpi':96}])
+    (profile/'demo.json').write_text(json.dumps(prefs), encoding='utf-8')
+    shutil.copyfile(case, folder / 'sequence.txt')
+    env = dict(os.environ, LOCALAPPDATA=str(profile.parent), ZZZVPN_AUDIT_LOCAL='1')
+    if case.stem.startswith('profile'):
+        env["QA_LOCAL_PROFILE"]="1"
+        for name in ('servers.dat','servers.new'):
+            (profile/name).unlink(missing_ok=True)
+    if case.stem.startswith('stress'):
+        env["QA_LONG_DIRECTORY"] = "1"
+    expected = [folder / (line.split()[1] + '.png') for line in case.read_text(encoding='utf-8').splitlines() if line.startswith("shot ")]
+    stale = {f:f.stat().st_mtime_ns for f in expected if f.is_file()}
+    log = folder/'check.log'
+    log.write_text('', encoding='utf-8')
+    for chunk in case.read_text(encoding="utf-8").split("\nrestart\n"):
+        (folder/"sequence.txt").write_text(chunk,encoding="utf-8")
+        subprocess.run([str(exe), '--internal-ui-audit'], env=env, cwd=folder, check=True, timeout=220)
+    result = log.read_text(encoding='utf-8')
+    missing = [f.name for f in expected if not f.is_file() or f.stat().st_mtime_ns == stale.get(f)]
+    if missing or 'MISSING ' in result or not result:
+        raise RuntimeError(f'{case.stem}: missing frames {missing}\n{result[-2000:]}')
+    verify(case,folder)
+    print(case.stem, len(expected), 'fresh screenshots', flush=True)
+    return folder
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--release', action='store_true')
+    parser.add_argument('cases', nargs='*')
+    args = parser.parse_args()
+    cases = sorted((HERE/'cases').glob('*.txt'))
+    unknown=set(args.cases)-{f.stem for f in cases}
+    if unknown:
+        raise ValueError(unknown)
+    exe=build(args.release)
+    for case in cases:
+        if not args.cases or case.stem in args.cases:
+            capture(exe, case)

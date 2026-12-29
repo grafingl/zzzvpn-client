@@ -1,0 +1,33 @@
+size 448 926
+wait 400
+move 19 231
+shot moving
+wait 1120
+shot moving-next
+background 7
+wait 730
+shot left
+move 411 140
+wait 720
+shot right
+move 224 282
+wait 710
+shot over-power
+move 4 4
+wait 450
+background 15
+shot later
+background
+pair 10 1
+wait 420
+shot double
+light
+wait 420
+shot light
+page 1
+wait 420
+shot servers
+page 3
+wait 350
+shot preferences
+wait 400

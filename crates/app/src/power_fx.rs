@@ -118,7 +118,7 @@ pub(crate) struct PowerFx {
     signals: Signals,
     command: bool,
     held: Option<Vec2>,
-    placement: Option<(bool, f32, f32)>,
+    placement: Option<(f32, f32)>,
     asleep: bool,
 }
 #[derive(Clone, Copy, Default)]
@@ -219,7 +219,7 @@ impl PowerFx {
         self.frame = Frame { id: Some(id), dt: if self.asleep { 0. } else { dt }, forces: force, drawn: false };
     }
     pub fn paint(&self, d: &Canvas, phase: Phase) {
-        self.sim.paint(d, phase);
+        self.sim.paint(&d.fade(0.52), phase);
     }
     fn react(&mut self, input: Pointer, phase: Phase, force: Vec2, s: &Settings) {
         let dt = self.frame.dt;
@@ -259,17 +259,15 @@ impl PowerFx {
         self.sim.advance(dt, env, phase, s);
     }
 
-    fn prepare(&mut self, vertical: bool, dpi: f32, k: f32, view: Rect, origin: Pos2) -> Option<Vec2> {
+    fn prepare(&mut self, dpi: f32, k: f32, view: Rect, origin: Pos2) -> Option<Vec2> {
         if self.frame.drawn {
             return None;
         }
         self.frame.drawn = true;
         let reset = self.asleep
-            || self.placement.is_some_and(|(tall, scale, zoom)| {
-                tall != vertical || (scale - dpi).abs() > 0.002 || (zoom / k - 1.).abs() > 0.22
-            });
+            || self.placement.is_some_and(|(scale, zoom)| (scale - dpi).abs() > 0.002 || (zoom / k - 1.).abs() > 0.22);
         self.asleep = false;
-        self.placement = Some((vertical, dpi, k));
+        self.placement = Some((dpi, k));
         if reset {
             self.sim.reset_pointer();
             self.held = None;
@@ -286,14 +284,19 @@ impl Window {
             return;
         }
         let ctx = ui.ctx();
-        let Some(force) =
-            self.power_fx.prepare(self.settings.vertical, ctx.pixels_per_point(), d.k, ctx.viewport_rect(), d.o)
-        else {
+        let Some(force) = self.power_fx.prepare(ctx.pixels_per_point(), d.k, ctx.viewport_rect(), d.o) else {
             return;
         };
         let accepts = self.popup.is_none() && self.sort_open.is_none() && self.target == Page::Home && actionable(v);
         let input = sample(ui, d, hit, accepts);
         self.power_fx.react(input, phase, force, &self.settings);
-        self.accents.set_power_offsets(self.power_fx.sim.offsets());
+        // Only a visible, moving disk schedules animation frames.
+        if !self.settings.reduced {
+            if self.settings.eco {
+                ctx.request_repaint_after(std::time::Duration::from_millis(32));
+            } else {
+                ctx.request_repaint();
+            }
+        }
     }
 }

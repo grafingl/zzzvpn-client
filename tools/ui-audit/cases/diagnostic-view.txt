@@ -1,0 +1,14 @@
+size 448 926
+wait 440
+page 3
+click Соединение
+click Диагностика
+move 3 3
+wait 350
+mark all
+move 212 580
+scroll -920
+wait 980
+move 3 3
+shot diagnostics
+wait 290

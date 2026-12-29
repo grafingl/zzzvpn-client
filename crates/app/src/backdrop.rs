@@ -1,34 +1,94 @@
-//! Geometry for drawing and hit testing comes from the same artwork.
-//! Joined facets share one displacement, so their common edges cannot split.
-use crate::{physics::Spring, settings::Settings};
+//! The original angular artwork follows time alone. Every part of a joined
+//! facet uses the same displacement. There is intentionally no pointer input.
 use eframe::egui::{Vec2, vec2};
-pub const N: usize = 17;
+
+/// Keep the two layers independent of the page and popup lifetimes. Moving
+/// between equally dim pages keeps the current level, even mid-transition.
+#[derive(Default)]
+pub(crate) struct Dimming {
+    page: f32,
+    menu: f32,
+}
+impl Dimming {
+    const DURATION: f32 = 0.28;
+
+    /// Advance the same timeline in either direction, without restarting it.
+    /// The caller supplies motion-speed-adjusted seconds and handles repaint cadence.
+    pub fn update(&mut self, page: bool, menu: bool, step: f32, reduced: bool) -> bool {
+        let advance = |phase: &mut f32, on: bool| {
+            let goal = f32::from(on);
+            let delta = if reduced { 1. } else { step / Self::DURATION };
+            *phase = if on { (*phase + delta).min(1.) } else { (*phase - delta).max(0.) };
+            *phase != goal
+        };
+        let page_moving = advance(&mut self.page, page);
+        let menu_moving = advance(&mut self.menu, menu);
+        page_moving || menu_moving
+    }
+
+    fn ease(t: f32) -> f32 {
+        t * t * (3. - 2. * t)
+    }
+    pub fn page_opacity(&self) -> f32 {
+        0.27 * Self::ease(self.page)
+    }
+    pub fn menu_opacity(&self) -> f32 {
+        0.18 * Self::ease(self.menu)
+    }
+}
+
+pub const N: usize = 13;
 type Point = (f32, f32);
 pub struct Facet(pub usize, pub &'static [Point], pub f32);
+// Printed faces of the cropped Zs in the artwork's native design grid.
+// Adjacent parts have the same group id so the pieces stay joined in motion.
 pub const SHAPES: &[Facet] = &[
-    Facet(1, &[(0., 235.), (324., 138.), (265., 191.), (80., 259.)], 0.042),
-    Facet(1, &[(78., 235.), (519., 137.), (209., 235.)], 0.044),
-    Facet(2, &[(0., 235.), (460., 232.), (192., 327.), (0., 353.)], 0.083),
-    Facet(2, &[(0., 547.), (192., 327.), (460., 232.), (166., 555.), (0., 562.)], 0.083),
-    Facet(2, &[(0., 561.), (166., 555.), (436., 535.), (372., 628.), (0., 679.)], 0.083),
-    Facet(13, &[(0., 418.), (91., 390.), (0., 463.)], 0.035),
-    Facet(14, &[(166., 555.), (258., 453.), (493., 402.)], 0.022),
-    Facet(3, &[(842., 0.), (1120., 0.), (1010., 56.), (808., 63.)], 0.074),
-    Facet(3, &[(997., 56.), (1120., 0.), (1120., 65.), (957., 207.), (702., 308.)], 0.074),
-    Facet(3, &[(957., 207.), (1120., 171.), (1120., 257.), (702., 308.)], 0.074),
-    Facet(15, &[(1026., 269.), (1120., 257.), (1120., 298.), (896., 389.)], 0.032),
-    Facet(4, &[(598., 207.), (842., 115.), (782., 196.), (654., 227.)], 0.034),
-    Facet(16, &[(711., 484.), (1120., 375.), (953., 459.)], 0.046),
-    Facet(5, &[(748., 468.), (1065., 457.), (905., 525.), (698., 553.)], 0.082),
-    Facet(5, &[(899., 526.), (1065., 457.), (881., 670.), (755., 700.), (694., 700.)], 0.08),
-    Facet(5, &[(880., 670.), (1120., 628.), (1120., 700.), (755., 700.)], 0.08),
-    Facet(6, &[(493., 112.), (616., 0.), (679., 0.)], 0.028),
-    Facet(7, &[(651., 113.), (745., 20.), (756., 19.), (660., 112.)], 0.087),
-    Facet(8, &[(686., 106.), (795., 8.), (806., 7.), (695., 105.)], 0.087),
-    Facet(9, &[(344., 701.), (436., 616.), (447., 615.), (353., 700.)], 0.087),
-    Facet(10, &[(372., 699.), (481., 596.), (492., 595.), (381., 698.)], 0.087),
-    Facet(11, &[(318., 227.), (402., 215.), (413., 214.), (327., 226.)], 0.087),
-    Facet(12, &[(688., 453.), (882., 373.), (893., 372.), (697., 452.)], 0.087),
+    Facet(1, &[(549., 232.), (602., 143.), (991., 56.), (916., 155.)], 1.),
+    Facet(1, &[(782., 164.), (991., 69.), (690., 520.), (555., 535.)], 1.),
+    Facet(1, &[(552., 533.), (956., 423.), (932., 594.), (512., 717.)], 1.),
+    Facet(2, &[(-40., 414.), (222., 321.), (195., 350.), (-40., 426.)], 0.63),
+    Facet(2, &[(157., 346.), (222., 321.), (98., 486.), (-34., 543.)], 0.63),
+    Facet(2, &[(-43., 516.), (258., 431.), (226., 509.), (-43., 595.)], 0.63),
+    Facet(3, &[(-155., 682.), (412., 547.), (298., 742.), (-143., 872.)], 1.),
+    Facet(3, &[(183., 741.), (306., 718.), (-72., 1307.), (-90., 1159.)], 1.),
+    Facet(3, &[(-84., 1103.), (117., 1032.), (-40., 1366.), (-84., 1380.)], 1.),
+    Facet(4, &[(671., 898.), (829., 701.), (911., 674.), (801., 781.)], 0.62),
+    Facet(4, &[(671., 898.), (750., 797.), (918., 744.), (905., 811.)], 0.62),
+    Facet(5, &[(522., 1351.), (659., 1100.), (965., 1007.), (915., 1242.)], 1.),
+    Facet(5, &[(720., 1246.), (891., 1115.), (645., 1682.), (498., 1796.)], 1.),
+    Facet(6, &[(-50., 1422.), (359., 1310.), (244., 1574.), (-40., 1666.)], 1.),
+    Facet(7, &[(512., 178.), (616., -29.), (625., -29.), (542., 140.)], 0.94),
+    Facet(7, &[(561., 121.), (635., -31.), (642., -31.), (574., 103.)], 0.85),
+    Facet(8, &[(217., 287.), (302., 246.), (485., 201.), (430., 224.), (287., 263.)], 0.67),
+    Facet(9, &[(756., 454.), (853., 397.), (914., 381.), (870., 398.)], 0.78),
+    Facet(9, &[(785., 455.), (918., 383.), (918., 391.)], 0.78),
+    Facet(10, &[(565., 819.), (650., 766.), (801., 703.), (710., 751.)], 0.83),
+    Facet(10, &[(459., 1128.), (546., 1091.), (665., 1055.), (625., 1074.)], 0.78),
+    Facet(11, &[(-31., 1388.), (127., 1341.), (38., 1377.), (-31., 1392.)], 0.78),
+    Facet(12, &[(291., 1657.), (378., 1466.), (394., 1450.), (304., 1655.)], 0.89),
+    Facet(12, &[(338., 1600.), (393., 1470.), (425., 1419.), (350., 1587.)], 0.89),
+];
+
+pub const WIDE: &[Facet] = &[
+    Facet(1, &[(506., 200.), (581., 100.), (1192., -50.), (1111., 71.)], 0.92),
+    Facet(1, &[(908., 96.), (1192., -50.), (805., 462.), (592., 510.)], 0.92),
+    Facet(1, &[(604., 491.), (1166., 347.), (1031., 558.), (404., 728.)], 0.92),
+    Facet(2, &[(-114., 350.), (363., 226.), (314., 289.), (-119., 401.)], 0.60),
+    Facet(2, &[(219., 289.), (363., 226.), (114., 507.), (-67., 569.)], 0.60),
+    Facet(2, &[(-62., 557.), (364., 437.), (217., 640.), (-116., 710.)], 0.60),
+    Facet(3, &[(-145., 795.), (582., 606.), (409., 845.), (-84., 974.)], 1.),
+    Facet(3, &[(355., 790.), (582., 606.), (287., 1074.), (112., 1110.)], 1.),
+    Facet(5, &[(1080., 183.), (1151., 72.), (1640., -37.), (1509., 93.)], 0.73),
+    Facet(5, &[(1484., 64.), (1634., 44.), (1455., 326.), (1285., 370.)], 0.73),
+    Facet(5, &[(1285., 370.), (1648., 265.), (1637., 341.), (1165., 465.)], 0.73),
+    Facet(6, &[(800., 814.), (902., 685.), (1586., 507.), (1462., 647.)], 0.96),
+    Facet(6, &[(1303., 652.), (1585., 508.), (1251., 1018.), (1044., 1084.)], 0.96),
+    Facet(7, &[(420., 181.), (544., -36.), (561., -36.), (456., 143.)], 0.86),
+    Facet(8, &[(1031., 300.), (1240., 220.), (1182., 252.)], 0.86),
+    Facet(9, &[(671., 843.), (778., 686.), (754., 742.)], 0.78),
+    Facet(10, &[(785., 322.), (841., 258.), (836., 277.)], 0.78),
+    Facet(11, &[(132., 730.), (366., 643.), (277., 686.)], 0.63),
+    Facet(12, &[(550., 958.), (703., 727.), (626., 863.)], 0.89),
 ];
 
 pub fn drift(i: usize, time: f32) -> Vec2 {
@@ -40,98 +100,78 @@ pub fn drift(i: usize, time: f32) -> Vec2 {
     vec2(9.8 * a.sin() + 5.7 * b.cos(), -5.3 * a.sin() + 6.4 * (b + 0.51).sin()) * scale
 }
 
-fn target(pos: Vec2, origin: [Vec2; N]) -> [Vec2; N] {
-    let mut limits = [f32::MAX; N];
-    let mut directions = [Vec2::ZERO; N];
-    for &Facet(i, points, _) in SHAPES {
-        let p = pos - origin[i];
-        let first = points[0];
-        let mut start = vec2(first.0, first.1);
-        for &(x, y) in points[1..].iter().chain(std::iter::once(&first)) {
-            let end = vec2(x, y);
-            let dir = end - start;
-            let near = start + dir * ((p - start).dot(dir) / dir.length_sq().max(0.01)).clamp(0., 1.);
-            let r = (near - p).length_sq();
-            if r < limits[i] {
-                limits[i] = r;
-                // The inward bias keeps the side stable when crossing the outline.
-                let middle = points.iter().fold(Vec2::ZERO, |a, &(x, y)| a + vec2(x, y)) / points.len() as f32;
-                let axis = middle - near;
-                let bias = axis / axis.length().max(12.) * 23.;
-                let mut pull = near - p;
-                if pull.dot(axis) < 0. {
-                    pull = Vec2::ZERO;
-                }
-                let vector = pull + bias;
-                directions[i] = vector / vector.length().max(8.);
-            }
-            start = end;
-        }
-    }
-    std::array::from_fn(|i| {
-        let reach = if (7..=12).contains(&i) { 97. } else { 148. };
-        let u = (1. - limits[i].sqrt() / reach).clamp(0., 1.);
-        directions[i] * u * u * (3. - 2. * u) * if (7..=12).contains(&i) { 23. } else { 18. }
-    })
+pub fn positions(time: f32, intensity: f32) -> [Vec2; N] {
+    std::array::from_fn(|i| (drift(i, time) - drift(i, 0.)) * intensity)
 }
 
-#[derive(Default)]
-pub struct Backdrop {
-    axes: [[Spring; 2]; N],
-    time: f32,
+#[test]
+fn shared_faces_move_continuously_and_freeze_at_zero_intensity() {
+    let a = positions(1., 0.88);
+    let b = positions(1. + 1. / 60., 0.88);
+    assert_eq!(a, positions(1., 0.88));
+    assert_ne!(a, positions(5., 0.88));
+    assert!(a.iter().zip(b).all(|(p, q)| (*p - q).length() < 0.15));
+    assert_eq!(positions(1., 0.), positions(50., 0.));
+    assert!(SHAPES.iter().all(|face| face.0 < N));
 }
-impl Backdrop {
-    pub fn tick(&mut self, dt: f32, s: &Settings, cursor: Option<Vec2>, inertia: Vec2) -> [Vec2; N] {
-        if s.eco || s.reduced || s.decor <= 0.001 {
-            self.axes = Default::default();
-            return [Vec2::ZERO; N];
-        }
-        let dt = if dt > 0.25 { 0. } else { dt.clamp(0., 0.055) * s.speed };
-        self.time += dt;
-        let base = std::array::from_fn(|i| drift(i, self.time) * s.decor);
-        let wanted = cursor.map_or([Vec2::ZERO; N], |p| target(p, base));
-        std::array::from_fn(|i| {
-            let spring = &mut self.axes[i];
-            let weight = if (7..=12).contains(&i) { 0.52 } else { 0.21 };
-            let pull = wanted[i] + inertia * weight;
-            let h = if s.motion() { dt } else { -1. };
-            let x = spring[0].step(pull.x, h, 1.08, 141., 20.);
-            let y = spring[1].step(pull.y, h, 1.08, 141., 20.);
-            base[i] + vec2(x, y) * s.decor
-        })
-    }
-}
+
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod dimming_tests {
+    use super::Dimming;
+
     #[test]
-    fn cursor_is_local_and_planes_return_smoothly() {
-        let mut scene = Backdrop::default();
-        let mut rest = Backdrop::default();
-        let settings = Settings::default();
-        let mut peak = 0f32;
-        for n in 0..400 {
-            let p = if n < 96 { Some(vec2(440., 233.)) } else { None };
-            let a = scene.tick(1. / 75., &settings, p, Vec2::ZERO);
-            let b = rest.tick(1. / 75., &settings, None, Vec2::ZERO);
-            assert!((a[3] - b[3]).length() < 0.001);
-            peak = peak.max((a[2] - b[2]).length());
-            if n == 399 {
-                assert!((a[2] - b[2]).length() < 0.01);
+    fn both_directions_are_smooth_and_reach_the_same_limits_at_different_frame_rates() {
+        for fps in [24, 30, 60, 75, 120, 144, 240] {
+            let mut dim = Dimming::default();
+            let step = 1. / fps as f32;
+            for dark in [true, false] {
+                let mut last = dim.page_opacity();
+                let mut count = 0;
+                loop {
+                    let moving = dim.update(dark, false, step, false);
+                    count += 1;
+                    let level = dim.page_opacity();
+                    assert!((0.0..=0.27).contains(&level));
+                    assert_eq!(level > last, dark);
+                    assert!((level - last).abs() <= 0.27 * 1.5 * step / Dimming::DURATION + 1e-6);
+                    if !moving {
+                        break;
+                    }
+                    last = level;
+                }
+                assert!((count as f32 * step - Dimming::DURATION).abs() <= step + 1e-6);
+                assert_eq!(dim.page_opacity(), if dark { 0.27 } else { 0. });
+                assert!(!dim.update(dark, false, step, false));
             }
         }
-        assert!(peak > 5.);
-        assert_ne!(drift(1, 0.), drift(1, 7.));
-        assert_ne!(drift(1, 7.), drift(2, 7.));
-        for (eco, reduced) in [(true, false), (false, true)] {
-            let quiet = Settings { eco, reduced, ..Default::default() };
-            assert_eq!(scene.tick(0.01, &quiet, Some(Vec2::ZERO), Vec2::ZERO), [Vec2::ZERO; N]);
-        }
     }
+
     #[test]
-    fn parallel_slashes_separate() {
-        let out = target(vec2(718., 70.), [Vec2::ZERO; N]);
-        assert!(out[7].dot(out[8]) < 0.);
-        assert!(out[7].length() > 3. && out[8].length() > 3.);
+    fn interrupted_fade_retraces_the_current_phase_and_never_resets_on_tab_change() {
+        let mut dim = Dimming::default();
+        let quarter = Dimming::DURATION / 4.;
+        assert!(dim.update(true, false, quarter, false));
+        let first = dim.page_opacity();
+        assert!(first > 0. && first < 0.27 / 4.);
+        assert!(dim.update(true, false, quarter, false));
+        assert_eq!(dim.page_opacity(), 0.135);
+        assert!(dim.update(false, false, quarter, false));
+        assert_eq!(dim.page_opacity(), first);
+        assert!(!dim.update(false, false, quarter, false));
+        assert_eq!(dim.page_opacity(), 0.);
+    }
+
+    #[test]
+    fn menu_and_page_are_independent_and_reduced_motion_is_immediate() {
+        let mut dim = Dimming::default();
+        assert!(!dim.update(true, false, 0., true));
+        assert!(dim.update(true, true, Dimming::DURATION * 0.5, false));
+        assert_eq!(dim.page_opacity(), 0.27);
+        assert_eq!(dim.menu_opacity(), 0.09);
+        assert!(!dim.update(true, true, 0., true));
+        assert_eq!(dim.menu_opacity(), 0.18);
+        assert!(dim.update(false, false, 0.06, false));
+        assert!(!dim.update(false, false, 0., true));
+        assert_eq!((dim.page_opacity(), dim.menu_opacity()), (0., 0.));
     }
 }

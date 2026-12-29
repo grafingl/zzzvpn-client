@@ -1,0 +1,36 @@
+size 448 926
+wait 380
+page 1
+click Свернуть · ⚡️
+mark collapsed
+click Проверить все
+mark hidden-running
+click Проверка ·
+mark stopped
+click Развернуть · ⚡️
+click Управление подпиской
+move 99 271
+tap
+typepaste ⚡️ Переименованная подписка
+move 2 2
+shot renamed
+click Happ для Windows
+click Сохранить
+mark name-saved
+click Управление подпиской
+click Вернуть имя
+click Назад
+mark reset-name
+click Сведения о сервере
+click Удалить сервер
+shot delete-node
+click Отмена
+mark preserved-node
+click Назад
+click Управление подпиской
+click Удалить подписку
+shot delete-feed
+click Отмена
+click Назад
+mark preserved-feed
+wait 400
