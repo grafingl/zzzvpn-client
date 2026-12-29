@@ -375,20 +375,11 @@ impl Window {
         self.scene.menu_origin = self.scene.trigger.take();
     }
     pub fn toggle(&mut self, v: &View) {
-        self.power_fx.command();
         self.dismiss();
-        if v.auto_pending {
-            #[cfg(feature = "ui-audit")]
-            {
-                self.qa.toggle_commands += 1;
-            }
-            self.send(Action::Toggle);
+        if !v.auto_pending && v.status.phase == Phase::Disconnecting {
             return;
         }
-        if v.status.phase == Phase::Disconnecting {
-            return;
-        }
-        if !v.status.phase.is_active() {
+        if !v.auto_pending && !v.status.phase.is_active() {
             if v.selected().is_none() {
                 self.open(if v.double { Popup::Pick(crate::groups::Hop::Exit) } else { Popup::Quick });
                 return;
@@ -398,7 +389,11 @@ impl Window {
                 return;
             }
         }
-        self.attempted = true;
+        if !v.auto_pending {
+            self.attempted = true;
+        }
+        // Opening a picker is not a request for a VPN state transition.
+        self.power_fx.command();
         #[cfg(feature = "ui-audit")]
         {
             self.qa.toggle_commands += 1;

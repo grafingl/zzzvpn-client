@@ -3,6 +3,7 @@ background 0
 wait 430
 empty
 move 2 2
+test-phase stopping
 wait 730
 fade unavailable
 shot disabled
@@ -14,10 +15,46 @@ shot no-grab
 swipe 316 266 190
 up
 move 4 4
-wait 650
-mark back
-click Подключить
+wait 430
+fade picker
+test-phase off
+wait 500
+shot waiting
+wait 3400
+shot bright
+fade right
+move 315 266
+wait 340
+shot right
+fade left
+swipe 128 266 910
 wait 300
+shot left
+fade pull
+down
+swipe 56 309 210
+wait 180
+shot edge
+swipe 128 266 184
+up
+move 4 4
+wait 680
+mark back
+fade pick-exit
+click Подключить
+wait 350
 mark select
+esc
+wait 410
+click Двойной VPN
+move 2 2
+wait 650
+fade incomplete
+move 307 238
+wait 390
+shot incomplete
 fade end
-wait 420
+click Подключить
+wait 310
+mark exit
+wait 350

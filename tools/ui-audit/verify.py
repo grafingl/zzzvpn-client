@@ -254,11 +254,10 @@ def verify(case, folder):
                     if key == "back":
                         assert diff.getbbox() is None
                     else:
-                        # An incomplete chain loses the invitation light, but
-                        # the bright arc centres and the entire caption stay put.
-                        left = diff.crop((0, 0, 378, 558)).getbbox()
-                        assert left and left[0] > 6 and left[1] > 45 and left[2] < 367 and left[3] < 333, left
-                        assert len(emitters(frame) ^ mask) < 12
+                        # With a frozen clock, even an incomplete pair keeps
+                        # the same live picker. Nothing on the left may dim.
+                        assert diff.crop((0, 0, 378, 558)).getbbox() is None
+                        assert emitters(frame) == mask
                         right = diff.crop((378, 0, 754, 558)).getbbox()
                         assert right and right[1] > 45 and right[3] < 430, right
         assert controls("initial") == controls("back")

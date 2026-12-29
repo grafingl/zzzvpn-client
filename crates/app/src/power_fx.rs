@@ -145,13 +145,10 @@ struct Pointer {
     focus: bool,
     enabled: bool,
 }
-pub(crate) fn actionable(v: &View) -> bool {
-    !v.stopped
-        && !v.applying
-        && v.status.phase != Phase::Disconnecting
-        && (v.auto_pending
-            || v.status.phase.is_active()
-            || v.selected().is_some() && (!v.double || v.entry_row().is_some()))
+// An incomplete route still has a live action: the same disc opens the
+// server picker. Only unavailable or covered controls lose their response.
+fn actionable(v: &View) -> bool {
+    !v.stopped && !v.applying && v.status.phase != Phase::Disconnecting
 }
 
 fn local(pos: Pos2, o: Pos2, k: f32) -> Vec2 {
@@ -169,17 +166,19 @@ fn sample(ui: &Ui, d: &Canvas, hit: &Touch, available: bool) -> Pointer {
     let accepted = hit.pose.pushed || captured || clicked;
     let area = ui.clip_rect().intersect(d.p.clip_rect());
     ui.input(|input| {
-        if !input.focused {
-            return Pointer { enabled, ..Default::default() };
-        }
         let pointer = &input.pointer;
         let valid = |p: Pos2| area.contains(p) && power_contains(hit.res.rect, p);
         // The larger optical field cannot claim the pointer or a click.
+        // Windows delivers hover before keyboard focus. Let real pointer
+        // motion drive the light there, without creating a press or capture.
         let near = pointer
-            .latest_pos()
-            .filter(|&p| (area.contains(p) || captured) && (!pointer.any_down() || captured))
+            .hover_pos()
+            .filter(|&p| (area.contains(p) || captured) && (!pointer.any_down() || captured && input.focused))
             .map(|p| local(p, d.o, d.k))
             .filter(|p| p.length_sq() < (rig::R * 1.28).powi(2));
+        if !input.focused {
+            return Pointer { enabled, near, ..Default::default() };
+        }
         let pos = pointer
             .latest_pos()
             .filter(|&p| valid(p) && (!pointer.any_down() || captured))
@@ -352,7 +351,7 @@ impl Window {
         self.power_fx.react(input, phase, force, &self.settings);
         let rig = &self.power_fx.rig;
         if rig.easing < 1.
-            || rig.hover.moving()
+            || rig.following_pointer()
             || rig.segments.iter().any(crate::physics::Spring::moving)
             || rig.stem.moving()
             || rig.shoe.moving()
@@ -362,7 +361,8 @@ impl Window {
             self.world.active = true;
         }
         if self.settings.motion() && !self.settings.eco {
-            ctx.request_repaint_after(std::time::Duration::from_millis(32));
+            let delay = if rig.enabled && input.near.is_some() { 16 } else { 32 };
+            ctx.request_repaint_after(std::time::Duration::from_millis(delay));
         }
     }
 }

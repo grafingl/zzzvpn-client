@@ -16,7 +16,7 @@ use symphonia::core::{
 
 const INSTALL: &[u8] = include_bytes!("../assets/setup/Setup-Loop.mp3");
 const UPDATE: &[u8] = include_bytes!("../assets/setup/Update-Loop.mp3");
-pub const INITIAL: u8 = 5;
+pub const INITIAL: u8 = 1;
 
 struct Control {
     target: AtomicU8,
@@ -254,7 +254,7 @@ mod tests {
         assert_eq!(player.ctl.target.load(Acquire), 0);
         player.sync(false, 0);
         assert!(player.worker.is_none());
-        assert_eq!(INITIAL, 5);
+        assert_eq!(INITIAL, 1);
     }
     #[test]
     fn unavailable_device_and_retry_do_not_restart_music() {
@@ -275,7 +275,7 @@ mod tests {
         });
         let first = player.worker.as_ref().unwrap().thread().id();
         for (mute, level, expected) in
-            [(false, 5, 5), (false, 72, 72), (true, 72, 0), (false, 72, 72), (false, 0, 0), (false, 100, 100)]
+            [(false, INITIAL, 1), (false, 72, 72), (true, 72, 0), (false, 72, 72), (false, 0, 0), (false, 100, 100)]
         {
             player.sync(mute, level);
             assert_eq!(player.ctl.target.load(Acquire), expected);
@@ -292,7 +292,7 @@ mod tests {
         let graphs =
             [INSTALL, UPDATE].map(|src| Graph::open(decode(src, &AtomicBool::new(false)).unwrap(), true).unwrap());
         for graph in &graphs {
-            graph.gain(0.05).unwrap();
+            graph.gain(f32::from(INITIAL) * 0.01).unwrap();
         }
         let start = Instant::now();
         let mut done = [false; 2];

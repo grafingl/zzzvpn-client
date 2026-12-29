@@ -9,8 +9,8 @@ from capture import OUT, REPO
 
 # All invocations pass --preview before any other arguments.
 SCENES = {
-    'new': '--new --vertical --dark',
-    'update': '--update --vertical --dark',
+    'new': '--new --dark',
+    'update': '--update --dark',
     'repair': '--repair --horizontal --light',
     'data': '--data --vertical --light',
     'confirm': '--data --confirm --vertical --dark',
@@ -18,7 +18,7 @@ SCENES = {
     'remove-small': '--update --vertical --small --light --confirm',
     'new-wide': '--new --horizontal --dark',
     'new-small': '--new --vertical --small --light',
-    'repair-tall': '--repair --vertical --dark',
+    'repair-legacy': '--repair --vertical --dark',
     'update-wide': '--update --horizontal --light',
     'update-small': '--update --small --horizontal --dark',
     'success': '--new --success --vertical --dark',
@@ -29,7 +29,7 @@ SCENES = {
     'cleanup-error': '--update --failed --removing --small --vertical --light',
 }
 for dpi in (125,150,200):
-    SCENES[f'portrait-{dpi}'] = f'--new --vertical --dark --dpi-{dpi}'
+    SCENES[f'legacy-{dpi}'] = f'--new --vertical --dark --dpi-{dpi}'
     SCENES[f'wide-{dpi}'] = f'--repair --horizontal --light --dpi-{dpi}'
     SCENES[f'minimum-{dpi}'] = f'--data --confirm --vertical --light --small --dpi-{dpi}'
 for n in range(6):
@@ -64,10 +64,8 @@ def preview(exe, name, flags):
     subprocess.run([str(exe.resolve()),'--preview',*flags.split(),'--capture'],cwd=folder,
                    env=dict(os.environ,LOCALAPPDATA=str(folder/'profile')),check=True,timeout=40)
     assert picture.stat().st_size>10000 and not (folder/'profile'/'ZZZvpn').exists(),name
-    if '--horizontal' in flags:
-        logical=(694,430) if '--small' in flags else (928,574)
-    else:
-        logical=(325,430) if '--small' in flags else (448,790)
+    # Legacy orientation flags must never select a portrait layout.
+    logical=(694,430) if '--small' in flags else (928,574)
     scale=next((x/100 for x in (125,150,200) if f'--dpi-{x}' in flags),1.)
     with Image.open(picture) as image:
         assert all(abs(n-target*scale)<=1 for n,target in zip(image.size,logical)),(name,image.size,logical,scale)
@@ -85,7 +83,7 @@ def exercise(exe):
                        env=env,check=True,timeout=40)
         assert not (folder/'profile'/'ZZZvpn').exists()
         text=result.read_text(encoding="utf-8")
-        assert "preview=true" in text and "portrait=true confirm=false task=false" in text
+        assert "preview=true initial=1" in text and "landscape=true confirm=false task=false" in text
         print(name,text,flush=True)
 
 if __name__=='__main__':

@@ -144,7 +144,10 @@ impl Rig {
     }
 
     pub fn lit(&self) -> bool {
-        self.phase == Some(Phase::Disconnected) && self.enabled
+        matches!(self.phase, Some(Phase::Disconnected | Phase::Failed)) && self.enabled
+    }
+    pub fn following_pointer(&self) -> bool {
+        self.hover.moving() || self.lean.iter().any(Spring::moving)
     }
     pub fn cancelling(&self) -> bool {
         self.cancel || self.after_cancel > 0.
@@ -288,7 +291,7 @@ impl Rig {
         self.after_cancel = (self.after_cancel - delta).max(0.);
         if !self.quiet {
             self.time += delta as f64;
-            if phase == Phase::Disconnected && input.enabled {
+            if self.lit() {
                 self.breath.advance(delta);
             }
         }
@@ -306,7 +309,8 @@ impl Rig {
         }
         self.light = if self.lit() && !self.quiet {
             let mut l = self.breath.light();
-            let gain = smooth(0., 1., self.easing);
+            // The retry button keeps its red warning and a subdued reflection.
+            let gain = smooth(0., 1., self.easing) * if phase == Phase::Failed { 0.42 } else { 1. };
             l.core *= gain;
             l.grooves *= gain;
             l.ticks *= gain;
@@ -323,7 +327,7 @@ impl Rig {
             Phase::Connected => 0.51 + 0.49 * self.success(),
             Phase::Connecting => 0.58,
             Phase::Disconnecting => 0.62 - 0.46 * smooth(0., 0.88, self.age),
-            Phase::Failed => 0.22 + 0.6 * self.fault(),
+            Phase::Failed => 0.22 + 0.6 * self.fault() + 0.14 * self.light.halo,
         };
         self.power = if self.quiet || self.easing == 0. && self.age >= 9. {
             goal

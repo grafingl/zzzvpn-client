@@ -42,6 +42,10 @@ const EMBEDDED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/engine.bin"));
 const EMBEDDED: &[u8] = &[];
 const HELPER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/helper.bin"));
 const ONLY_REMOVE: bool = cfg!(feature = "uninstaller") && !cfg!(feature = "installer");
+const SETUP_SIZE: Vec2 = vec2(928., 574.);
+const SETUP_MIN: Vec2 = vec2(694., 430.);
+const MIN_ASPECT: f32 = 4. / 3.;
+
 const STAGES: [&str; 6] = [
     "Разрешение Windows",
     "Проверка системы",
@@ -213,7 +217,6 @@ struct Opening {
     preview: bool,
     light: Option<bool>,
     confirm: bool,
-    wide: bool,
     capture: bool,
     zoom: u16,
     small: bool,
@@ -238,7 +241,6 @@ impl Opening {
             present,
             preview,
             confirm: (ONLY_REMOVE || flag("--confirm")) && present.removable(),
-            wide: args.iter().any(|a| a == "--horizontal") && !args.iter().any(|a| a == "--vertical"),
             capture: flag("--capture"),
             small: flag("--small"),
             zoom: if flag("--dpi-200") {
@@ -278,12 +280,7 @@ impl Opening {
         }
     }
     fn size(self) -> Vec2 {
-        match (self.wide, self.small) {
-            (true, true) => vec2(694., 430.),
-            (true, false) => vec2(928., 574.),
-            (false, true) => vec2(325., 430.),
-            (false, false) => vec2(448., 790.),
-        }
+        if self.small { SETUP_MIN } else { SETUP_SIZE }
     }
     fn caption(self) -> &'static str {
         if ONLY_REMOVE {
@@ -328,7 +325,8 @@ pub fn run() -> ExitCode {
     let viewport = ViewportBuilder::default()
         .with_title(open.caption())
         .with_inner_size(open.size())
-        .with_min_inner_size([325., 430.])
+        .with_min_inner_size(SETUP_MIN)
+        .with_maximize_button(false)
         .with_icon(icon)
         .with_resizable(true)
         .with_transparent(true)
@@ -494,7 +492,6 @@ impl Setup {
         self.stage = 0;
         self.spin = 0.;
         self.state = State::Running;
-        self.audio.play(Cue::Power);
         let ctx = ctx.clone();
         thread::spawn(move || {
             let code = elevate(id, remove);
@@ -543,7 +540,8 @@ impl Setup {
         let dt = (now - self.last).as_secs_f32().min(0.06);
         self.last = now;
         self.age += dt;
-        self.native.min_size = Some(vec2(325., 430.));
+        self.native.min_size = Some(SETUP_MIN);
+        self.native.min_aspect = Some(MIN_ASPECT);
         let force = self.native.sample(ui.ctx(), frame, dt);
         self.world.begin(dt, force, &self.prefs);
         self.wave.update(ui.ctx(), dt, &mut self.prefs.light);
@@ -566,13 +564,17 @@ impl Setup {
             ui.ctx().request_repaint();
         }
         let rect = ui.max_rect();
-        let wide = crate::layout::landscape(rect.size());
-        let k = if wide {
-            (rect.width() / 906.).min(rect.height() / 540.)
-        } else {
-            (rect.width() / 448.).min(rect.height() / 641.)
+        // An external resize (Snap, a display change or a restored window)
+        // must not reintroduce a portrait setup. The manual grip enforces the
+        // same limit before it changes the native rectangle.
+        let max_height = (rect.width() / MIN_ASPECT).max(SETUP_MIN.y);
+        if rect.height() > max_height + 1. && rect.width() >= SETUP_MIN.x - 1. {
+            if ui.input(|i| i.viewport().maximized == Some(true)) {
+                ui.ctx().send_viewport_cmd(ViewportCommand::Maximized(false));
+            }
+            ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(vec2(rect.width(), max_height)));
         }
-        .max(0.1);
+        let k = (rect.width() / 906.).min(rect.height() / 540.).max(0.1);
         let width = rect.width() / k;
         let height = rect.height() / k;
         let c = Palette::new(self.prefs.light);
@@ -587,16 +589,15 @@ impl Setup {
                 self.native.grab(frame, Some(ResizeDirection::SouthEast));
             }
         }
-        self.header(ui, frame, d, width, wide);
-        let shift = if wide { (width * 0.25).clamp(225., 290.) } else { 0. };
+        self.header(ui, frame, d, width);
+        let shift = (width * 0.25).clamp(225., 290.);
         let mut column = d.shift(width * 0.5 + shift - 224., 0.);
         column.font = 1.;
         let left = d.shift(width * 0.5 - shift - 224., 0.);
-        let mid = if wide { (height + 60.) * 0.5 } else { height - 190. };
-        let action_y = if wide { mid + 6. } else { mid };
+        let action_y = height * 0.5 + 36.;
         let heading_y = action_y - 123.;
-        let rotor_bottom = if wide { height - 49. } else { heading_y - 33. };
-        let radius = ((rotor_bottom - 115.) * 0.5).clamp(83., if wide { 159. } else { 135. });
+        let rotor_bottom = height - 49.;
+        let radius = ((rotor_bottom - 115.) * 0.5).clamp(83., 159.);
         let dial_y = (rotor_bottom + 115.) * 0.5;
         let motion = self.world.pose(
             Id::unique("setup-dial"),
@@ -702,7 +703,7 @@ impl Setup {
         let ay = if running { action_y } else { (action_y - 25.).max(heading_y + msg_h + 49.) };
         let remove_next = self.removing && !done && self.present.removable();
         let main = d.rect(25., ay, 398., 60.);
-        if self.action(ui, d, "install-button", main, title, !running, remove_next)
+        if Self::action(ui, d, "install-button", main, title, !running, remove_next)
             || (!self.confirm
                 && !remove_next
                 && !running
@@ -718,10 +719,9 @@ impl Setup {
             }
         }
         if separate {
-            if self.action(ui, d, "setup-remove", d.rect(25., ay + 72., 398., 51.), "Удалить", can_remove, true)
+            if Self::action(ui, d, "setup-remove", d.rect(25., ay + 72., 398., 51.), "Удалить", can_remove, true)
             {
                 self.confirm = true;
-                self.audio.play(Cue::Open);
             }
             if !self.present.removable() {
                 d.word(224., ay + 144., "ZZZvpn не найден", 13.5, 340., c.muted, CC, Face::Caption);
@@ -746,7 +746,7 @@ impl Setup {
         }
     }
 
-    fn header(&mut self, ui: &mut Ui, frame: &eframe::Frame, d: &Canvas, width: f32, wide: bool) {
+    fn header(&mut self, ui: &mut Ui, frame: &eframe::Frame, d: &Canvas, width: f32) {
         let c = d.c;
         let running = self.state == State::Running;
         let logo = self.world.pose(
@@ -757,23 +757,21 @@ impl Setup {
             &self.prefs,
         );
         d.wordmark(85. + logo.delta.x, 28.5 + logo.delta.y, 0.85, logo.angle);
-        let drag = ui.interact(d.rect(6., 4., width - 224., 46.), Id::unique("setup-drag"), Sense::drag());
+        let drag = ui.interact(d.rect(6., 4., width - 183., 46.), Id::unique("setup-drag"), Sense::drag());
         if drag.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
             self.native.begin(frame);
             ui.ctx().request_repaint();
         }
-        let mut turn = ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::O));
         for (i, (icon, text)) in [
             (if self.prefs.mute { Icon::AudioOff } else { Icon::AudioOn }, "Звук"),
             (if c.light { Icon::Moon } else { Icon::Sun }, "Тема"),
-            (Icon::Rotate, "Повернуть окно · Ctrl+O"),
             (Icon::Minus, "Свернуть"),
             (Icon::Close, if running { "Свернуть до завершения" } else { "Закрыть" }),
         ]
         .into_iter()
         .enumerate()
         {
-            let x = width - 26.5 - (4 - i) as f32 * 41.;
+            let x = width - 26.5 - (3 - i) as f32 * 41.;
             let id = Id::unique(("tools", i));
             let hit = ui
                 .interact(d.rect(x - 19.8, 5., 39.6, 41.), id, Sense::click())
@@ -784,7 +782,7 @@ impl Setup {
                 self.tip = Some((hit.rect, text));
                 ui.ctx().request_repaint_after(Duration::from_millis(460));
             }
-            if i >= 3 {
+            if i >= 2 {
                 d.window_control(icon, x, 25.5, hot);
             } else {
                 d.coin(x, 25.5, 14.4, hot);
@@ -797,8 +795,7 @@ impl Setup {
                 match i {
                     0 => self.prefs.mute = !self.prefs.mute,
                     1 => self.wave.start(ui.ctx(), hit.rect.center(), self.prefs.reduced, &mut self.prefs.light),
-                    2 => turn = true,
-                    3 => ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(true)),
+                    2 => ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(true)),
                     _ => ui.ctx().send_viewport_cmd(if running {
                         ViewportCommand::Minimized(true)
                     } else {
@@ -806,17 +803,7 @@ impl Setup {
                     }),
                 }
                 self.audio.sync(&self.prefs);
-                self.audio.play(Cue::Switch(true));
             }
-        }
-        if turn {
-            self.native.suspend();
-            crate::layout::rotate(
-                ui.ctx(),
-                frame,
-                if wide { vec2(448., 790.) } else { vec2(928., 574.) },
-                vec2(325., 430.),
-            );
         }
         d.tag(d.rect(18., 63., 124., 32.), c.plate, 1.6, 1.85);
         d.word(80., 79., &format!("Версия {}", zzzvpn_core::display_version()), 14., 96., c.text, CC, Face::Control);
@@ -859,16 +846,7 @@ impl Setup {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn action(
-        &mut self,
-        ui: &Ui,
-        d: &Canvas,
-        id: &'static str,
-        r: Rect,
-        label: &str,
-        enabled: bool,
-        danger: bool,
-    ) -> bool {
+    fn action(ui: &Ui, d: &Canvas, id: &'static str, r: Rect, label: &str, enabled: bool, danger: bool) -> bool {
         let id = Id::unique(id);
         let active = enabled && ui.is_enabled();
         let hit = ui.interact(r, id, if active { Sense::click() } else { Sense::hover() });
@@ -877,13 +855,6 @@ impl Setup {
         if over {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
-        let pose = self.world.pose(
-            id,
-            Kind::Card,
-            vec2(0.5, 0.87),
-            (over, active && hit.is_pointer_button_down_on(), Vec2::ZERO),
-            &self.prefs,
-        );
         let tone = if !enabled {
             ButtonTone::Disabled
         } else if danger {
@@ -896,20 +867,12 @@ impl Setup {
         if active && hit.has_focus() && !hit.hovered() {
             d.border(r.expand(2. * d.k), 18., 2., ORANGE);
         }
-        if pose.entered && self.prefs.hover {
-            self.audio.play(Cue::Hover);
-        }
-        if pose.pushed {
-            self.audio.play(Cue::Down);
-        }
         active && hit.clicked()
     }
 
     fn confirmation(&mut self, ui: &mut Ui, d: &Canvas, rect: Rect) {
         d.fill(rect, 0., alpha(BLACK, 0.82));
-        let wide = crate::layout::landscape(rect.size());
-        let w = if wide { 528. } else { 413. };
-        let h = if wide { 468. } else { 510. };
+        let (w, h) = (528., 468.);
         let d = &Canvas { o: rect.center() - vec2(w, h) * d.k * 0.5, ..d.clone() };
         d.plate(d.rect(0., 0., w, h), 24., d.c.plate, 3.);
         d.tag(d.rect(19., 19., 61., 44.), CORAL, 1.8, 1.5);
@@ -929,11 +892,10 @@ impl Setup {
         );
         let left = d.rect(23., h - 153., w - 46., 58.);
         let right = d.rect(23., h - 82., w - 46., 58.);
-        let cancel = self.action(ui, d, "cancel-removal", left, "Отмена", true, false);
-        let purge = self.action(ui, d, "confirm-removal", right, "Удалить полностью", true, true);
+        let cancel = Self::action(ui, d, "cancel-removal", left, "Отмена", true, false);
+        let purge = Self::action(ui, d, "confirm-removal", right, "Удалить полностью", true, true);
         if cancel || ui.input(|i| i.key_pressed(Key::Escape)) {
             self.confirm = false;
-            self.audio.play(Cue::Cancel);
             if ONLY_REMOVE {
                 ui.ctx().send_viewport_cmd(ViewportCommand::Close);
             }
@@ -1022,6 +984,21 @@ fn no_false_success() {
         assert_eq!(finished(code), State::Failed(code));
     }
     assert_eq!(finished(0), State::Done);
+}
+
+#[test]
+fn installation_and_removal_are_always_landscape() {
+    for mode in ["--new", "--update", "--repair", "--data", "--confirm", "--removing"] {
+        for orientation in ["", "--vertical", "--horizontal"] {
+            let mut args = vec!["--preview".into(), mode.into(), orientation.into()];
+            assert_eq!(Opening::choose(&args, InstallState::default()).size(), SETUP_SIZE);
+            args.push("--small".into());
+            assert_eq!(Opening::choose(&args, InstallState::default()).size(), SETUP_MIN);
+        }
+    }
+    for size in [SETUP_SIZE, SETUP_MIN] {
+        assert!(size.x >= MIN_ASPECT * size.y);
+    }
 }
 
 #[test]

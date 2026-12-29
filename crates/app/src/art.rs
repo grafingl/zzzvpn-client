@@ -134,8 +134,6 @@ pub enum Icon {
     #[cfg(any(feature = "installer", feature = "uninstaller"))]
     Repair,
     #[cfg(any(feature = "installer", feature = "uninstaller"))]
-    Rotate,
-    #[cfg(any(feature = "installer", feature = "uninstaller"))]
     AudioOn,
     #[cfg(any(feature = "installer", feature = "uninstaller"))]
     AudioOff,
@@ -602,13 +600,6 @@ impl Canvas {
                     })
                     .collect();
                 self.p.add(Shape::line(points, Stroke::new(r * 0.26, c)));
-            }
-            #[cfg(any(feature = "installer", feature = "uninstaller"))]
-            Rotate => {
-                let rect = Rect::from_center_size(pt(-0.2, 0.12), vec2(1.02, 1.52) * r);
-                self.p.rect_stroke(rect, 0.16 * r, Stroke::new(r * 0.18, c), StrokeKind::Inside);
-                self.arc(x + 0.12 * size, y - size * 0.09, size * 0.32, -1.62, 1.77, size * 0.089, c);
-                poly(&[(0.51, -0.23), (1.05, -0.2), (0.85, 0.22)]);
             }
             #[cfg(any(feature = "installer", feature = "uninstaller"))]
             AudioOn | AudioOff => {

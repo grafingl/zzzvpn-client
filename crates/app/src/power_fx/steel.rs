@@ -174,7 +174,7 @@ impl PowerFx {
         let rim = l.skin.delta * l.units * 0.52 + vec2(rig.shake() * l.units, 0.);
         let depth = l.depth.clamp(-0.15, 1.10) * l.units;
         let cap =
-            (l.core.delta * 0.56 + l.skin.delta * 0.20) * l.units + pull * 0.24 + tilt * 0.82 + vec2(0., 2.85 * depth);
+            (l.core.delta * 0.56 + l.skin.delta * 0.20) * l.units + pull * 0.24 + tilt * 1.27 + vec2(0., 2.85 * depth);
         let angle = l.core.angle * 0.55;
         u[0] = xy((rect.min - d.o) / d.k, rect.size() / d.k);
         u[1] = xy((bounds.min - d.o) / d.k, (bounds.max - d.o) / d.k);

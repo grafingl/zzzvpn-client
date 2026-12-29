@@ -383,11 +383,15 @@ fn fixed_one_step_per_frame_and_no_pointer_jump_after_dpi_change() {
 }
 
 fn button_input(ctx: &Context, events: Vec<Event>, active: bool) -> Pointer {
+    window_pointer(ctx, events, active, true)
+}
+
+fn window_pointer(ctx: &Context, events: Vec<Event>, active: bool, focused: bool) -> Pointer {
     let mut pointer = Pointer::default();
     let raw = RawInput {
         events,
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(440., 440.))),
-        focused: true,
+        focused,
         ..Default::default()
     };
     let mut frame = ctx.run_ui(raw, |ui| {
@@ -427,4 +431,27 @@ fn egui_same_frame_tap_and_popup_blocking() {
     assert!(outside.press.is_none() && outside.pos.is_none());
     let blocked = button_input(&ctx, tap(p), false);
     assert!(!blocked.enabled && blocked.press.is_none() && blocked.pos.is_none());
+}
+
+#[test]
+fn unfocused_hover_lights_the_disc_without_capturing_it() {
+    let ctx = Context::default();
+    let pos = pos2(338., 210.);
+    let movement = || vec![Event::PointerMoved(pos)];
+    let hover = window_pointer(&ctx, movement(), true, false);
+    assert_eq!(hover.near, Some(vec2(108., 0.)));
+    assert!(hover.pos.is_none() && hover.press.is_none() && !hover.capture && !hover.mouse_click);
+    let mut down = movement();
+    down.push(Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Default::default(),
+    });
+    let pressed = window_pointer(&ctx, down, true, false);
+    assert!(pressed.near.is_none() && !pressed.button && !pressed.capture && pressed.press.is_none());
+    let gone = window_pointer(&ctx, vec![Event::PointerGone], true, false);
+    assert!(gone.near.is_none());
+    let hidden = window_pointer(&ctx, movement(), false, false);
+    assert!(!hidden.enabled && hidden.near.is_none());
 }

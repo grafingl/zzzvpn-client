@@ -165,6 +165,8 @@ struct Gesture {
 #[derive(Default)]
 pub struct Native {
     pub min_size: Option<Vec2>,
+    #[cfg(any(feature = "installer", feature = "uninstaller"))]
+    pub min_aspect: Option<f32>,
     drag: Option<Gesture>,
     motion: Motion,
 }
@@ -226,6 +228,11 @@ impl Native {
                     }
                     if matches!(edge, South | SouthWest | SouthEast) {
                         r.bottom = (r.bottom + dy).max(r.top + minh);
+                        #[cfg(any(feature = "installer", feature = "uninstaller"))]
+                        if let Some(aspect) = self.min_aspect {
+                            let limit = ((r.right - r.left) as f32 / aspect).floor() as i32;
+                            r.bottom = r.bottom.min(r.top + limit.max(minh));
+                        }
                     }
                 } else {
                     r.left += dx;
@@ -553,8 +560,8 @@ impl World {
             ..Default::default()
         }
     }
-    // A missing route still opens the normal picker on click. It cannot
-    // be stretched or send a recoil to any other control.
+    // Covered and temporarily unavailable discs cannot capture a drag
+    // or send a recoil to the rest of the window.
     pub(crate) fn passive_power(&mut self, id: Id) -> Pose {
         self.bodies.remove(&id);
         Pose {

@@ -221,12 +221,31 @@ def verify(case, folder, state):
     elif case == "power-long":
         prolonged(folder, frames, state)
     elif case == "power-disabled":
-        for key in ("disabled", "no-grab", "back", "select"):
-            state(key, "state=Disconnected", "toggles=0")
-        state("select", "modal=Some(Quick)")
+        for key in ("disabled", "no-grab"):
+            state(key, "state=Disconnecting", "toggles=0")
+        locked = part(frames, "unavailable")
         assert all(not (f.enabled or f.held or f.shock or f.hover or f.core or f.pullX or f.pullY or f.travel)
-                   and f.halo < 0.01 for f in frames)
-        assert max(f.visible for f in frames) > 1
+                   for f in locked)
+        for key in ("waiting", "bright", "right", "left", "edge", "back", "select", "incomplete", "exit"):
+            state(key, "state=Disconnected", "toggles=0", "B=None")
+        state("back", "modal=None")
+        state("select", "modal=Some(Quick)")
+        state("incomplete", "double=true")
+        state("exit", "modal=Some(Pick(Exit))")
+        assert all(not f.commands for f in frames)
+        picker = part(frames, "picker", "Disconnected")
+        assert all(f.enabled for f in picker)
+        assert max(f.halo for f in picker) > 0.9 and max(f.core for f in picker) > 0.95
+        assert max(f.visible for f in picker) > 5
+        assert part(frames, "right")[-1].tiltX > 0.78 and part(frames, "left")[-1].tiltX < -0.78
+        assert part(frames, "incomplete")[-1].hover > 0.98
+        assert 6 <= max(hypot(f.pullX, f.pullY) for f in part(frames, "pull")) <= 10.1
+        check_ring(folder, "bright", "plain")
+        # Confirm actual light output in addition to the spring samples.
+        with Image.open(folder/"bright.png") as on, Image.open(folder/"waiting.png") as off:
+            region = (184, 134, 265, 154)
+            mean = lambda pic: ImageStat.Stat(pic.convert("L").crop(region)).mean[0]
+            assert mean(on) - mean(off) > 12
     elif case == "power-zoom":
         for key in ("single", "chain", "waiting", "confirmed", "day", "night", "stopping", "stopped", "saver"):
             state(key, "ppp=1.75", "light="+str(key in ("chain", "waiting", "confirmed", "day")).lower())

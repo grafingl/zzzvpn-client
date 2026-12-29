@@ -50,10 +50,10 @@ foreach ($mode in '--new', '--data', '--update') {
         if (!$slider) { throw 'No music slider' }
         $pattern = [Windows.Automation.RangeValuePattern]::Pattern
         $range = $slider.GetCurrentPattern($pattern)
-        if ($range.Current.Minimum -ne 0 -or $range.Current.Maximum -ne 100 -or $range.Current.Value -ne 5) {
+        if ($range.Current.Minimum -ne 0 -or $range.Current.Maximum -ne 100 -or $range.Current.Value -ne 1) {
             throw 'Unexpected music range or initial value'
         }
-        foreach ($level in 35, 0, 100, 5) {
+        foreach ($level in 35, 0, 100, 1) {
             $range.SetValue($level)
             Start-Sleep -Milliseconds 350
             $range = (Find-SetupControl $root 'Музыка').GetCurrentPattern($pattern)

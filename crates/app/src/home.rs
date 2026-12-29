@@ -282,7 +282,7 @@ impl Window {
         );
         let inside = !t.res.clicked_by(PointerButton::Primary)
             || t.res.interact_pointer_pos().is_some_and(|p| crate::physics::power_contains(t.res.rect, p));
-        if t.clicked() && inside && !v.applying {
+        if available && inside && t.clicked() {
             self.toggle(v);
         }
         let mut pose = t.pose;

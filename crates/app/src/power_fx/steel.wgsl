@@ -130,10 +130,13 @@ fn socket(p:vec2f,q:vec2f,r:f32)->vec4f {
     let axial=(0.24+0.76*sky)*(1.-0.82*bottom);
     let focus=lens(dot(n,u.action.zw),14.)*sqrt(u.tilt.z);
     let opposite=height*lens(-contact,7.);
-    let bounce=0.95*u.lamp.w+0.25*focus+0.21*opposite;
+    let bounce=0.95*u.lamp.w+0.21*opposite;
     let foot=edge*(1.+0.94*bottom);
     let broad=bell(foot,33.)*0.20+exp(-foot/21.)*0.43+bell(edge,5.)*0.054;
-    let halo=(broad*bounce+0.025*u.flags.z*exp(-edge/26.))*axial;
+    // The local reflection follows the hand around the entire circumference.
+    // The stationary overhead light keeps its own direction and rhythm.
+    let rim_light=focus*(0.23*bell(edge,9.)+0.16*bell(edge,24.));
+    let halo=(broad*bounce+0.025*u.flags.z*exp(-edge/26.))*axial+rim_light;
     let slit=opposite*bell(edge-2.,1.45)*0.43;
     let v=margin(p);
     let s=shadow*v;
@@ -181,7 +184,7 @@ fn vinyl(p:vec2f,r:f32,n:vec2f,shine:f32,shock:f32)->vec3f {
     let third=bell(r-91.3,1.95)*bell(skew+0.14*u.drift.y,0.129);
     let slip=first*0.38+second*0.43+third*0.23;
     let press=0.55*dot(n,press_axis())*u.press.z;
-    let work=0.19*shine+0.18*shock+0.08*max(-press,0.);
+    let work=0.31*shine+0.18*shock+0.08*max(-press,0.);
     let envelope=0.42+lead*0.76+0.10*u.tilt.z;
     let reflected=broad*(0.33+0.29*ridge)+(0.60*spec+slip)*ridge*annulus;
     c+=PETROL*(reflected*envelope+work*(0.20+0.70*ridge))*zone;
@@ -283,7 +286,7 @@ fn carrier(base:vec3f,p:vec2f,r:f32,n:vec2f,a:f32,index:u32,shine:f32,shock:f32)
         let visible=1.-smoothstep(0.40,0.96,sealed);
         c=mix(c,vec3f(0.018),cover(pin-0.94)*visible);
         c=mix(c,pin_color*(0.93+0.07*power)+vec3f(0.,0.,0.12*shine),cover(pin)*visible);
-        c+=PETROL*bell(r-117.75,0.58)*(0.046+0.13*silver+0.22*shine);
+        c+=PETROL*bell(r-117.75,0.58)*(0.046+0.13*silver+0.52*shine);
         c+=lamp*bell(r-118.36,0.61)*power*0.17;
         c+=lamp*bell(r-104.9,1.5)*max(0.,u.action.x)*0.25;
         c+=PETROL*bell(r-116.,1.4)*shine*0.092;
@@ -345,7 +348,8 @@ fn plunger(v:vec2f,base:vec3f,shine:f32,shock:f32)->vec3f {
     let d=r-skirt;
     let sky=lens(dot(n,vec2f(-0.49,-0.872)),6.);
     let under=lens(dot(n,vec2f(0.06,0.998)),5.4);
-    let cross_light=0.042+0.22*sky+0.25*under+0.27*shine;
+    let centered=u.tilt.z*(1.-smoothstep(0.,0.43,length(u.tilt.xy)));
+    let cross_light=0.042+0.22*sky+0.25*under+0.42*shine+0.16*centered;
     let time_light=generator*(0.065+0.48*sky+0.62*under);
     let color=phase_glow();
     let hole=0.76*bell(d,2.4)+0.13*bell(d-1.6,4.);
@@ -376,7 +380,7 @@ fn plunger(v:vec2f,base:vec3f,shine:f32,shock:f32)->vec3f {
     let i=pick_arc(a);
     let normal=unit(near);
     let load=arc_depth(a,i);
-    let height=1.03*dot(normal,u.tilt.xy)*u.tilt.z-load*1.26-0.25*u.press.z;
+    let height=1.52*dot(normal,u.tilt.xy)*u.tilt.z-load*1.26-0.25*u.press.z;
     let p=near-normal*height*smoothstep(30.,105.,length(near));
     let r=length(p);
     let rim_sd=r-119.;
