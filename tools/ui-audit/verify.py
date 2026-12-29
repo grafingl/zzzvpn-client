@@ -223,19 +223,43 @@ def verify(case, folder):
             mode("final","Tun",4)
     if stem == "motion-wide":
         from PIL import Image, ImageChops
-        for key in ("initial", "half", "pair", "back"):
+
+        def emitters(frame):
+            return {(x, y) for x in range(83, 293) for y in range(111, 321)
+                    if 88**2 < (x-187.5)**2 + (y-216.)**2 < 101**2 and min(frame.getpixel((x, y))) > 250}
+
+        for key in expected:
             state(key, "light=true", "viewport=[754.0 558.0]", "state=Disconnected")
+            assert controls(key)[5:7] == controls("initial")[5:7]
         requires("pair", "Вход · Выбрать страну", "Выход · Германия")
         requires("back", "Страна · Германия")
+        requires("armed-pair", "Вход · Швеция", "Выход · Германия")
         with Image.open(folder/"initial.png") as original:
+            first = original.convert("RGB")
+            mask = emitters(first)
+            assert len(mask) > 1600
             for key in ("half", "pair", "back"):
                 with Image.open(folder/(key + ".png")) as current:
-                    box=ImageChops.difference(original.convert("RGB"), current.convert("RGB")).getbbox()
+                    frame = current.convert("RGB")
+                    diff = ImageChops.difference(first, frame)
                     if key == "back":
-                        assert box is None, box
+                        assert diff.getbbox() is None
                     else:
-                        assert box and box[0] >= 378 and box[1] > 45 and box[3] < 430, box
+                        # An incomplete chain loses the invitation light, but
+                        # the bright arc centres and the entire caption stay put.
+                        left = diff.crop((0, 0, 378, 558)).getbbox()
+                        assert left and left[0] > 6 and left[1] > 45 and left[2] < 367 and left[3] < 333, left
+                        assert len(emitters(frame) ^ mask) < 12
+                        right = diff.crop((378, 0, 754, 558)).getbbox()
+                        assert right and right[1] > 45 and right[3] < 430, right
         assert controls("initial") == controls("back")
+        # For a complete pair there must be no change at all on the left,
+        # including while the right column is still sliding.
+        with Image.open(folder/"armed.png") as original:
+            for key in ("armed-half", "armed-pair"):
+                with Image.open(folder/(key + ".png")) as current:
+                    box = ImageChops.difference(original.convert("RGB"), current.convert("RGB")).getbbox()
+                    assert box and box[0] >= 378 and box[1] > 45 and box[3] < 430, box
     if stem == "motion-hidden":
         from PIL import Image, ImageChops
         for key in ("covered","closed","reversed"):
@@ -309,6 +333,9 @@ def verify(case, folder):
                     if name=="stopped":
                         assert sum(min(rgb)>224 for rgb in rim)>950
                         assert sum(r>204 and 70<g<176 and b<82 for r,g,b in rim)<5
+    if stem in {"power-gesture", "power-events", "power-long", "power-rest", "power-disabled", "power-zoom"}:
+        import verify_rotor
+        verify_rotor.verify(stem, folder, state)
     if stem=="power-size":
         from PIL import Image
         for key in ("outside","wide-outside"):
@@ -322,10 +349,25 @@ def verify(case, folder):
             cx,cy=map(float,target.split()[:2])
             with Image.open(folder/(key+".png")) as im:
                 assert im.size==((754,558) if wide else (448,926))
-                # Measure the bright outer arcs separately from the dark rim.
-                points=[(x,y) for y in range(int(cy)-115,int(cy)+116) for x in range(int(cx)-115,int(cx)+116)
-                        if min(im.getpixel((x,y))[:3])>180]
-            xs,ys=zip(*points)
+                # A floating speck can be as bright as a light pipe. Measure
+                # only contiguous emitters and require all eight distinct arcs.
+                points={(x,y) for y in range(int(cy)-115,int(cy)+116) for x in range(int(cx)-115,int(cx)+116)
+                        if (x-cx)**2+(y-cy)**2>85**2 and min(im.getpixel((x,y))[:3])>180}
+                arcs=[]
+                while points:
+                    todo=[points.pop()]
+                    component=[]
+                    while todo:
+                        x,y=todo.pop()
+                        component.append((x,y))
+                        for q in [(x+1,y),(x-1,y),(x,y+1),(x,y-1)]:
+                            if q in points:
+                                points.remove(q)
+                                todo.append(q)
+                    if len(component)>40:
+                        arcs.append(component)
+                assert len(arcs)==8 and min(map(len,arcs))>145, (key,list(map(len,arcs)))
+                xs,ys=zip(*(p for arc in arcs for p in arc))
             assert abs((max(xs)+min(xs))/2-cx)<3 and abs((max(ys)+min(ys))/2-cy)<3
             # White arc outer edges sit 112 of 119 design units from centre.
             expected_diameter=209 if wide else 214

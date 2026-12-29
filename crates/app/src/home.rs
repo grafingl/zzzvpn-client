@@ -36,6 +36,45 @@ pub fn without_flag<'a>(text: &'a str, code: &str) -> &'a str {
     t
 }
 
+/// Keep provider details in the existing fault sheet. A recommendation
+/// later in a message ("check the internet") is not itself the cause.
+fn fault_label(text: &str, lost: bool) -> &'static str {
+    let cause = text.split(['.', '\n']).next().unwrap_or_default().to_lowercase();
+    if cause.contains("друг") && cause.contains("сеанс") {
+        "VPN в другом сеансе"
+    } else if cause.contains("не подтвердила режим") {
+        "Режим не подтверждён"
+    } else if cause.contains("служб") {
+        "Служба недоступна"
+    } else if cause.contains("не отвечает") {
+        "Сервер не отвечает"
+    } else if cause.contains("адрес") && cause.contains("не найден") {
+        "Адрес не найден"
+    } else if cause.contains("сертификат") {
+        "Ошибка сертификата"
+    } else if cause.contains("отклонил вход") {
+        "Вход отклонён"
+    } else if cause.contains("не подходят") {
+        "Ошибка настроек"
+    } else if cause.contains("интернет") {
+        "Нет интернета"
+    } else if cause.contains("прокси") {
+        "Ошибка прокси"
+    } else if cause.contains("маршрутизац") {
+        "Ошибка маршрута"
+    } else if cause.contains("утечек") || cause.contains("правила защиты") {
+        "Ошибка защиты"
+    } else if cause.contains("повреждены") {
+        "Повреждены файлы"
+    } else if cause.contains("запустить") {
+        "Ошибка запуска"
+    } else if lost || cause.contains("прервалась") {
+        "Связь прервалась"
+    } else {
+        "Ошибка подключения"
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Geometry {
     top: f32,
@@ -231,22 +270,29 @@ impl Window {
         };
         let r = geo.diameter * 0.5;
         let y = geo.top + r;
-        let t = self.hit(
+        let available = self.power_available(ui, v);
+        let t = self.power_hit(
             ui,
             d,
-            "power",
             d.rect(222.8 - r, y - r, geo.diameter, geo.diameter),
-            Kind::Power,
             crate::tray::label(phase),
+            available,
         );
-        if t.clicked() && t.res.hover_pos().is_none_or(|p| p.distance(d.xy(222.8, y)) <= r * d.k * 1.02) && !v.applying
-        {
+        let inside = !t.res.clicked_by(PointerButton::Primary)
+            || t.res.interact_pointer_pos().is_some_and(|p| crate::physics::power_contains(t.res.rect, p));
+        if t.clicked() && inside && !v.applying {
             self.toggle(v);
         }
-        let mut pose = crate::power_fx::face_pose(v, &t);
+        let mut pose = t.pose;
+        let mut machine = d.clone();
+        machine.o = d.xy(222.8, y);
+        machine.k *= r / 119.;
+        machine.font = 1.;
+        self.power_fx.units = 119. / r;
+        self.update_power(ui, &machine, &t, v, phase, available);
         let freq = crate::scene::stiffness(&self.settings);
         let pressing = self.settings.motion() && pose.held;
-        if self.settings.motion() && pose.tap {
+        if self.settings.motion() && (pose.tap || self.power_fx.keyboard_impulse()) {
             self.scene.center.kick(57. * self.settings.bounce);
         }
         let center =
@@ -254,36 +300,22 @@ impl Window {
         let rim = self.scene.rim.follow(center, self.world.dt, 25. * freq, 0.71);
         self.world.active |= self.scene.rim.moving() || self.scene.center.moving();
         let signal = self.signal(phase);
-        let shake = if signal.moving && phase == Phase::Failed && signal.age < 0.24 {
-            (signal.age * 96.).sin() * (-signal.age * 12.).exp() * 5.6 * self.settings.alarm
-        } else {
-            0.
-        };
         pose.edge *= 119. / r;
         pose.press = rim;
         let core = self.body("core", Kind::Core);
-        let mut machine = d.clone();
-        machine.o = d.xy(222.8 + pose.delta.x + shake, y + pose.delta.y + 1.8 * rim);
-        machine.k *= r / 119. * (1. + pose.hover * 0.006 - rim * 0.027 + self.impact.x * 0.043);
-        machine.font = 1.;
-        self.update_power(ui, &machine, &t, v, phase);
         self.mechanism(&machine, phase, ink, pose, core);
         if t.res.has_focus() && !t.res.hovered() {
             machine.ring(0., 0., 124., 2.8, ORANGE);
         }
         let error = phase == Phase::Failed;
         let status = match phase {
-            _ if v.auto_pending && !phase.is_active() => "Ожидание сети",
+            Phase::Disconnected if v.auto_pending => "Ожидание сети",
             Phase::Connected if v.staging => "Подключён один сервер",
             Phase::Connected => "Подключено",
             Phase::Disconnected => "Отключено",
             Phase::Connecting => "Подключение…",
             Phase::Disconnecting => "Отключение…",
-            Phase::Failed if self.last_error.contains("Служба") => "Служба недоступна",
-            Phase::Failed if self.last_error.contains("интернет") => "Нет интернета",
-            Phase::Failed if self.last_error.contains("не отвечает") => "Сервер не отвечает",
-            Phase::Failed if self.lost => "Связь прервалась",
-            Phase::Failed => "Ошибка подключения",
+            Phase::Failed => fault_label(v.status.message.as_deref().unwrap_or(&self.last_error), self.lost),
         };
         let y = geo.status;
         let hit = self.hit(
@@ -495,6 +527,17 @@ impl Window {
         }
     }
     pub(crate) fn mechanism(&self, d: &Canvas, phase: Phase, ink: Ink, p: Pose, core: Pose) {
+        let layers = crate::power_fx::Layers {
+            skin: p,
+            core,
+            depth: self.scene.center.x,
+            unlock: self.unlock.x,
+            impact: self.impact.x,
+            units: self.power_fx.units,
+        };
+        if self.power_fx.draw_disc(d, phase, ink, layers) {
+            return;
+        }
         let signal = self.signal(phase);
         // Keep the glyph rigid and the interaction circle fixed. The face
         // responds faster than the massive machined rim.
@@ -566,4 +609,17 @@ fn minimum_and_standard_sizes_fit_both_routes() {
             }
         }
     }
+}
+
+#[test]
+fn the_dial_names_the_failure_not_the_remedy() {
+    assert_eq!(
+        fault_label("Сервер не отвечает. Проверьте интернет или выберите другой сервер", false),
+        "Сервер не отвечает"
+    );
+    assert_eq!(fault_label("Нет доступа к интернету. Проверьте подключение", false), "Нет интернета");
+    assert_eq!(fault_label("Сертификат сервера не прошёл проверку", false), "Ошибка сертификата");
+    assert_eq!(fault_label("VPN используется другим сеансом.", false), "VPN в другом сеансе");
+    assert_eq!(fault_label("Не удалось применить правила защиты. Откройте диагностику.", false), "Ошибка защиты");
+    assert_eq!(fault_label("Связь с сервером прервалась.", true), "Связь прервалась");
 }

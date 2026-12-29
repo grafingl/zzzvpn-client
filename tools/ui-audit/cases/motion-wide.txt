@@ -2,6 +2,7 @@ size 754 558
 wait 650
 light
 background 0
+disc-still
 move 2 2
 wait 580
 fade base
@@ -16,5 +17,16 @@ click Обычный
 move 2 2
 wait 510
 shot back
+pair 10 1
+wait 500
+single
+wait 580
+shot armed
+move 646 184
+tap 86
+shot armed-half
+move 2 2
+wait 580
+shot armed-pair
 fade end
 wait 320

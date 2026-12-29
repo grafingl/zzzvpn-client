@@ -331,6 +331,13 @@ struct Grip {
     released: bool,
     cancelled: bool,
 }
+/// Match the original circular click target, including its 2% rim allowance.
+/// The larger optical field never owns input. Test the original press, not
+/// the moving edge, so a captured drag can travel into a corner and back.
+pub(crate) fn power_contains(rect: Rect, point: Pos2) -> bool {
+    rect.contains(point) && point.distance_sq(rect.center()) <= (rect.width() * 0.51).powi(2)
+}
+
 impl Grip {
     fn sample(&mut self, events: &[Event], focused: bool, down: bool, dt: f32) {
         self.released = false;
@@ -439,6 +446,7 @@ pub struct Pose {
     pub released: bool,
     pub(crate) anchor: Vec2,
     pub(crate) edge: Vec2,
+    pub(crate) pull: Vec2,
     pub(crate) icon: Vec2,
     pub(crate) glint: Vec2,
     pub(crate) cancelled: bool,
@@ -535,6 +543,15 @@ impl World {
             ..Default::default()
         }
     }
+    // A missing route still opens the normal picker on click. It cannot
+    // be stretched or send a recoil to any other control.
+    pub(crate) fn passive_power(&mut self, id: Id) -> Pose {
+        self.bodies.remove(&id);
+        Pose {
+            cancelled: self.grip.cancelled || self.grip.drag && (self.grip.held || self.grip.released),
+            ..Default::default()
+        }
+    }
     pub(crate) fn control(&mut self, id: Id, kind: Kind, view: Rect, hit: Contact, s: &Settings) -> Pose {
         let r = hit.rect;
         let k = hit.scale.max(0.1);
@@ -545,10 +562,11 @@ impl World {
             g.owner = Some(id);
         }
         let grabbed = g.owner == Some(id);
-        let down = grabbed && g.held;
+        let missed = matches!(kind, Kind::Power) && grabbed && !power_contains(r, g.origin);
+        let down = grabbed && g.held && !missed;
         let dropped = grabbed && g.released;
-        let dragging = grabbed && g.drag;
-        let cancelled = g.cancelled || dragging || (g.owner.is_some() && !grabbed);
+        let dragging = grabbed && g.drag && !missed;
+        let cancelled = g.cancelled || missed || dragging || (g.owner.is_some() && !grabbed);
         let anchor = unit(g.origin);
         let travel = (g.point - g.origin) / k;
         let speed = g.velocity / k;
@@ -581,7 +599,7 @@ impl World {
         }
         let heavy = matches!(kind, Kind::Power);
         let softness = match kind {
-            Kind::Power => 0.79,
+            Kind::Power => 0.96,
             Kind::Nav | Kind::Toggle => 0.90,
             _ => 1.,
         };
@@ -625,6 +643,9 @@ impl World {
         let lift = vec2(0.56 * g.x, -1.32 + g.y * 0.38) * pose.hover;
         let indent = vec2(-0.88 * b.anchor.x, 2.65 - b.anchor.y * 0.92) * pose.press;
         let pressure = (lift + indent) * depth * if b.dragging { 0.20 } else { 1. };
+        // The rotor has its own pressure and tilt rig. Only its stretch
+        // accompanies the machined surface; generic buttons use both.
+        pose.pull = limit(target, reach * 1.15);
         pose.edge = limit(target + pressure, reach * 1.15);
         pose.icon = b.insert.step(pose.edge * 0.55 + vec2(0., pose.press * depth), self.dt, freq * 0.58, 0.73);
         self.active |= b.pull.active() || b.insert.active() || b.glint.active();

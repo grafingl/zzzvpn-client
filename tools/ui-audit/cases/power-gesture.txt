@@ -1,0 +1,77 @@
+size 448 926
+background 0
+wait 440
+move 2 2
+fade idle
+mark base
+fade corner
+move 315 184
+tap
+wait 330
+mark outside
+fade proximity
+move 350 266
+wait 550
+shot near
+fade sweep
+swipe 93 266 1150
+move 315 240
+wait 240
+fade flick
+down
+swipe 392 304 195
+up
+move 384 360
+wait 820
+mark flicked
+move 318 264
+fade returning
+down
+swipe 402 335 210
+wait 155
+shot edge
+swipe 318 264 570
+wait 180
+up
+move 378 356
+wait 640
+shot returned
+fade corner-release
+move 316 266
+down
+swipe 315 188 230
+up
+wait 650
+mark corner-release
+fade lost-focus
+move 311 243
+down
+swipe 371 293 176
+blur
+move 311 243
+up
+move 4 4
+wait 560
+mark blurred
+fade start
+click Подключить
+move 1 1
+wait 240
+shot starting
+fade abort
+esc
+wait 1500
+shot stopped
+wait 900
+mark cancelled
+fade keyboard
+focus-power
+key space
+keyup space
+wait 310
+mark key-on
+esc
+wait 1500
+mark key-off
+fade end
+wait 380

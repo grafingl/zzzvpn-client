@@ -251,7 +251,7 @@ impl Window {
             phase_age: 10.,
             page_age: 0.,
             time: 0.,
-            power_fx: Default::default(),
+            power_fx: crate::power_fx::PowerFx::new(cc),
             scene: crate::scene::Scene { phase_time: 10., menu_age: 1., ..Default::default() },
             impact: Spring::default(),
             unlock: Spring::default(),
@@ -378,6 +378,10 @@ impl Window {
         self.power_fx.command();
         self.dismiss();
         if v.auto_pending {
+            #[cfg(feature = "ui-audit")]
+            {
+                self.qa.toggle_commands += 1;
+            }
             self.send(Action::Toggle);
             return;
         }
@@ -395,6 +399,10 @@ impl Window {
             }
         }
         self.attempted = true;
+        #[cfg(feature = "ui-audit")]
+        {
+            self.qa.toggle_commands += 1;
+        }
         self.send(Action::Toggle);
     }
     pub fn theme(&mut self, d: &Canvas, center: Pos2) {
@@ -437,11 +445,22 @@ impl Window {
         let new_error = phase == Phase::Failed && v.status.message.as_ref().is_some_and(|s| *s != self.last_error);
         let visible =
             !self.hidden && !minimized && self.page == Page::Home && self.popup.is_none() && self.sort_open.is_none();
-        self.power_fx.observe(v, new_error, visible);
+        let dial_visible = visible
+            || (!self.hidden
+                && !minimized
+                && self.popup.is_none()
+                && self.sort_open.is_none()
+                && self.power_fx.was_drawn());
+        self.power_fx.observe(v, new_error, dial_visible);
         if phase != old || new_error {
             self.phase_age = 0.;
             self.scene.was_online = old == Phase::Connected;
-            self.scene.phase_time = if minimized || self.hidden { 10. } else { 0. };
+            self.scene.phase_time =
+                if minimized || self.hidden || (phase == Phase::Connected && old != Phase::Connecting) {
+                    10.
+                } else {
+                    0.
+                };
             self.impact = Spring::default();
             self.phase = phase;
             if old == Phase::Connecting {
@@ -465,7 +484,7 @@ impl Window {
                 Phase::Connected => {
                     self.last_error.clear();
                     self.audio.play(Cue::Online);
-                    if visible {
+                    if visible && old == Phase::Connecting {
                         self.impact.kick(17.);
                     }
                     self.lost = false;
@@ -722,6 +741,8 @@ impl eframe::App for Window {
         #[cfg(feature = "ui-audit")]
         self.qa.schedule(ctx);
         let v = controller::read(&self.shared);
+        #[cfg(feature = "ui-audit")]
+        let v = self.qa.power_view(v);
         self.tray.show_phase(&v.status);
         if !ctx.input(|i| i.focused && i.viewport().minimized != Some(true)) {
             self.directory.hide_sensitive();
@@ -766,6 +787,7 @@ impl eframe::App for Window {
             self.hidden = false;
             ctx.send_viewport_cmd(ViewportCommand::Visible(true));
             ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+            #[cfg(not(feature = "ui-audit"))]
             ctx.send_viewport_cmd(ViewportCommand::Focus);
         }
         if std::mem::take(&mut self.close_clicked) {
@@ -824,9 +846,11 @@ impl eframe::App for Window {
         let dt = (now - self.last).as_secs_f32();
         self.last = now;
         let v = controller::read(&self.shared);
+        #[cfg(feature = "ui-audit")]
+        let v = self.qa.power_view(v);
         CentralPanel::default().frame(Frame::NONE).show(ui, |ui| self.render(ui, frame, &v, dt));
         #[cfg(feature = "ui-audit")]
-        self.qa.measure(ui.ctx(), now, dt, &self.dimming, &self.scene, &v);
+        self.qa.measure(ui.ctx(), now, dt, &self.dimming, &self.scene, &v, &self.power_fx);
         #[cfg(feature = "demo-only")]
         if let Some(snapshot) = &mut self.snapshot {
             snapshot.update(ui.ctx(), self.elapsed);
@@ -834,6 +858,11 @@ impl eframe::App for Window {
     }
 }
 impl Window {
+    #[cfg(feature = "ui-audit")]
+    pub(crate) fn audit_show_request(&self) -> impl FnOnce() + Send + 'static {
+        let request = self.requests.clone();
+        move || request.show.store(true, Ordering::SeqCst)
+    }
     pub fn hide(&mut self, ctx: &Context) {
         self.close_clicked = true;
         ctx.request_repaint();

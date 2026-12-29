@@ -95,6 +95,22 @@ impl Window {
         kind: Kind,
         label: &str,
     ) -> Touch {
+        self.touch(ui, d, key, r, kind, label, true)
+    }
+    pub(crate) fn power_hit(&mut self, ui: &Ui, d: &Canvas, r: Rect, label: &str, active: bool) -> Touch {
+        self.touch(ui, d, "power", r, Kind::Power, label, active && ui.is_enabled())
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn touch(
+        &mut self,
+        ui: &Ui,
+        d: &Canvas,
+        key: impl Hash + std::fmt::Debug,
+        r: Rect,
+        kind: Kind,
+        label: &str,
+        active: bool,
+    ) -> Touch {
         #[cfg(feature = "ui-audit")]
         if ui.is_enabled() && ui.clip_rect().contains(r.center()) {
             self.qa.targets.push((label.to_owned(), r.center()));
@@ -106,16 +122,21 @@ impl Window {
         }
         let view = ui.ctx().viewport_rect();
         // Animation is visual only. Repeated clicks always address the same logical control.
-        let res = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let mut res = ui.interact(r, id, Sense::click());
+        let over = res.hover_pos().filter(|p| !matches!(kind, Kind::Power) || crate::physics::power_contains(r, *p));
+        if !matches!(kind, Kind::Power) || over.is_some() {
+            res = res.on_hover_cursor(CursorIcon::PointingHand);
+        }
         res.widget_info(|| WidgetInfo::labeled(Role::Button, res.enabled(), label));
         let hit = Contact {
             rect: r,
             scale: d.k,
-            over: res.hover_pos(),
+            over,
             clicked: res.clicked(),
             owns_press: res.enabled() && (res.is_pointer_button_down_on() || res.clicked_by(PointerButton::Primary)),
         };
-        let pose = self.world.control(id, kind, view, hit, &self.settings);
+        let pose =
+            if active { self.world.control(id, kind, view, hit, &self.settings) } else { self.world.passive_power(id) };
         if pose.entered && self.settings.hover {
             self.audio.play(Cue::Hover);
         }

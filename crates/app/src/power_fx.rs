@@ -1,5 +1,12 @@
 //! Single per-window power-button effect. Inputs are observational: the
 //! original controls are still the only owners of activation and audio.
+mod air;
+mod rig;
+#[cfg(feature = "ui-audit")]
+#[path = "../../../tools/ui-audit/rotor.rs"]
+mod rotor;
+mod steel;
+pub(crate) use steel::Layers;
 mod model;
 mod paint;
 #[cfg(test)]
@@ -8,7 +15,7 @@ mod tests;
 use crate::{
     art::Canvas,
     controller::View,
-    physics::{Forces, Pose},
+    physics::{Forces, power_contains},
     settings::Settings,
     widgets::Touch,
     window::{Page, Window},
@@ -91,7 +98,7 @@ impl Signals {
         let acknowledged = self.expected.take().is_some_and(|(next, _)| phase == next);
         self.queued.wave = match phase {
             Phase::Connecting | Phase::Disconnecting if !acknowledged && self.queued.side == 0. => Some(Kind::Press),
-            Phase::Connected if previous != Phase::Connected => Some(Kind::Seal),
+            Phase::Connected if previous == Phase::Connecting => Some(Kind::Seal),
             Phase::Failed => Some(Kind::Break),
             _ => None,
         };
@@ -113,6 +120,12 @@ struct Frame {
 }
 #[derive(Default)]
 pub(crate) struct PowerFx {
+    format: Option<egui_wgpu::wgpu::TextureFormat>,
+    rig: rig::Rig,
+    air: air::Air,
+    pub units: f32,
+    #[cfg(feature = "ui-audit")]
+    probe: rotor::Probe,
     sim: Simulation,
     frame: Frame,
     signals: Signals,
@@ -123,6 +136,8 @@ pub(crate) struct PowerFx {
 }
 #[derive(Clone, Copy, Default)]
 struct Pointer {
+    near: Option<Vec2>,
+    capture: bool,
     pos: Option<Vec2>,
     press: Option<Vec2>,
     button: bool,
@@ -130,7 +145,7 @@ struct Pointer {
     focus: bool,
     enabled: bool,
 }
-fn actionable(v: &View) -> bool {
+pub(crate) fn actionable(v: &View) -> bool {
     !v.stopped
         && !v.applying
         && v.status.phase != Phase::Disconnecting
@@ -139,16 +154,6 @@ fn actionable(v: &View) -> bool {
             || v.selected().is_some() && (!v.double || v.entry_row().is_some()))
 }
 
-/// Keep hit testing and audio in the existing widget. A missing route must
-/// not make the face depress as if a connection had been accepted.
-pub(crate) fn face_pose(v: &View, hit: &Touch) -> Pose {
-    let outside = hit.res.hover_pos().is_some_and(|p| p.distance(hit.res.rect.center()) > hit.res.rect.width() * 0.525);
-    if (outside && !hit.pose.cancelled) || (!actionable(v) && v.status.phase != Phase::Disconnecting) {
-        Pose::default()
-    } else {
-        hit.pose
-    }
-}
 fn local(pos: Pos2, o: Pos2, k: f32) -> Vec2 {
     (pos - o) / k
 }
@@ -160,15 +165,21 @@ fn sample(ui: &Ui, d: &Canvas, hit: &Touch, available: bool) -> Pointer {
     }
     let clicked = hit.clicked() && hit.res.clicked_by(primary);
     let focus = hit.res.has_focus() && !hit.res.hovered();
-    let captured = hit.res.is_pointer_button_down_on();
+    let captured = hit.pose.held || hit.res.is_pointer_button_down_on();
     let accepted = hit.pose.pushed || captured || clicked;
     let area = ui.clip_rect().intersect(d.p.clip_rect());
     ui.input(|input| {
         if !input.focused {
-            return Pointer::default();
+            return Pointer { enabled, ..Default::default() };
         }
         let pointer = &input.pointer;
-        let valid = |p: Pos2| area.contains(p) && p.distance(hit.res.rect.center()) <= hit.res.rect.width() * 0.525;
+        let valid = |p: Pos2| area.contains(p) && power_contains(hit.res.rect, p);
+        // The larger optical field cannot claim the pointer or a click.
+        let near = pointer
+            .latest_pos()
+            .filter(|&p| (area.contains(p) || captured) && (!pointer.any_down() || captured))
+            .map(|p| local(p, d.o, d.k))
+            .filter(|p| p.length_sq() < (rig::R * 1.28).powi(2));
         let pos = pointer
             .latest_pos()
             .filter(|&p| valid(p) && (!pointer.any_down() || captured))
@@ -180,20 +191,41 @@ fn sample(ui: &Ui, d: &Canvas, hit: &Touch, available: bool) -> Pointer {
         });
         let press = down
             .or_else(|| hit.pose.pushed.then(|| pointer.press_origin()).flatten())
-            .filter(|&p| accepted && valid(p) && hit.res.rect.contains(p))
+            .filter(|&p| accepted && valid(p))
             .map(|p| local(p, d.o, d.k));
-        Pointer { pos, press, button: pointer.primary_down(), mouse_click: clicked, focus, enabled }
+        Pointer {
+            near,
+            capture: captured && pointer.press_origin().is_some_and(valid),
+            pos,
+            press,
+            button: pointer.primary_down(),
+            mouse_click: clicked,
+            focus,
+            enabled,
+        }
     })
 }
 
 impl PowerFx {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        Self { format: cc.wgpu_render_state.as_ref().map(|state| state.target_format), units: 1., ..Default::default() }
+    }
+    pub fn was_drawn(&self) -> bool {
+        self.frame.drawn && !self.asleep
+    }
+    pub fn keyboard_impulse(&self) -> bool {
+        self.rig.keyboard
+    }
     pub fn observe(&mut self, v: &View, new_error: bool, visible: bool) {
         if new_error || self.signals.phase != v.status.phase {
-            self.sim.suspend();
+            // Discard the previous light front, not the motion of the
+            // particles carrying it.
+            self.sim.water.waves.clear();
             self.held = None;
             self.signals.queued = Reaction::default();
         }
         let active = visible && !self.asleep;
+        self.rig.automatic = v.auto_pending;
         if !active {
             self.signals.last = None;
         }
@@ -211,6 +243,8 @@ impl PowerFx {
     pub fn hide(&mut self) {
         if !self.asleep {
             self.sim.suspend();
+            self.rig.sleep();
+            self.air.pause();
             self.placement = None;
         }
         self.signals.cancel();
@@ -235,6 +269,8 @@ impl PowerFx {
         self.sim.settings(s);
         let event = self.signals.consume(dt);
         let activated = std::mem::take(&mut self.command);
+        self.rig.frame(phase, event, input, activated, dt, s);
+        self.air.advance(&self.rig, input, force, dt.clamp(0., 0.1) * s.speed);
         if !s.motion() {
             self.held = None;
             self.signals.cancel();
@@ -260,7 +296,9 @@ impl PowerFx {
         }
         if let Some(kind) = event.wave {
             let origin = if kind == Kind::Break { Vec2::angled(-0.25) * 75. } else { Vec2::ZERO };
-            if kind != Kind::Press || (!activated && input.press.is_none()) {
+            if (kind != Kind::Seal || self.rig.seal)
+                && (kind != Kind::Press || (!activated && input.press.is_none() && !self.rig.retry))
+            {
                 self.sim.pulse(kind, origin, s);
             }
         }
@@ -287,7 +325,14 @@ impl PowerFx {
     }
 }
 impl Window {
-    pub(crate) fn update_power(&mut self, ui: &Ui, d: &Canvas, hit: &Touch, v: &View, phase: Phase) {
+    pub(crate) fn power_available(&self, ui: &Ui, v: &View) -> bool {
+        !self.scene.mode_picker.open()
+            && self.popup.is_none()
+            && self.sort_open.is_none()
+            && (self.target == Page::Home || crate::layout::landscape(ui.ctx().viewport_rect().size()))
+            && actionable(v)
+    }
+    pub(crate) fn update_power(&mut self, ui: &Ui, d: &Canvas, hit: &Touch, v: &View, phase: Phase, available: bool) {
         if d.k <= 0. || !d.p.clip_rect().intersects(d.rect(-82., -82., 164., 164.)) {
             self.power_fx.hide();
             return;
@@ -296,16 +341,26 @@ impl Window {
         let Some(force) = self.power_fx.prepare(ctx.pixels_per_point(), d.k, ctx.viewport_rect(), d.o) else {
             return;
         };
-        let accepts = !self.scene.mode_picker.open()
-            && self.popup.is_none()
-            && self.sort_open.is_none()
-            && self.target == Page::Home
-            && actionable(v);
-        let input = sample(ui, d, hit, accepts);
+        let input = sample(ui, d, hit, available);
+        self.power_fx.rig.reported = Some(v.status.phase);
+        self.power_fx.rig.double = v.double && v.entry_row().is_some() && !v.staging;
+        #[cfg(feature = "ui-audit")]
+        {
+            self.power_fx.rig.still = self.qa.still_dial;
+            self.power_fx.record_geometry(d, hit);
+        }
         self.power_fx.react(input, phase, force, &self.settings);
-        // Active phases and moving springs are scheduled by Window. At rest
-        // only the occasional tick reflection needs a frame, even when the
-        // backdrop has been turned off. Eco and reduced motion stay quiet.
+        let rig = &self.power_fx.rig;
+        if rig.easing < 1.
+            || rig.hover.moving()
+            || rig.segments.iter().any(crate::physics::Spring::moving)
+            || rig.stem.moving()
+            || rig.shoe.moving()
+            || rig.shock() > 0.
+            || rig.escaping() > 0.
+        {
+            self.world.active = true;
+        }
         if self.settings.motion() && !self.settings.eco {
             ctx.request_repaint_after(std::time::Duration::from_millis(32));
         }

@@ -1,0 +1,16 @@
+size 448 926
+wait 330
+background 0
+move 1 1
+fade idle
+shot first
+wait 1940
+shot crest
+wait 5710
+shot rest
+wait 4440
+shot next
+wait 12120
+shot end
+fade end
+wait 330

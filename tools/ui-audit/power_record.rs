@@ -326,14 +326,20 @@ impl Scene {
         let data = im.pixels();
         let mut marks = [0; 3];
         for i in 0..3 {
+            // Reject compact foreground marks, not the thin continuous
+            // annular highlight that now crosses the old dot locations.
             let center = o + vec2(-9. + 9. * i as f32, 64.) * k;
+            let bright_at = |x: usize, y: usize| {
+                let pixel = data[y * w + x];
+                red.abs_diff(pixel.r()) <= 11 && green.abs_diff(pixel.g()) <= 11 && blue.abs_diff(pixel.b()) <= 11
+            };
+            let span = (k * 4.7).ceil() as usize;
             for y in ((center.y - k * 7.).max(0.) as usize)..((center.y + k * 7.).ceil() as usize).min(h) {
                 for x in ((center.x - k * 3.9).max(0.) as usize)..((center.x + k * 3.9).ceil() as usize).min(w) {
-                    let pixel = data[y * w + x];
-                    if red.abs_diff(pixel.r()) <= 11
-                        && green.abs_diff(pixel.g()) <= 11
-                        && blue.abs_diff(pixel.b()) <= 11
-                    {
+                    if bright_at(x,y)
+                        && (y + 1 < h && bright_at(x,y+1) || y > 0 && bright_at(x,y-1))
+                        && !bright_at(x.saturating_sub(span), y)
+                        && !bright_at((x+span).min(w-1), y) {
                         marks[i] += 1;
                     }
                 }

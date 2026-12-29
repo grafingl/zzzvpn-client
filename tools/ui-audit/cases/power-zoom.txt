@@ -1,0 +1,38 @@
+zoom 1.75
+wait 430
+size 448 926
+wait 680
+move 2 2
+background 0
+fade portrait
+shot single
+light
+wait 450
+pair 10 1
+wait 520
+shot chain
+test-phase starting 540
+shot waiting
+test-phase online 720
+shot confirmed
+size 754 558
+wait 680
+fade wide
+shot day
+dark
+wait 410
+single
+wait 460
+shot night
+test-phase stopping 460
+shot stopping
+test-phase off 610
+shot stopped
+eco
+wait 530
+fade eco
+shot saver
+wait 640
+shot still
+fade end
+wait 380

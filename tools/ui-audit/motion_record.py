@@ -43,13 +43,13 @@ SECTIONS = {
 NOTICE = "Сетевые состояния демонстрационные"
 
 
-def record(exe, output):
+def record(exe, output, script="motion-video.txt"):
     old_out = capture.OUT
     previous = os.environ.get("ZZZVPN_AUDIT_RECORD_MOTION")
     try:
         capture.OUT = output
         os.environ["ZZZVPN_AUDIT_RECORD_MOTION"] = "1"
-        return capture.capture(exe, capture.HERE / "motion-video.txt")
+        return capture.capture(exe, capture.HERE / script)
     finally:
         capture.OUT = old_out
         if previous is None:
@@ -98,6 +98,10 @@ def timeline(folder):
     }.items():
         assert "page=Главная modal=None state=Disconnected" in marks[key]
         assert "kill_menu="+state in marks[key], (key,marks[key])
+    return frame_timing(folder, times, starts)
+
+
+def frame_timing(folder, times, starts):
     gaps = [b - a for a, b in zip(times, times[1:])]
     assert min(gaps) > 0
     assert max(gaps) < 100_000, "Recording interrupted"
@@ -111,8 +115,8 @@ def timeline(folder):
     return starts, seconds
 
 
-def encode(folder, output, ffmpeg):
-    starts, seconds = timeline(folder)
+def encode(folder, output, ffmpeg, *, timings=timeline, sections=SECTIONS):
+    starts, seconds = timings(folder)
     fonts = capture.REPO / "crates/app/assets/fonts"
     shutil.copyfile(fonts / "russoone.ttf", folder / "caption.ttf")
     shutil.copyfile(fonts / "golostext.ttf", folder / "body.ttf")
@@ -126,7 +130,7 @@ def encode(folder, output, ffmpeg):
     ]
     ends = [*list(starts.values())[1:], seconds + 1.]
     for n, (name, start) in enumerate(starts.items()):
-        (folder / f"caption-{n}.txt").write_text(SECTIONS[name], encoding="utf-8")
+        (folder / f"caption-{n}.txt").write_text(sections[name], encoding="utf-8")
         filters.append(
             f"drawtext=fontfile=caption.ttf:textfile=caption-{n}.txt:fontcolor=white:fontsize=32:x=74:y=1443:"
             f"enable='gte(t,{start:.6f})*lt(t,{ends[n]:.6f})'"

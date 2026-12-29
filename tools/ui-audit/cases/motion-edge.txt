@@ -1,6 +1,7 @@
 size 448 926
 wait 400
 background 0
+disc-still
 move 2 2
 wait 640
 fade rest

@@ -1,0 +1,39 @@
+size 448 926
+background 0
+wait 530
+pair 10 1
+move 2 2
+wait 630
+fade steady
+wait 1100
+fade starting
+test-phase starting 160
+shot first
+shot second
+wait 6300
+shot long
+fade confirmed
+test-phase online 180
+shot closure
+wait 950
+shot divided
+fade releasing
+test-phase stopping 366
+shot release
+wait 420
+fade free
+test-phase off 610
+shot white
+reduced
+wait 510
+fade reduced
+test-phase starting 390
+shot reduced
+wait 680
+shot reduced-again
+test-phase online 380
+shot reduced-on
+wait 430
+shot reduced-still
+fade end
+wait 350

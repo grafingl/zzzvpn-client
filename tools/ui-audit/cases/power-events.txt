@@ -1,0 +1,51 @@
+boot-online
+size 448 926
+background 0
+move 4 4
+fade restored
+wait 560
+shot existing
+tray 1850
+wait 380
+shot resumed
+fade stop
+test-phase stopping 290
+shot stop
+wait 470
+test-phase off
+wait 480
+fade fast
+test-phase starting 132
+test-phase online 155
+shot flash
+wait 700
+shot settled
+fade dropped
+test-phase failed 45
+shot error
+wait 360
+fade failure-drag
+move 317 266
+down
+swipe 375 318 210
+wait 180
+shot held-error
+up
+move 2 2
+wait 750
+shot relaxed-error
+fade automatic
+test-phase retry 350
+shot retry
+wait 480
+test-phase online 140
+shot again
+wait 730
+fade waiting
+test-phase starting 240
+test-phase stopping 130
+test-phase off
+wait 420
+shot interrupted
+fade end
+wait 350

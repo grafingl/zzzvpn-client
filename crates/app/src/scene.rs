@@ -197,12 +197,10 @@ impl Signal {
         }
     }
     pub fn closure(self) -> f32 {
-        if self.phase != Phase::Connected {
-            0.
-        } else if !self.moving {
-            1.
+        if self.phase == Phase::Connected && self.moving {
+            smooth(self.age / 0.105) * (1. - smooth((self.age - 0.235) / 0.315))
         } else {
-            smooth(self.age / 0.22)
+            0.
         }
     }
     pub fn release(self, segment: usize) -> f32 {
@@ -328,7 +326,8 @@ mod tests {
             }
             assert!(first > 0. && last > first + 0.19);
             assert!(signal(Phase::Connected, 0.21).status() > 0.93);
-            assert_eq!(signal(Phase::Connected, 2.).closure(), 1.);
+            assert_eq!(signal(Phase::Connected, 0.16).closure(), 1.);
+            assert_eq!(signal(Phase::Connected, 2.).closure(), 0.);
             assert_eq!(signal(Phase::Connected, 2.).card(true), 0.);
         }
     }

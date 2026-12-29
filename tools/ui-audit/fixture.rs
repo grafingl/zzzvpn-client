@@ -11,6 +11,7 @@ struct FadeTrace {
     record: bool,
     segment: String,
     motion: std::io::BufWriter<std::fs::File>,
+    rotor: std::io::BufWriter<std::fs::File>,
 }
 pub struct Fixture {
     list: std::collections::VecDeque<String>,
@@ -26,14 +27,31 @@ pub struct Fixture {
     film: Option<Movie>,
     pub edge: Vec2,
     pub clicks: u64,
+    pub toggle_commands: u64,
+    pub still_dial: bool,
+    power_phase: Option<zzzvpn_core::ipc::Phase>,
+    auto_retry: bool,
     sample: usize,
     costs: Vec<(u128, u128)>,
     blocked_writer: Option<std::fs::File>,
 }
 impl Fixture {
+    /// Only available to the isolated UI renderer. No provider or system
+    /// configuration is touched when testing very long and very short waits.
+    pub fn power_view(&self, v: std::sync::Arc<crate::controller::View>) -> std::sync::Arc<crate::controller::View> {
+        use zzzvpn_core::ipc::Phase;
+        let Some(phase) = self.power_phase else { return v };
+        let mut copy = (*v).clone();
+        copy.auto_pending = self.auto_retry;
+        copy.status.phase = phase;
+        copy.status.active_mode = (phase == Phase::Connected).then_some(v.mode);
+        copy.status.message = (phase == Phase::Failed).then(|| "Связь с сервером прервалась.".to_string());
+        std::sync::Arc::new(copy)
+    }
     pub fn schedule(&self, ctx: &Context) {
         ctx.request_repaint_after(self.next.saturating_duration_since(Instant::now()));
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn measure(
         &mut self,
         ctx: &Context,
@@ -42,6 +60,7 @@ impl Fixture {
         dim: &crate::backdrop::Dimming,
         scene: &crate::scene::Scene,
         v: &crate::controller::View,
+        fx: &crate::power_fx::PowerFx,
     ) {
         if let Some(trace) = &mut self.fade {
             let time = now.duration_since(trace.start).as_micros();
@@ -54,6 +73,13 @@ impl Fixture {
                 dim.menu_opacity()
             )
             .unwrap();
+            write!(
+                trace.rotor,
+                "{},{time},{},{:?},{},",
+                trace.frame, trace.segment, v.status.phase, self.toggle_commands
+            )
+            .unwrap();
+            fx.trace_dial(&mut trace.rotor, scene);
             let (left, right, _) = scene.route.plate();
             writeln!(
                 trace.motion,
@@ -117,6 +143,10 @@ impl Fixture {
             film: std::env::var_os("ZZZVPN_AUDIT_RECORD_MOTION").map(|_| Movie::new()),
             edge: Vec2::ZERO,
             clicks: 0,
+            toggle_commands: 0,
+            still_dial: false,
+            power_phase: script.lines().any(|s| s == "boot-online").then_some(zzzvpn_core::ipc::Phase::Connected),
+            auto_retry: false,
             sample: 0,
             costs: Vec::new(),
             blocked_writer: None,
@@ -174,7 +204,7 @@ impl Window {
         let op = args.next().unwrap();
         let mut log = std::fs::OpenOptions::new().create(true).append(true).open("check.log").unwrap();
         if op == "shot" || op == "mark" {
-            let v = crate::controller::read(&self.shared);
+            let v = self.qa.power_view(crate::controller::read(&self.shared));
             let state = format!(
                 "page={} modal={:?} state={:?} A={:?} B={:?} double={} mode={:?} groups={} rows={} section={:?} light={} sort={:?} query_chars={} content_chars={} favorites={:?} order={:?} progress={} token={:?} checked={} staged={} result={:?} masked={} revealed={} client={:?} folds={:?} viewport={:?} ppp={:.2} frames={} elapsed_ms={}",
                 self.page.name(),
@@ -209,14 +239,14 @@ impl Window {
             );
             writeln!(
                 log,
-                "{cmd} {state} mode_menu={} mode_epoch={} active_mode={:?} kill_menu={} kill_confirm={} protection={:?} applying={}",
+                "{cmd} {state} mode_menu={} mode_epoch={} active_mode={:?} kill_menu={} kill_confirm={} protection={:?} applying={} toggles={}",
                 self.scene.mode_picker.is_open(crate::mode_picker::Menu::Mode),
                 v.mode_epoch,
                 v.status.active_mode,
                 self.scene.mode_picker.is_open(crate::mode_picker::Menu::Protection),
                 self.scene.mode_picker.confirming(),
                 v.status.protection,
-                v.applying
+                v.applying,self.qa.toggle_commands
             )
             .unwrap();
             let key = cmd.split_whitespace().nth(1).unwrap();
@@ -302,6 +332,7 @@ impl Window {
                         record: std::env::var_os("ZZZVPN_AUDIT_RECORD_FADE").is_some(),
                         segment: String::new(),
                         motion: std::io::BufWriter::new(std::fs::File::create("motion.csv").unwrap()),
+                        rotor: std::io::BufWriter::new(std::fs::File::create("rotor.csv").unwrap()),
                     });
                     trace.segment = name.to_owned();
                 }
@@ -312,6 +343,46 @@ impl Window {
             "sample" => {
                 self.qa.costs.clear();
                 self.qa.sample = args.next().unwrap().parse().unwrap();
+            }
+            "boot-online" => {}
+            "disc-still" => self.qa.still_dial = true,
+            "test-phase" => {
+                use zzzvpn_core::ipc::Phase;
+                let label = args.next().unwrap();
+                self.qa.auto_retry = label == "retry";
+                self.qa.power_phase = match label {
+                    "off" => Some(Phase::Disconnected),
+                    "starting" | "retry" => Some(Phase::Connecting),
+                    "online" => Some(Phase::Connected),
+                    "stopping" => Some(Phase::Disconnecting),
+                    "failed" => Some(Phase::Failed),
+                    "live" => None,
+                    _ => panic!("invalid audit phase"),
+                };
+                if let Some(wait) = args.next() {
+                    ms = wait.parse().unwrap();
+                }
+            }
+            "tray" => {
+                let duration = args.next().unwrap().parse::<u64>().unwrap();
+                let show = self.audit_show_request();
+                let wake = ctx.clone();
+                let draws = self.qa.draws.clone();
+                self.hide(ctx);
+                std::thread::spawn(move || {
+                    use std::sync::atomic::Ordering;
+                    std::thread::sleep(Duration::from_millis(330));
+                    let start = draws.load(Ordering::Relaxed);
+                    let interval = duration.saturating_sub(330);
+                    std::thread::sleep(Duration::from_millis(interval));
+                    let end = draws.load(Ordering::Relaxed);
+                    let mut log = std::fs::OpenOptions::new().append(true).open("check.log").unwrap();
+                    writeln!(log, "tray ms={interval} frames={}", end - start).unwrap();
+                    show();
+                    wake.send_viewport_cmd(ViewportCommand::Visible(true));
+                    wake.request_repaint();
+                });
+                ms = duration + 260;
             }
             "minimize" => {
                 ctx.send_viewport_cmd(ViewportCommand::Minimized(true));

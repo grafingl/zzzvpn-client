@@ -1,0 +1,89 @@
+zoom 1.5
+wait 500
+size 448 926
+wait 620
+pair 10 1
+wait 440
+single
+move 375 350
+wait 640
+mark base
+fade still
+wait 27400
+mark rested
+fade approach
+swipe 353 260 780
+wait 520
+swipe 319 266 460
+swipe 112 266 1480
+swipe 312 226 1010
+fade pull
+down
+swipe 392 293 190
+up
+swipe 371 347 520
+wait 750
+mark released
+fade request
+swipe 236 278 680
+down
+up
+swipe 371 314 430
+wait 270
+mark requested
+fade cancel
+swipe 225 260 390
+down
+up
+swipe 371 313 460
+wait 1050
+mark cancelled
+fade attempt
+swipe 208 282 585
+down
+up
+swipe 371 317 530
+wait 360
+fade failure
+fault
+wait 1480
+mark failed
+fade retry
+swipe 227 277 590
+down
+up
+swipe 375 322 540
+mark retrying
+wait 3550
+mark online
+fade stop
+swipe 203 248 630
+down
+up
+swipe 367 331 430
+wait 1170
+mark offline
+fade pair
+swipe 315 479 680
+down
+up
+swipe 366 343 490
+wait 560
+mark pair
+fade dual
+swipe 199 221 580
+down
+up
+swipe 363 322 510
+mark dual-start
+wait 3610
+mark dual-on
+fade detach
+swipe 214 245 590
+down
+up
+swipe 379 318 440
+wait 1470
+mark finish
+fade end
+wait 520

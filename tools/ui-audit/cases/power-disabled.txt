@@ -1,0 +1,23 @@
+size 448 926
+background 0
+wait 430
+empty
+move 2 2
+wait 730
+fade unavailable
+shot disabled
+move 316 266
+down
+swipe 390 315 200
+wait 210
+shot no-grab
+swipe 316 266 190
+up
+move 4 4
+wait 650
+mark back
+click Подключить
+wait 300
+mark select
+fade end
+wait 420
