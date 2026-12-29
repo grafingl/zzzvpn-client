@@ -125,7 +125,17 @@ impl Window {
                 }
                 (input.time, scroll / d.k)
             });
-            let auto = (selected || hover || focus) && !self.settings.reduced;
+            // A selected server can stay visible for hours. Start scrolling
+            // only when the user actually addresses the label or its row.
+            let over_row = selected
+                && ui.is_enabled()
+                && ui.input(|input| {
+                    input
+                        .pointer
+                        .hover_pos()
+                        .is_some_and(|p| clip.expand2(vec2(12., 17.) * d.k).intersect(ui.clip_rect()).contains(p))
+                });
+            let auto = (over_row || hover || focus) && !self.settings.reduced;
             offset = ui.data_mut(|m| m.get_temp_mut_or_default::<Scroll>(id).sample(now, delta, auto, overflow));
             if auto {
                 ui.ctx().request_repaint_after(Duration::from_millis(if self.settings.eco { 40 } else { 15 }));

@@ -563,7 +563,15 @@ impl Canvas {
             }
             Moon => {
                 dot(0., 0., 0.94, c);
-                dot(0.48, -0.41, 0.835, if c == BLACK { YELLOW } else { rgb(0x100f12) });
+                // The white glyph sits on a dark coin even in light mode.
+                let cutout = if c == BLACK {
+                    YELLOW
+                } else if c == PURE {
+                    rgb(0x100f12)
+                } else {
+                    self.c.plate
+                };
+                dot(0.48, -0.41, 0.835, cutout);
             }
             Minus | Plus => {
                 line(-0.85, 0., 0.85, 0., if what == Minus { 0.30 } else { 0.24 });

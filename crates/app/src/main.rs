@@ -60,6 +60,8 @@ mod power_fx;
 #[cfg(windows)]
 mod routing_ui;
 #[cfg(windows)]
+mod scene;
+#[cfg(windows)]
 mod settings;
 #[cfg(windows)]
 mod shell;

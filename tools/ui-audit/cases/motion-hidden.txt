@@ -1,0 +1,31 @@
+size 448 926
+wait 330
+page 1
+long
+background 0
+move 2 2
+wait 950
+shot still
+wait 1660
+shot still-again
+move 60 256
+fade header
+tap 22
+move 110 320 20
+tap 45
+mark covered
+move 3 3
+wait 470
+mark closed
+move 60 256
+tap 20
+tap 90
+move 3 3
+wait 480
+mark reversed
+click Развернуть ·
+move 2 2
+wait 420
+shot restored
+fade end
+wait 300

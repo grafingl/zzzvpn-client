@@ -7,6 +7,7 @@ click Отмена
 mark cancelled
 click Соединение
 click Маршрутизация
+wait 300
 click RoscomVPN
 wait 470
 mark catalog

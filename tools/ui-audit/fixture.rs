@@ -10,6 +10,7 @@ struct FadeTrace {
     frame: usize,
     record: bool,
     segment: String,
+    motion: std::io::BufWriter<std::fs::File>,
 }
 pub struct Fixture {
     list: std::collections::VecDeque<String>,
@@ -22,6 +23,9 @@ pub struct Fixture {
     prev: Instant,
     pub background_time: Option<f32>,
     fade: Option<FadeTrace>,
+    film: Option<Movie>,
+    pub edge: Vec2,
+    pub clicks: u64,
     sample: usize,
     costs: Vec<(u128, u128)>,
     blocked_writer: Option<std::fs::File>,
@@ -30,7 +34,15 @@ impl Fixture {
     pub fn schedule(&self, ctx: &Context) {
         ctx.request_repaint_after(self.next.saturating_duration_since(Instant::now()));
     }
-    pub fn measure(&mut self, ctx: &Context, now: Instant, interval: f32, dim: &crate::backdrop::Dimming) {
+    pub fn measure(
+        &mut self,
+        ctx: &Context,
+        now: Instant,
+        interval: f32,
+        dim: &crate::backdrop::Dimming,
+        scene: &crate::scene::Scene,
+        v: &crate::controller::View,
+    ) {
         if let Some(trace) = &mut self.fade {
             let time = now.duration_since(trace.start).as_micros();
             writeln!(
@@ -42,7 +54,29 @@ impl Fixture {
                 dim.menu_opacity()
             )
             .unwrap();
-            if trace.record {
+            let (left, right, _) = scene.route.plate();
+            writeln!(
+                trace.motion,
+                "{},{time},{},{:?},{},{:.5},{:.4},{:.4},{:.5},{:.3},{:.3},{},{:.3},{:.3},{}",
+                trace.frame,
+                trace.segment,
+                v.status.phase,
+                v.double,
+                scene.route.layout(),
+                left,
+                right,
+                scene.nav.index(),
+                self.edge.x,
+                self.edge.y,
+                self.clicks,
+                self.point.x,
+                self.point.y,
+                ctx.input(|i| i.pointer.primary_down())
+            )
+            .unwrap();
+            if let Some(movie) = &self.film {
+                movie.capture(ctx, self.point, trace.frame);
+            } else if trace.record {
                 screenshot(ctx, &format!("fade-{:04}", trace.frame));
             }
             trace.frame += 1;
@@ -65,6 +99,7 @@ impl Fixture {
         self.frames += 1;
         self.draws.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.targets.clear();
+        self.edge = Vec2::ZERO;
     }
     pub fn start() -> Self {
         let script = std::fs::read_to_string("sequence.txt").expect("Missing local test sequence");
@@ -79,6 +114,9 @@ impl Fixture {
             prev: Instant::now(),
             background_time: None,
             fade: None,
+            film: std::env::var_os("ZZZVPN_AUDIT_RECORD_MOTION").map(|_| Movie::new()),
+            edge: Vec2::ZERO,
+            clicks: 0,
             sample: 0,
             costs: Vec::new(),
             blocked_writer: None,
@@ -94,15 +132,14 @@ impl Window {
         let now = Instant::now();
         if let Some((a, b, begin, length)) = self.qa.travel {
             let t = ((now - begin).as_secs_f32() / length.as_secs_f32()).min(1.);
-            self.qa.point = a + (b - a) * t;
+            let f = if self.qa.film.is_some() { crate::scene::smooth(t) } else { t };
+            self.qa.point = a + (b - a) * f;
+            input.events.push(Event::PointerMoved(self.qa.point));
             if t < 1. {
                 ctx.request_repaint();
             } else {
                 self.qa.travel = None;
             }
-        }
-        if self.qa.travel.is_some() {
-            input.events.push(Event::PointerMoved(self.qa.point));
         }
         // Never capture the 160×28 Win32 iconic surface as an application
         // frame. Resume once Windows has restored the real client area.
@@ -182,7 +219,7 @@ impl Window {
             self.qa.prev = Instant::now();
         }
         match op {
-            "click" | "hover" => {
+            "click" | "hover" | "named-down" => {
                 let label = args.collect::<Vec<_>>().join(" ");
                 let (nth, label) =
                     label.split_once('|').map(|(n, s)| (n.parse::<usize>().unwrap(), s)).unwrap_or((1, label.as_str()));
@@ -191,13 +228,29 @@ impl Window {
                     self.quit(ctx);
                     return;
                 };
+                // Resolve a named click again at mouse-down. A neighbouring
+                // panel can have moved during the simulated approach. From
+                // mouse-down through release the pointer stays at this point.
+                // Raw taps, drags and coordinate checks do not use this path.
+                if op == "named-down" && self.qa.point.distance(*pt) > 1. {
+                    writeln!(log, "tracking {label} {:?} -> {pt:?}", self.qa.point).unwrap();
+                }
                 self.qa.point = *pt;
                 input.events.push(Event::PointerMoved(*pt));
-                if op == "click" {
-                    self.qa.list.push_front("up".into());
-                    self.qa.list.push_front("down".into());
+                if op == "named-down" {
+                    input.events.push(Event::PointerButton {
+                        pos: *pt,
+                        button: PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Default::default(),
+                    });
+                } else {
+                    if op == "click" {
+                        self.qa.list.push_front("up".into());
+                        self.qa.list.push_front(format!("named-down {nth}|{label}"));
+                    }
+                    ms = 50;
                 }
-                ms = 50;
             }
             "block-prefs" => {
                 use std::os::windows::fs::OpenOptionsExt;
@@ -237,6 +290,7 @@ impl Window {
                         frame: 0,
                         record: std::env::var_os("ZZZVPN_AUDIT_RECORD_FADE").is_some(),
                         segment: String::new(),
+                        motion: std::io::BufWriter::new(std::fs::File::create("motion.csv").unwrap()),
                     });
                     trace.segment = name.to_owned();
                 }
@@ -429,6 +483,9 @@ impl Window {
                 ms = duration.max(1);
             }
             "tap" => {
+                if let Some(delay) = args.next() {
+                    ms = delay.parse().unwrap();
+                }
                 for pressed in [true, false] {
                     input.events.push(Event::PointerButton {
                         pos: self.qa.point,
@@ -450,6 +507,9 @@ impl Window {
             }
             "move" => {
                 self.qa.point = pos2(args.next().unwrap().parse().unwrap(), args.next().unwrap().parse().unwrap());
+                if let Some(delay) = args.next() {
+                    ms = delay.parse().unwrap();
+                }
                 input.events.push(Event::PointerMoved(self.qa.point));
             }
             "down" | "up" => input.events.push(Event::PointerButton {
@@ -573,13 +633,73 @@ pub fn populate(v: &mut crate::controller::View) {
 pub fn screenshot(ctx: &Context, name: &str) {
     assert!(name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_'));
     let file = format!("{name}.png");
-    ctx.request_screenshot(move |pixels| {
-        let buffer = std::io::BufWriter::new(std::fs::File::create(file).unwrap());
-        let mut w = png::Encoder::new(buffer, pixels.width() as u32, pixels.height() as u32);
-        w.set_color(png::ColorType::Rgba);
-        w.set_depth(png::BitDepth::Eight);
-        w.set_compression(png::Compression::Fastest);
-        let mut out = w.write_header().unwrap();
-        out.write_image_data(&pixels.pixels().iter().flat_map(|p| p.to_array()).collect::<Vec<_>>()).unwrap();
-    });
+    ctx.request_screenshot(move |pixels| save_frame(file, &pixels));
+}
+
+fn save_frame(file: String, pixels: &ColorImage) {
+    let buffer = std::io::BufWriter::new(std::fs::File::create(file).unwrap());
+    let mut w = png::Encoder::new(buffer, pixels.width() as u32, pixels.height() as u32);
+    w.set_color(png::ColorType::Rgba);
+    w.set_depth(png::BitDepth::Eight);
+    w.set_compression(png::Compression::Fastest);
+    let mut out = w.write_header().unwrap();
+    out.write_image_data(&pixels.pixels().iter().flat_map(|p| p.to_array()).collect::<Vec<_>>()).unwrap();
+}
+
+/// Draw an indicator at the same egui input position as the scripted
+/// gesture. WGPU readback does not contain the operating system cursor.
+/// Encoding runs on a bounded worker, outside the UI thread.
+type MovieFrame = (usize, std::sync::Arc<ColorImage>);
+struct Movie {
+    queue: Option<std::sync::mpsc::SyncSender<MovieFrame>>,
+    writer: Option<std::thread::JoinHandle<()>>,
+}
+impl Movie {
+    fn new() -> Self {
+        let (queue, frames) = std::sync::mpsc::sync_channel::<MovieFrame>(12);
+        let writer = std::thread::spawn(move || {
+            for (index, image) in frames {
+                save_frame(format!("film-{index:05}.png"), &image);
+            }
+        });
+        Self { queue: Some(queue), writer: Some(writer) }
+    }
+    fn capture(&self, ctx: &Context, point: Pos2, index: usize) {
+        use crate::theme::{BLACK, PURE, YELLOW, alpha};
+        let paint = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique("audit-pointer")));
+        let down = ctx.input(|i| i.pointer.primary_down());
+        if down {
+            paint.circle_filled(point, 13.4, alpha(YELLOW, 0.25));
+            paint.circle_stroke(point, 13.4, Stroke::new(3.1, alpha(BLACK, 0.57)));
+            paint.circle_stroke(point, 13.4, Stroke::new(1.7, YELLOW));
+        }
+        let k = if down { 0.92 } else { 1. };
+        let pt = |x, y| point + vec2(x, y) * k;
+        let outer =
+            vec![pt(0., 0.), pt(0.7, 19.), pt(5.1, 14.9), pt(9.4, 23.2), pt(13.5, 21.1), pt(9.2, 13.1), pt(15.6, 13.)];
+        let ink = if down { YELLOW } else { PURE };
+        let mut mesh = Mesh::default();
+        for p in &outer {
+            mesh.colored_vertex(*p, ink);
+        }
+        for [a, b, c] in [[0, 1, 2], [0, 2, 5], [0, 5, 6], [2, 3, 4], [2, 4, 5]] {
+            mesh.add_triangle(a, b, c);
+        }
+        paint.add(mesh);
+        for (&a, &b) in outer.iter().zip(outer.iter().cycle().skip(1)) {
+            paint.line_segment([a, b], Stroke::new(1.7, BLACK));
+            paint.circle_filled(a, 0.84, BLACK);
+        }
+        let sink = self.queue.as_ref().unwrap().clone();
+        ctx.request_screenshot(move |pixels| sink.send((index, pixels)).expect("write WGPU frame"));
+        ctx.request_repaint();
+    }
+}
+impl Drop for Movie {
+    fn drop(&mut self) {
+        self.queue.take();
+        if let Some(writer) = self.writer.take() {
+            writer.join().unwrap();
+        }
+    }
 }

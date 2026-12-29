@@ -42,6 +42,94 @@ def verify(case, folder):
             assert not any(token in picture(name) for token in [b"example.invalid", b"fixture@"])
 
     stem = case.stem
+    if stem == "motion-wide":
+        from PIL import Image, ImageChops
+        for key in ("initial", "half", "pair", "back"):
+            state(key, "light=true", "viewport=[754.0 558.0]", "state=Disconnected")
+        requires("pair", "Вход · Выбрать страну", "Выход · Германия")
+        requires("back", "Страна · Германия")
+        with Image.open(folder/"initial.png") as original:
+            for key in ("half", "pair", "back"):
+                with Image.open(folder/(key + ".png")) as current:
+                    box=ImageChops.difference(original.convert("RGB"), current.convert("RGB")).getbbox()
+                    if key == "back":
+                        assert box is None, box
+                    else:
+                        assert box and box[0] >= 378 and box[1] > 45 and box[3] < 430, box
+        assert controls("initial") == controls("back")
+    if stem == "motion-hidden":
+        from PIL import Image, ImageChops
+        for key in ("covered","closed","reversed"):
+            state(key,"page=Серверы","modal=None","folds={101}","B=Some(1)")
+            assert not any(line.startswith(("🇩🇪 Frankfurt · Германия · ⚡️","FI Хельсинки")) for line in labels(key))
+        state("restored", "folds={}", "page=Серверы")
+        requires("restored", "FI Хельсинки")
+        with Image.open(folder/"still.png") as original:
+            for key in ("still-again","restored"):
+                with Image.open(folder/(key+".png")) as current:
+                    assert ImageChops.difference(original.convert("RGB"),current.convert("RGB")).getbbox() is None
+        assert controls("still")==controls("restored")
+    if stem in {"motion-edge", "motion-reverse", "motion-cancel"}:
+        import csv
+        from PIL import Image, ImageChops
+        with (folder/"motion.csv").open(encoding="utf-8") as file:
+            frames = list(csv.reader(file))
+        assert frames and all(len(row)==15 and int(row[0])==n for n,row in enumerate(frames))
+        assert all(int(b[1])>=int(a[1]) for a,b in zip(frames, frames[1:]))
+        if stem == "motion-edge":
+            for key in ["rest","stretched","returned","blurred","closed"]:
+                state(key,"state=Disconnected","modal=None")
+            state("opened","modal=Some(Quick)")
+            held = [row for row in frames if row[2]=="held" and row[-1]=="true"]
+            assert 6.0<=max((float(row[9])**2 + float(row[10])**2)**0.5 for row in held)<=10.
+            assert max(int(row[11]) for row in frames)==1
+            assert all(int(row[11])==0 for row in frames if row[2]!="returned")
+            def contour(im):
+                # Locate the local outline minimum, not a pure-black pixel.
+                # A specular highlight can brighten the bevel under the grab.
+                def edge(lo,hi,sample):
+                    value,where=min((sample(i),i) for i in range(lo,hi))
+                    assert value+8 < min(sample(lo),sample(hi-1)), (where,value)
+                    return where
+                x1=edge(10,25,lambda x: im.getpixel((x,575))[0])
+                x2=edge(422,446,lambda x: im.getpixel((x,575))[0])
+                bottom=edge(611,632,lambda y: im.getpixel((380,y))[0])
+                return x1,x2,bottom
+            with Image.open(folder/"rest.png") as rest, Image.open(folder/"stretched.png") as pulled, Image.open(folder/"returned.png") as returned:
+                assert pulled.getpixel((219,608))[0] > rest.getpixel((219,608))[0] + 8
+                a,b,c=contour(rest)
+                x,y,z=contour(pulled)
+                assert abs(x-a)<=1 and 4<=y-b<=7 and 4<=z-c<=8, (a,b,c,x,y,z)
+                assert ImageChops.difference(rest.convert("RGB"),returned.convert("RGB")).getbbox() is None
+            assert controls("rest")==controls("stretched")==controls("returned")
+        if stem == "motion-reverse":
+            early=[row for row in frames if row[2]=="base"]
+            peak=max(float(row[5]) for row in early)
+            assert 0.1<peak<0.97 and float(early[-1][5])==0.,peak
+            assert max(float(row[7])-float(row[6]) for row in early)>235.
+            assert [int(early[-1][11]),int(frames[-1][11])]==[2,9]
+            for a,b in zip(early,early[1:]):
+                delta=(int(b[1])-int(a[1]))/1e6
+                assert abs(float(a[5])-float(b[5]))<=9.*delta+0.02
+            state("returned","double=false","A=None B=Some(1)")
+            state("expanded","double=true","A=None B=Some(1)")
+            requires("expanded","Вход · Выбрать страну","Выход · Германия")
+            state("collapsed","double=false","A=None B=Some(1)")
+            assert controls("folded")==controls("folded-again")
+            state("reopened","section=Some(Zone)")
+        if stem == "motion-cancel":
+            for key,phase in [("active","Connecting"),("aborting","Disconnecting"),("stopped","Disconnected"),
+                              ("quiet","Disconnected"),("failed","Failed"),("still-failed","Failed")]:
+                state(key,"state="+phase,"A=Some(10) B=Some(1)")
+            assert not any(row[3]=="Connected" for row in frames)
+            for name in ("active","aborting","stopped","failed"):
+                with Image.open(folder/(name+".png")) as im:
+                    rim = [im.getpixel((x,y))[:3] for y in range(124,354) for x in range(109,338)
+                           if 86**2<(x-223)**2+(y-238)**2<109**2]
+                    assert not any(g>215 and b<55 and r<208 for r,g,b in rim), name
+                    if name=="stopped":
+                        assert sum(min(rgb)>224 for rgb in rim)>950
+                        assert sum(r>204 and 70<g<176 and b<82 for r,g,b in rim)<5
     if stem=="power-size":
         from PIL import Image
         for key in ("outside","wide-outside"):

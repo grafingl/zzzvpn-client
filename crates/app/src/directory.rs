@@ -7,6 +7,7 @@ use crate::{
     home::place,
     order::ListMode,
     physics::Kind,
+    scene::Fold,
     theme::*,
     visual::Face,
     window::{Page, Popup, Window},
@@ -170,7 +171,7 @@ impl Window {
     ) -> bool {
         let (icon, label) = cmd.presentation();
         let t = self.hit(ui, d, id, rect, Kind::Nav, label);
-        let pt = (t.rect.center() - d.o) / d.k;
+        let pt = (rect.center() - d.o) / d.k;
         let fill = matches!(cmd, Command::Add);
         let hot = matches!(cmd, Command::Star(true));
         let tag = matches!(cmd, Command::Filter | Command::Order);
@@ -187,9 +188,9 @@ impl Window {
             d.c.muted
         };
         if fill || tag {
-            d.panel(t.rect, 14., if fill || t.over() { YELLOW } else { d.c.plate }, 1.95, 1.8);
+            t.panel(d, rect, 14., if fill || t.over() { YELLOW } else { d.c.plate }, 1.95, 1.8);
         } else if t.over() || detail {
-            d.coin(pt.x, pt.y, 14., t.over());
+            d.elastic(rect, t.pose, || d.coin(pt.x, pt.y, 14., t.over()));
         }
         let size = if fill {
             20.5
@@ -198,7 +199,7 @@ impl Window {
         } else {
             18.
         };
-        d.icon(icon, pt.x, pt.y, size * t.pose.scale(), ink, 0.);
+        t.icon(d).icon(icon, pt.x, pt.y, size * t.pose.scale(), ink, 0.);
         self.tooltip(&t, label);
         t.clicked()
     }
@@ -253,6 +254,7 @@ impl Window {
         for (i, cmd) in [Command::Order, Command::Filter].into_iter().enumerate() {
             let x = 335. + i as f32 * 47.;
             if self.tool(ui, d, ("filters", i), d.rect(x, 63., 43., 43.), cmd) {
+                self.start_menu();
                 self.sort_open = Some(scope);
                 self.directory.filter_first = i == 1;
                 self.audio.play(Cue::Open);
@@ -273,20 +275,23 @@ impl Window {
             let hit = self.hit(ui, d, ("favorites", scope, i), d.rect(x, 118., w, 33.), Kind::Toggle, label);
             hit.res.widget_info(|| WidgetInfo::selected(Role::RadioButton, hit.res.enabled(), on, label));
             let selected = on || hit.over();
-            d.fin(
-                hit.rect.shrink(1.45 * d.k),
-                false,
-                if on {
-                    YELLOW
-                } else if hit.over() {
-                    c.raised
-                } else {
-                    c.plate
-                },
-                1.85,
-                false,
-            );
-            d.word(
+            let r = hit.res.rect.shrink(1.45 * d.k);
+            d.elastic(r, hit.pose, || {
+                d.fin(
+                    r,
+                    false,
+                    if on {
+                        YELLOW
+                    } else if hit.over() {
+                        c.raised
+                    } else {
+                        c.plate
+                    },
+                    1.85,
+                    false,
+                )
+            });
+            hit.content(d).word(
                 x + w / 2. - 2.,
                 134.5,
                 label,
@@ -324,9 +329,10 @@ impl Window {
             };
             let t = self.hit(ui, d, ("grouping", scope), d.rect(252., 117., 174., 34.), Kind::Nav, label);
             let color = if t.over() { BLACK } else { c.text };
-            d.tag(t.rect.shrink(d.k), if t.over() { YELLOW } else { c.plate }, 1.6, 1.);
-            d.icon(icon, 276., 134., 14., color, 0.);
-            d.word(291., 134., label, 13.8 * d.font, 117., color, LC, Face::Control);
+            let r = t.res.rect.shrink(d.k);
+            d.elastic(r, t.pose, || d.tag(r, if t.over() { YELLOW } else { c.plate }, 1.6, 1.));
+            t.icon(d).icon(icon, 276., 134., 14., color, 0.);
+            t.content(d).word(291., 134., label, 13.8 * d.font, 117., color, LC, Face::Control);
             if t.clicked() {
                 self.directory.change_list(scope);
                 self.audio.play(Cue::Tab);
@@ -428,18 +434,46 @@ impl Window {
                         self.group_item(ui, &p.shift(0., y), v, list, block, hit_count);
                     }
                     y += GROUP_H;
-                    if !collapsed {
-                        for &i in &block.rows {
-                            let row = &v.rows[i];
-                            if list.country.is_some_and(|code| code != row.country) {
-                                continue;
+                    let fold = self.scene.folds.get(&block.key).copied().unwrap_or_else(|| Fold::at(!collapsed));
+                    let height = fold.height(hit_count as f32 * ROW_H, rect.height() / p.k);
+                    let clip = rect.intersect(p.rect(-4., y, WIDTH + 15., height));
+                    if clip.is_positive() && hit_count != 0 {
+                        let top = p.xy(0., y).y;
+                        let first = (((clip.top() - top) / (p.k * ROW_H)).floor() as usize).min(hit_count);
+                        let last = (((clip.bottom() - top) / (p.k * ROW_H)).ceil() as usize).min(hit_count);
+                        let mut rows =
+                            ui.new_child(UiBuilder::new().id_salt(("rows", block.key)).max_rect(ui.max_rect()));
+                        rows.set_clip_rect(clip);
+                        if collapsed {
+                            rows.disable();
+                        }
+                        let body = p.clip(clip);
+                        let mut paint = |index: usize, i: usize| {
+                            let clear = (height / ROW_H - index as f32).clamp(0., 1.);
+                            let reveal = fold.row(index - first) * crate::scene::smooth((clear - 0.18) / 0.82);
+                            if reveal > 0.001 {
+                                let row = body.shift(0., y + ROW_H * index as f32 - 5. * (1. - reveal)).fade(reveal);
+                                self.node_item(&rows, &row, v, list, &v.rows[i]);
                             }
-                            if p.rect(0., y, WIDTH, ROW_H).intersects(rect) {
-                                self.node_item(ui, &p.shift(0., y), v, list, row);
+                        };
+                        if let Some(code) = list.country {
+                            for (index, &i) in block
+                                .rows
+                                .iter()
+                                .filter(|&&i| v.rows[i].country == code)
+                                .enumerate()
+                                .take(last)
+                                .skip(first)
+                            {
+                                paint(index, i);
                             }
-                            y += ROW_H;
+                        } else {
+                            for (index, &i) in block.rows.iter().enumerate().take(last).skip(first) {
+                                paint(index, i);
+                            }
                         }
                     }
+                    y += height;
                     y += 10.;
                 }
             }
@@ -506,16 +540,26 @@ impl Window {
             &format!("{name} · {caption}"),
         );
         let c = d.c;
-        d.panel(t.rect.shrink(d.k * 1.35), 15., if group.selected || t.over() { c.raised } else { c.plate }, 1.9, 1.35);
+        t.panel(
+            d,
+            t.res.rect.shrink(d.k * 1.35),
+            15.,
+            if group.selected || t.over() { c.raised } else { c.plate },
+            1.9,
+            1.35,
+        );
+        let emblem = t.icon(d);
+        let d = &t.content(d);
         if group.code.is_empty() {
             d.icon(Icon::Globe, 29., 30., 22., c.muted, 0.);
         } else {
-            self.assets.flag(d, group.code, 29., 30., 30.);
+            self.assets.flag(&emblem, group.code, 29., 30., 30.);
         }
         let ink = if group.available == 0 { c.muted } else { c.text };
         let size = if group.code.is_empty() { 14.2 / d.font.max(1.) } else { 16. };
         self.marquee(ui, d, ("country-title", group.code), (58., 30., 202.), name, size, ink, false, t.res.has_focus());
         d.label(357., 30., caption, 13.2 / d.font.max(1.), c.muted, RC);
+        let d = &emblem;
         d.coin(378., 30., 12.5, group.selected || t.over());
         if group.selected {
             d.icon(Icon::Save, 378., 30., 13.5, BLACK, 0.);
@@ -539,7 +583,15 @@ impl Window {
         let filtered = list.filtered || list.country.is_some();
         let folded = self.settings.collapsed.contains(&key);
         let c = d.c;
-        d.panel(d.rect(0., 2., WIDTH, 60.), 16., c.raised, 2.1, 1.7);
+        let x = if group.is_some() { 30. } else { 9. };
+        let right = if group.is_some() { 273. } else { 313. };
+        let action = if folded { "Развернуть" } else { "Свернуть" };
+        let t =
+            self.hit(ui, d, ("collapse", key), d.rect(x, 4., right - x, 57.), Kind::Nav, &format!("{action} · {name}"));
+        ui.ctx().accesskit_node_builder(t.res.id, |node| node.set_expanded(!folded));
+        let frame = d.rect(0., 2., WIDTH, 60.);
+        let echo = self.world.recoil(frame);
+        t.panel(d, frame.translate(echo * d.k), 16., c.raised, 2.1, 1.7);
         if group.is_some() {
             let (icon, label) = Command::Reorder.presentation();
             let r = d.rect(1., 9., 27., 46.);
@@ -561,24 +613,21 @@ impl Window {
             }
             d.icon(icon, 15., 32., 15., c.muted, 0.);
         }
-        let x = if group.is_some() { 30. } else { 9. };
-        let right = if group.is_some() { 273. } else { 313. };
-        let action = if folded { "Развернуть" } else { "Свернуть" };
-        let t =
-            self.hit(ui, d, ("collapse", key), d.rect(x, 4., right - x, 57.), Kind::Nav, &format!("{action} · {name}"));
-        ui.ctx().accesskit_node_builder(t.res.id, |node| node.set_expanded(!folded));
-        d.coin(x + 9., 31.5, 11.3, !folded || t.over());
-        d.icon(
+        let arrow = t.icon(d);
+        let label_surface = t.content(d);
+        let angle = self.scene.folds.get(&key).copied().unwrap_or_else(|| Fold::at(!folded)).rotation();
+        arrow.coin(x + 9., 31.5, 11.3, !folded || t.over());
+        arrow.icon(
             Icon::Chevron,
             x + 9.,
             31.5,
             11.,
             if folded && !t.over() { PURE } else { BLACK },
-            if folded { -FRAC_PI_2 } else { 0. },
+            (angle - 1.) * FRAC_PI_2,
         );
         self.marquee(
             ui,
-            d,
+            &label_surface,
             ("provider", key),
             (x + 26., 21., right - x - 29.),
             name,
@@ -604,7 +653,7 @@ impl Window {
         let bad = group.is_some_and(|g| g.failed || g.info.expired(crate::checks::now()) || g.info.exhausted());
         self.marquee(
             ui,
-            d,
+            &label_surface,
             ("count", key),
             (x + 26., 44., right - x - 29.),
             &info,
@@ -615,6 +664,8 @@ impl Window {
         );
         self.tooltip(&t, format!("{action} · {name}"));
         if t.clicked() {
+            self.scene.folds.entry(key).or_insert(Fold::at(!folded));
+            ui.ctx().request_repaint();
             let set = &mut self.settings.collapsed;
             if folded {
                 set.remove(&key);
@@ -666,22 +717,26 @@ impl Window {
         }
         let t = self.hit(ui, d, ("node", id), d.rect(0., 3., 260., 62.), Kind::Card, &access);
         let card = d.rect(0., 1.5, WIDTH, ROW_H - 4.);
-        d.panel(card, 15.5, if selected || t.over() { c.raised } else { c.plate }, 1.8, 1.35);
-        if selected {
-            d.border(card, 15.5, 1.9, if c.light { rgb(0xcd9800) } else { YELLOW });
-        }
+        d.elastic(card, t.pose, || {
+            d.panel(card, 15.5, if selected || t.over() { c.raised } else { c.plate }, 1.8, 1.35);
+            if selected {
+                d.border(card, 15.5, 1.9, if c.light { rgb(0xcd9800) } else { YELLOW });
+            }
+        });
+        let mark = t.icon(d);
+        let content = t.content(d);
         let first_is_flag = row.name.graphemes(true).next().and_then(country::flag_code) == Some(code);
         let has_flag = row.name.graphemes(true).any(|s| country::flag_code(s) == Some(code));
         let name = if first_is_flag { crate::home::without_flag(&row.name, code) } else { &row.name };
         if code.is_empty() || (has_flag && !first_is_flag) {
-            d.icon(Icon::Globe, 24., 32., 19., c.muted, 0.);
+            mark.icon(Icon::Globe, 24., 32., 19., c.muted, 0.);
         } else {
-            self.assets.flag(d, code, 24., 32., 26.);
+            self.assets.flag(&mark, code, 24., 32., 26.);
         }
         let name = if name.is_empty() { country } else { name };
         self.marquee(
             ui,
-            d,
+            &content,
             ("node-name", id),
             (48., 21.5, 209.),
             name,
@@ -706,7 +761,7 @@ impl Window {
         }
         self.marquee(
             ui,
-            d,
+            &content,
             ("node-country", id),
             (48., 45., 208.),
             &detail,

@@ -584,7 +584,9 @@ impl Panel {
         let mut pick = None;
         for (i, card) in self.cards.iter().enumerate().filter(|(_, c)| c.format == self.format) {
             let t = w.hit(ui, d, ("card", i), d.rect(0., y, width, 68.), crate::physics::Kind::Card, &card.variant);
-            d.panel(t.rect, 17., if t.over() { YELLOW } else { d.c.raised }, 2., 2.);
+            t.panel(d, t.res.rect, 17., if t.over() { YELLOW } else { d.c.raised }, 2., 2.);
+            let arrow = t.icon(d);
+            let d = &t.content(d);
             let ink = if t.over() { BLACK } else { d.c.text };
             w.marquee(
                 ui,
@@ -609,7 +611,7 @@ impl Panel {
                 if t.over() { BLACK } else { d.c.muted },
                 LC,
             );
-            d.icon(Icon::Arrow, width - 28., y + 33., 18., ink, 0.);
+            arrow.icon(Icon::Arrow, width - 28., y + 33., 18., ink, 0.);
             if t.clicked() {
                 pick = Some(card.clone());
             }

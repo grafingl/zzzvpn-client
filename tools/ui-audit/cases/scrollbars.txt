@@ -32,6 +32,7 @@ click Готово
 dark
 page 3
 click Соединение
+wait 280
 click Оформление
 wait 370
 move 443 148

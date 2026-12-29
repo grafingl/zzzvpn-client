@@ -1,0 +1,28 @@
+size 448 926
+wait 340
+pair 10 1
+move 2 2
+wait 540
+fade start
+click Подключить
+move 3 3
+wait 230
+shot active
+click Отключить
+move 3 3
+wait 100
+shot aborting
+wait 1150
+shot stopped
+wait 1300
+mark quiet
+click Подключить
+move 2 2
+wait 270
+fault
+wait 240
+shot failed
+wait 2800
+mark still-failed
+fade end
+wait 320

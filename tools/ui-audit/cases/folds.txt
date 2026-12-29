@@ -48,6 +48,7 @@ wait 300
 shot again
 search Хельсинки
 click Развернуть · ⚡️ Север
+wait 260
 mark hit
 search
 mark clear

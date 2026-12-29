@@ -1,6 +1,7 @@
 //! Shared material, silhouettes and lettering for the client and maintenance UI.
 use crate::{
     art::{Canvas, Icon},
+    physics::Pose,
     theme::*,
 };
 use eframe::egui::{text::LayoutJob, *};
@@ -193,6 +194,13 @@ impl Canvas {
         if !print {
             return;
         }
+        self.print_fin(r, mirror);
+    }
+    fn print_fin(&self, r: Rect, mirror: bool) {
+        let w = r.width();
+        let h = r.height();
+        let cut = 0.46 * h;
+        let point = |u: f32, v: f32| r.min + vec2(if mirror { w - u } else { u }, v);
         for j in 0..11 {
             for i in 0..14 {
                 let u = 0.16 + h * 0.069 * (i as f32 + (j % 2) as f32 * 0.5);
@@ -215,6 +223,73 @@ impl Canvas {
                 path.reverse();
             }
             self.p.add(Shape::convex_polygon(path, BLACK, Stroke::NONE));
+        }
+    }
+    /// Blend the two physical end profiles, keeping a single solid silhouette
+    /// through the turn. Raster and registration marks ride the cut end.
+    pub(crate) fn sliding_fin(&self, r: Rect, t: f32, ink: Ink, stroke: f32, print: bool) {
+        if t < 0.001 || t > 0.999 {
+            self.fin(r, t > 0.5, ink, stroke, print);
+            return;
+        }
+        let h = r.height();
+        let w = r.width();
+        let cut = 0.46 * h;
+        let c = if print { 0.276 * h } else { 0.115 * h };
+        let profile = |u: f32| {
+            let curve = |a: Vec2, b: Vec2, d: Vec2, q: f32| a * (1. - q).powi(2) + b * (2. * q * (1. - q)) + d * q * q;
+            let a = vec2(-c * 1.28, 0.);
+            let b = vec2(-c * 0.41, c * 1.32);
+            let e = vec2(-cut + c * 0.48, h - c * 1.02);
+            let f = vec2(-cut - c * 1.05, h);
+            if u < 0.33 {
+                curve(a, vec2(c * 0.25, 0.), b, u / 0.33)
+            } else if u < 0.74 {
+                b + (e - b) * ((u - 0.33) / 0.41)
+            } else {
+                curve(e, vec2(-cut, h), f, (u - 0.74) / 0.26)
+            }
+        };
+        let mut path = Vec::with_capacity(82);
+        for side in [false, true] {
+            for j in 0..=40 {
+                let u = if side { 1. - j as f32 / 40. } else { j as f32 / 40. };
+                let a = (u - 0.5) * std::f32::consts::PI;
+                let round = vec2(a.cos() - 1., 1. + a.sin()) * (0.5 * h);
+                let pt = round + (profile(u) - round) * if side { t } else { 1. - t };
+                path.push(r.min + vec2(if side { -pt.x } else { w + pt.x }, pt.y));
+            }
+        }
+        self.p.add(Shape::convex_polygon(path, ink, Stroke::new(stroke * self.k, BLACK)));
+        if print {
+            if t < 0.5 {
+                self.fade(1. - 2. * t).print_fin(r, false);
+            } else {
+                self.fade(2. * t - 1.).print_fin(r, true);
+            }
+        }
+    }
+
+    /// Short reflection on a yellow bevel, with several seconds of rest.
+    pub(crate) fn cut_light(&self, r: Rect, mirror: bool, time: f32, period: f32) {
+        let u = (time.rem_euclid(period) - 0.85) / 0.84;
+        if !(0.0..1.).contains(&u) {
+            return;
+        }
+        let h = r.height();
+        let side = if mirror { 1. } else { -1. };
+        let x = if mirror { r.left() } else { r.right() };
+        let age = (std::f32::consts::PI * u).sin().powi(2);
+        for j in 0..17 {
+            let rel = j as f32 / 16. - 0.5;
+            let y = 0.14 + u * 0.72 + rel * 0.45;
+            if !(0.13..0.87).contains(&y) {
+                continue;
+            }
+            let p = pos2(x + side * h * (y * 0.46 + 0.082), r.top() + h * y);
+            let t = (1. - 4. * rel * rel) * age;
+            self.p.circle_filled(p, 2.4 * self.k, alpha(PURE, 0.12 * t));
+            self.p.circle_filled(p, 0.95 * self.k, alpha(PURE, 0.62 * t));
         }
     }
     pub(crate) fn arrow_head(&self, x: f32, y: f32, size: f32, ink: Ink) {
@@ -261,6 +336,7 @@ pub(crate) enum ButtonTone {
     Disabled,
 }
 impl Canvas {
+    #[cfg(any(feature = "installer", feature = "uninstaller"))]
     pub(crate) fn button_face(
         &self,
         r: Rect,
@@ -269,6 +345,19 @@ impl Canvas {
         tone: ButtonTone,
         over: bool,
         pressed: bool,
+    ) {
+        self.live_button(r, icon, label, tone, over, pressed, Pose::default());
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn live_button(
+        &self,
+        r: Rect,
+        icon: Option<Icon>,
+        label: &str,
+        tone: ButtonTone,
+        over: bool,
+        pressed: bool,
+        pose: Pose,
     ) {
         use ButtonTone::*;
         let c = self.c;
@@ -281,12 +370,14 @@ impl Canvas {
         let depth = if pressed { 0.6 } else { 2.1 };
         let r = r.shrink(1.25 * self.k).translate(vec2(0., if pressed { 1.4 * self.k } else { 0. }));
         let primary = tone == Primary || tone == Destructive;
-        if primary && r.width() > r.height() * 2.2 {
-            self.fin(r.translate(vec2(0., depth * self.k)), false, alpha(BLACK, 0.85), 1.7, false);
-            self.fin(r, false, bg, 2.1, tone == Primary && r.width() > r.height() * 5.);
-        } else {
-            self.panel(r, if primary { 18. } else { 13. }, bg, 1.9, depth);
-        }
+        self.elastic(r, pose, || {
+            if primary && r.width() > r.height() * 2.2 {
+                self.fin(r.translate(vec2(0., depth * self.k)), false, alpha(BLACK, 0.85), 1.7, false);
+                self.fin(r, false, bg, 2.1, tone == Primary && r.width() > r.height() * 5.);
+            } else {
+                self.panel(r, if primary { 18. } else { 13. }, bg, 1.9, depth);
+            }
+        });
         let room = r.width() / self.k;
         let mark = if icon.is_some() { 22. } else { 0. };
         let safe = if primary { (r.height() / self.k * 0.68).min(35.) } else { 14. };
@@ -294,12 +385,20 @@ impl Canvas {
         let size = if r.height() / self.k >= 48. { 19.4 } else { 15.45 } * self.font;
         let face = if primary { Face::Heading } else { Face::Control };
         let width = self.lettering(label, face, size, available).mesh_bounds.width() / self.k;
-        let mut origin = (r.center() - self.o) / self.k;
+        let mut origin = (r.center() - self.o) / self.k + pose.content();
         if primary {
             origin.x -= 3.;
         }
         if let Some(icon) = icon {
-            self.icon(icon, origin.x - width / 2. - 5.5, origin.y, if room < 156. { 13.9 } else { 16. }, ink, 0.);
+            let drift = pose.icon + pose.delta - pose.content();
+            self.icon(
+                icon,
+                origin.x - width / 2. - 5.5 + drift.x,
+                origin.y + drift.y,
+                if room < 156. { 13.9 } else { 16. },
+                ink,
+                0.,
+            );
         }
         self.word(origin.x + mark * 0.5, origin.y, label, size, available, ink, Align2::CENTER_CENTER, face);
     }
@@ -312,5 +411,147 @@ impl Canvas {
     pub(crate) fn coin(&self, x: f32, y: f32, r: f32, hot: bool) {
         self.dot(x, y + 0.9, r + 1., BLACK);
         self.dot(x, y, r, if hot { YELLOW } else { rgb(0x100f12) });
+    }
+}
+
+/// Apply the same edge displacement to the outline, shadow, notches and screen
+/// print. Only the material is in this range. Text, flags and hit areas never
+/// go through the deformation. Resting controls use the ordinary paint path.
+impl Canvas {
+    pub(crate) fn elastic(&self, r: Rect, pose: Pose, paint: impl FnOnce()) {
+        if pose.edge.length_sq() + pose.delta.length_sq() < 0.0001 && pose.hover <= 0.005 {
+            paint();
+            return;
+        }
+        let ctx = self.p.ctx();
+        let layer = self.p.layer_id();
+        let start = ctx.graphics_mut(|g| g.entry(layer).next_idx().0);
+        paint();
+        let mut outline = Vec::new();
+        let half = (r.size() * 0.5).max(Vec2::splat(1.));
+        let map = |pt: Pos2| pt + (pose.delta + pose.edge * pose.weight((pt - r.center()) / half)) * self.k;
+        let edge = |vertices: &mut Vec<Pos2>, outline: &mut Vec<Pos2>, closed: bool| {
+            for p in vertices.iter_mut() {
+                *p = map(*p);
+            }
+            if closed && pose.hover > 0.01 && vertices.len() > 5 {
+                let b = Rect::from_points(vertices);
+                if b.width() > 1.36 * half.x && b.height() > 1.25 * half.y {
+                    outline.clone_from(vertices);
+                }
+            }
+        };
+        ctx.graphics_mut(|g| {
+            let list = g.entry(layer);
+            for i in start..list.next_idx().0 {
+                list.mutate_shape(layers::ShapeIdx(i), |s| match &mut s.shape {
+                    Shape::Path(p) => edge(&mut p.points, &mut outline, p.closed),
+                    Shape::LineSegment { points, .. } => {
+                        for pt in points {
+                            *pt = map(*pt);
+                        }
+                    }
+                    Shape::Mesh(m) => {
+                        for v in &mut Arc::make_mut(m).vertices {
+                            v.pos = map(v.pos);
+                        }
+                    }
+                    Shape::Rect(b) => {
+                        let mut path = Vec::new();
+                        let inset = if b.stroke_kind == StrokeKind::Inside { b.stroke.width * 0.5 } else { 0. };
+                        let bounds = epaint::RoundedRect::new(b.rect, b.corner_radius).shrink(inset);
+                        epaint::tessellator::path::rounded_rectangle(&mut path, bounds);
+                        edge(&mut path, &mut outline, true);
+                        s.shape = Shape::convex_polygon(path, b.fill, b.stroke);
+                    }
+                    Shape::Circle(b) if b.radius > half.min_elem() * 0.46 => {
+                        let count = (b.radius * 1.3).clamp(28., 175.) as usize;
+                        let mut points = (0..count)
+                            .map(|i| b.center + Vec2::angled(TAU * i as f32 / count as f32) * b.radius)
+                            .collect();
+                        edge(&mut points, &mut outline, true);
+                        s.shape = Shape::convex_polygon(points, b.fill, b.stroke);
+                    }
+                    Shape::Circle(b) => b.center = map(b.center),
+                    _ => {}
+                });
+            }
+        });
+        if pose.press > 0.01 && !pose.cancelled {
+            let focus = map(r.center() + pose.anchor * half);
+            let area = half.min_elem();
+            let radius = (area * 0.77).min(37. * self.k);
+            // The dark centre follows the contact, not the label. Keep the
+            // soft penumbra inside narrow ends, even at an oblique corner.
+            let inset = radius + area * 0.11;
+            let at = r.shrink(inset).clamp(focus);
+            let mut dent = Mesh::default();
+            let dark = if self.c.light { 0.15 } else { 0.23 };
+            dent.colored_vertex(at, alpha(BLACK, pose.press * dark));
+            for i in 0..=28 {
+                let v = Vec2::angled(TAU * i as f32 / 28.);
+                dent.colored_vertex(at + v * radius, Color32::TRANSPARENT);
+                if i > 0 {
+                    dent.add_triangle(0, i, i + 1);
+                }
+            }
+            self.p.add(dent);
+        }
+        if !outline.is_empty() {
+            let focus = map(r.center() + pose.glint * half);
+            let glow = pose.hover.min(1.) * if pose.cancelled { 0.24 } else { 1. };
+            self.bevel(&outline, focus, glow, half.min_elem() / self.k);
+        }
+    }
+
+    /// Find a continuous glint on the actual bevel, including the oblique cut.
+    fn bevel(&self, path: &[Pos2], focus: Pos2, amount: f32, radius: f32) {
+        let segments = path.iter().copied().zip(path.iter().copied().cycle().skip(1));
+        let (mut center, mut nearest, mut perimeter) = (0., f32::INFINITY, 0.);
+        for (a, b) in segments.clone() {
+            let span = b - a;
+            let u = (span.dot(focus - a) / span.length_sq().max(0.001)).clamp(0., 1.);
+            let dist = focus.distance_sq(a + span * u);
+            if dist < nearest {
+                nearest = dist;
+                center = perimeter + u * span.length();
+            }
+            perimeter += span.length();
+        }
+        let half = radius.clamp(9., 37.) * self.k;
+        let mut at = 0.;
+        let mut light = Mesh::default();
+        for (a, b) in segments {
+            let len = a.distance(b);
+            let stop = at + len;
+            for x in [center - perimeter, center, center + perimeter] {
+                let lo = at.max(x - half);
+                let hi = stop.min(x + half);
+                if hi <= lo {
+                    continue;
+                }
+                let n = ((hi - lo) / (half * 0.13)).ceil() as usize;
+                let normal = (b - a).normalized().rot90() * self.k;
+                for i in 0..=n {
+                    let s = lerp(lo..=hi, i as f32 / n as f32);
+                    let energy = (1. - ((s - x) / half).powi(2)).max(0.).powi(2) * amount;
+                    let p = a.lerp(b, (s - at) / len);
+                    let index = light.vertices.len() as u32;
+                    for (dy, gain) in [(-2.2, 0.), (-0.74, 0.18), (0., 0.87), (0.74, 0.18), (2.2, 0.)] {
+                        light.colored_vertex(p + normal * dy, alpha(PURE, gain * energy));
+                    }
+                    if i > 0 {
+                        for j in index..index + 4 {
+                            light.add_triangle(j - 5, j - 4, j);
+                            light.add_triangle(j, j - 4, j + 1);
+                        }
+                    }
+                }
+            }
+            at = stop;
+        }
+        if !light.indices.is_empty() {
+            self.p.add(light);
+        }
     }
 }

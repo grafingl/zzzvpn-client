@@ -1,7 +1,7 @@
 use crate::{
     art::{Canvas, Icon},
     audio::Cue,
-    physics::{Kind, Pose},
+    physics::{Contact, Kind, Pose},
     theme::*,
     visual::{ButtonTone, Face},
     window::Window,
@@ -65,10 +65,21 @@ pub struct Touch {
 }
 impl Touch {
     pub fn clicked(&self) -> bool {
-        self.res.clicked()
+        self.res.clicked() && !(self.pose.cancelled && self.res.clicked_by(PointerButton::Primary))
+    }
+    pub(crate) fn panel(&self, d: &Canvas, r: Rect, radius: f32, fill: Ink, weight: f32, depth: f32) {
+        d.elastic(r, self.pose, || d.panel(r, radius, fill, weight, depth));
+    }
+    pub(crate) fn content(&self, d: &Canvas) -> Canvas {
+        let offset = self.pose.content();
+        d.shift(offset.x, offset.y)
+    }
+    pub(crate) fn icon(&self, d: &Canvas) -> Canvas {
+        let offset = self.pose.delta + self.pose.icon;
+        d.shift(offset.x, offset.y)
     }
     pub fn over(&self) -> bool {
-        self.res.hovered() || self.res.has_focus()
+        self.pose.held || self.res.hovered() || self.res.has_focus()
     }
 }
 impl Window {
@@ -94,18 +105,17 @@ impl Window {
             ui.ctx().data_mut(|d| d.insert_temp(Id::unique("qa-power"), id));
         }
         let view = ui.ctx().viewport_rect();
-        let position = (r.center() - view.min) / view.size();
         // Animation is visual only. Repeated clicks always address the same logical control.
         let res = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         res.widget_info(|| WidgetInfo::labeled(Role::Button, res.enabled(), label));
-        let offset = res.hover_pos().map_or(Vec2::ZERO, |p| (p - r.center()) / r.size() * 2.);
-        let pose = self.world.pose(
-            id,
-            kind,
-            position,
-            (res.hovered(), res.is_pointer_button_down_on(), offset),
-            &self.settings,
-        );
+        let hit = Contact {
+            rect: r,
+            scale: d.k,
+            over: res.hover_pos(),
+            clicked: res.clicked(),
+            owns_press: res.enabled() && (res.is_pointer_button_down_on() || res.clicked_by(PointerButton::Primary)),
+        };
+        let pose = self.world.control(id, kind, view, hit, &self.settings);
         if pose.entered && self.settings.hover {
             self.audio.play(Cue::Hover);
         }
@@ -115,11 +125,22 @@ impl Window {
         if pose.released {
             self.audio.play(Cue::Up);
         }
-        let rect = Rect::from_center_size(r.center() + pose.delta * d.k, r.size() * pose.scale());
+        let rect = r.translate(pose.content() * d.k);
         if res.has_focus() && !res.hovered() && !matches!(kind, Kind::Power) {
             d.border(r.expand(d.k * 2.), 12., 2., ORANGE);
         }
-        Touch { res, pose, rect }
+        let t = Touch { res, pose, rect };
+        #[cfg(feature = "ui-audit")]
+        {
+            if pose.edge.length_sq() > self.qa.edge.length_sq() {
+                self.qa.edge = pose.edge;
+            }
+            self.qa.clicks += u64::from(t.clicked());
+        }
+        if t.clicked() {
+            self.scene.trigger = Some(r.center());
+        }
+        t
     }
     pub fn tooltip(&mut self, t: &Touch, label: impl Into<String>) {
         if t.over() {
@@ -140,7 +161,7 @@ impl Window {
     ) -> bool {
         let t = self.hit(ui, d, key, r, Kind::Card, label);
         let tone = if !t.res.enabled() { ButtonTone::Disabled } else { ButtonTone::Destructive };
-        d.button_face(t.rect, Some(Icon::Trash), label, tone, t.over(), t.res.is_pointer_button_down_on());
+        d.live_button(r, Some(Icon::Trash), label, tone, t.over(), false, t.pose);
         t.clicked()
     }
     pub fn button(
@@ -186,7 +207,7 @@ impl Window {
         } else {
             ButtonTone::Neutral
         };
-        d.button_face(t.rect, icon, label, tone, t.over(), t.res.is_pointer_button_down_on());
+        d.live_button(r, icon, label, tone, t.over(), false, t.pose);
         t.clicked()
     }
     pub fn switch(&mut self, ui: &Ui, d: &Canvas, row_pos: (f32, f32, f32), label: &str, on: bool) -> bool {
@@ -208,7 +229,8 @@ impl Window {
         let cx = x + w - 25.;
         let cy = y;
         let rect = d.rect(cx - 24., cy - 12.5, 48., 25.);
-        d.panel(rect, 13., if on { YELLOW } else { d.c.raised }, 1.95, 1.4);
+        t.panel(d, rect, 13., if on { YELLOW } else { d.c.raised }, 1.95, 1.4);
+        let d = &t.icon(d);
         let sx = cx - 11.35 + 22.7 * position.clamp(-0.035, 1.035);
         d.dot(sx, cy, 8.35, if on || d.c.light { BLACK } else { PURE });
         if on {
@@ -288,13 +310,15 @@ impl Window {
         label: &str,
     ) -> bool {
         let t = self.hit(ui, d, key, r, Kind::Nav, label);
-        let center = (t.rect.center() - d.o) / d.k;
+        let center = (r.center() - d.o) / d.k;
         let close = what == Icon::Close;
         let radius = r.height() * 0.375 / d.k;
         if close {
-            d.window_control(Icon::Close, center.x, center.y, t.over());
+            let face = d.rect(center.x - 11., center.y - 11., 22., 22.);
+            d.elastic(face, t.pose, || d.window_control(Icon::Close, center.x, center.y, t.over()));
         } else {
-            d.coin(center.x, center.y, radius, t.over());
+            d.elastic(r, t.pose, || d.coin(center.x, center.y, radius, t.over()));
+            let d = &t.icon(d);
             d.icon(
                 what,
                 center.x,

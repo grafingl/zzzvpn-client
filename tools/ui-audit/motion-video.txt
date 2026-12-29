@@ -1,0 +1,121 @@
+zoom 1.5
+wait 520
+size 448 926
+wait 650
+pair 10 1
+wait 540
+single
+background 0
+move 375 350
+wait 540
+background
+wait 210
+mark start
+fade idle
+wait 1930
+fade stretch
+swipe 394 560 480
+down
+swipe 427 599 275
+wait 210
+swipe 403 564 175
+swipe 429 608 85
+up
+wait 290
+fade pair
+swipe 334 474 410
+down
+up
+swipe 419 411 320
+wait 340
+mark double
+fade exchange
+swipe 361 598 450
+down
+up
+swipe 328 728 275
+wait 315
+mark swapped
+fade one
+swipe 115 452 540
+down
+up
+swipe 62 417 240
+wait 295
+mark single
+fade chain
+swipe 306 473 410
+down
+up
+wait 240
+fade start
+swipe 222 236 520
+down
+up
+swipe 384 309 485
+mark working
+wait 2070
+wait 1050
+mark connected
+fade stop
+swipe 219 235 390
+down
+up
+swipe 365 367 460
+wait 770
+mark offline
+fade tabs
+swipe 170 866 610
+down
+up
+wait 170
+fade groups
+swipe 61 284 585
+down
+up
+swipe 90 283 186
+swipe 61 284 171
+down
+up
+swipe 231 204 290
+wait 210
+mark open
+fade menu
+swipe 358 142 395
+down
+up
+swipe 293 403 385
+wait 210
+mark menu
+swipe 327 751 400
+down
+up
+wait 220
+fade favorites
+swipe 276 863 330
+down
+up
+swipe 384 867 425
+down
+up
+wait 145
+fade settings
+swipe 401 143 635
+down
+up
+wait 195
+swipe 402 310 345
+down
+up
+swipe 258 743 450
+wait 235
+mark zone
+fade finish
+swipe 60 869 470
+down
+up
+swipe 371 328 630
+wait 520
+mark finish
+fade end
+wait 640

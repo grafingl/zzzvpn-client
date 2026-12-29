@@ -133,12 +133,21 @@ impl Window {
                     let t =
                         self.hit(ui, &p, ("filter", code), p.rect(0., y, 391., 47.), crate::physics::Kind::Nav, title);
                     let on = order.country.as_deref() == code;
-                    p.panel(t.rect.shrink(p.k), 13., if on || t.over() { p.c.raised } else { p.c.plate }, 1.7, 1.3);
+                    t.panel(
+                        &p,
+                        t.res.rect.shrink(p.k),
+                        13.,
+                        if on || t.over() { p.c.raised } else { p.c.plate },
+                        1.7,
+                        1.3,
+                    );
+                    let icon = t.icon(&p);
+                    let p = t.content(&p);
                     if on {
                         p.coin(367., y + 23., 13., true);
                     }
                     if let Some(cc) = code.filter(|cc| !cc.is_empty()) {
-                        self.assets.flag(&p, cc, 28., y + 23., 25.);
+                        self.assets.flag(&icon, cc, 28., y + 23., 25.);
                     } else {
                         p.icon(Icon::Globe, 28., y + 23., 18., p.c.muted, 0.);
                     }

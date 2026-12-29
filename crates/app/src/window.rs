@@ -84,6 +84,7 @@ pub struct Window {
     pub audio: Audio,
     pub assets: Assets,
     pub world: World,
+    pub(crate) scene: crate::scene::Scene,
     pub native: Native,
     pub wave: Wave,
     pub(crate) dimming: crate::backdrop::Dimming,
@@ -107,7 +108,6 @@ pub struct Window {
     pub time: f32,
     pub(crate) power_fx: crate::power_fx::PowerFx,
     pub impact: Spring,
-    pub spin: f32,
     pub unlock: Spring,
     pub attempted: bool,
     pub lost: bool,
@@ -255,8 +255,8 @@ impl Window {
             page_age: 0.,
             time: 0.,
             power_fx: Default::default(),
+            scene: crate::scene::Scene { phase_time: 10., menu_age: 1., ..Default::default() },
             impact: Spring::default(),
-            spin: 0.,
             unlock: Spring::default(),
             attempted: false,
             lost: false,
@@ -369,8 +369,13 @@ impl Window {
             self.focus_link = true;
         }
         self.popup = Some(p);
+        self.start_menu();
         self.pop_age = 0.;
         self.audio.play(Cue::Open);
+    }
+    pub(crate) fn start_menu(&mut self) {
+        self.scene.menu_age = 0.;
+        self.scene.menu_origin = self.scene.trigger.take();
     }
     pub fn toggle(&mut self, v: &View) {
         self.power_fx.command();
@@ -438,6 +443,9 @@ impl Window {
         self.power_fx.observe(v, new_error, visible);
         if phase != old || new_error {
             self.phase_age = 0.;
+            self.scene.was_online = old == Phase::Connected;
+            self.scene.phase_time = if minimized || self.hidden { 10. } else { 0. };
+            self.impact = Spring::default();
             self.phase = phase;
             if old == Phase::Connecting {
                 self.audio.stop_work();
@@ -463,7 +471,6 @@ impl Window {
                     if visible {
                         self.impact.kick(17.);
                     }
-                    self.spin = 0.;
                     self.lost = false;
                 }
                 Phase::Disconnecting => self.audio.play(if old == Phase::Connecting { Cue::Cancel } else { Cue::Off }),
@@ -614,6 +621,7 @@ impl Window {
                 && self.sort_open.is_none(),
         );
         self.world.begin(dt, force, &self.settings);
+        self.world.pointer(ui.ctx(), dt);
         self.tip = None;
         let step = dt.min(0.06) * self.settings.speed;
         self.time += if dt > 0.4 { 0. } else { dt * self.settings.speed };
@@ -639,22 +647,36 @@ impl Window {
         };
         self.unlock.step(goal, self.world.dt, 1.3, 210., 22.);
         self.impact.step(0., self.world.dt, 1.1, 340., 20.);
-        if v.status.phase == Phase::Connecting {
-            self.spin += step * (1. + self.phase_age.min(1.7) * 3.);
-        }
-        if v.status.phase == Phase::Disconnecting {
-            self.spin += step * 4. * (1. - self.phase_age).max(0.);
-        }
-        if v.status.phase == Phase::Disconnected {
-            self.spin *= (-step * 11.).exp();
-        }
         self.wave.update(ui.ctx(), step, &mut self.settings.light);
         if ui.ctx().theme() == Theme::Light && !self.settings.light
             || ui.ctx().theme() == Theme::Dark && self.settings.light
         {
             ui.ctx().set_theme(if self.settings.light { Theme::Light } else { Theme::Dark });
         }
+        self.scene.trigger = None;
         self.keys(ui, v);
+        let dt_visual = if dt > 0.3 { -1. } else { self.world.dt };
+        if !self.settings.reduced && !self.settings.eco {
+            self.scene.idle += step;
+        }
+        #[cfg(feature = "ui-audit")]
+        if let Some(t) = self.qa.background_time {
+            self.scene.idle = t;
+        }
+        if dt_visual < 0. {
+            self.scene.phase_time = 10.;
+            self.scene.menu_age = 1.;
+        } else {
+            self.scene.phase_time += dt_visual;
+            self.scene.menu_age += dt_visual;
+        }
+        self.world.active |= self.scene.nav.step(self.page, dt_visual, &self.settings);
+        self.world.active |=
+            self.scene.route.step(v.double, v.entry, v.selected().map(|r| r.id), dt_visual, &self.settings);
+        self.scene
+            .folds
+            .retain(|key, fold| fold.step(!self.settings.collapsed.contains(key), dt_visual, self.settings.inertia));
+        self.world.active |= !self.scene.folds.is_empty();
         let fading = self.dimming.update(
             self.page != Page::Home || self.popup.is_some(),
             self.sort_open.is_some(),
@@ -680,7 +702,9 @@ impl Window {
             || self.toast.as_ref().is_some_and(|t| t.age < 0.4 || t.age > 4.26)
             || v.status.phase == Phase::Connecting
             || v.status.phase == Phase::Disconnecting
-            || (v.status.phase == Phase::Connected && self.phase_age < 1.);
+            || (v.status.phase == Phase::Connected && self.scene.phase_time < 1.)
+            || (v.status.phase == Phase::Failed && self.scene.phase_time < 0.35)
+            || (self.sort_open.is_some() && self.scene.menu_age < 0.24);
         if self.native.dragging() || (fast && !self.settings.eco && !self.settings.reduced) {
             ui.ctx().request_repaint();
         } else {
@@ -786,6 +810,9 @@ impl eframe::App for Window {
         }
         if self.hidden || ui.input(|i| i.viewport().minimized == Some(true)) {
             self.native.suspend();
+            self.world.suspend();
+            self.panels.suspend();
+            self.scene = crate::scene::Scene { phase_time: 10., menu_age: 1., ..Default::default() };
             self.power_fx.hide();
             self.impact = Spring::default();
             self.mask.clear();
@@ -800,7 +827,7 @@ impl eframe::App for Window {
         let v = controller::read(&self.shared);
         CentralPanel::default().frame(Frame::NONE).show(ui, |ui| self.render(ui, frame, &v, dt));
         #[cfg(feature = "ui-audit")]
-        self.qa.measure(ui.ctx(), now, dt, &self.dimming);
+        self.qa.measure(ui.ctx(), now, dt, &self.dimming, &self.scene, &v);
         #[cfg(feature = "demo-only")]
         if let Some(snapshot) = &mut self.snapshot {
             snapshot.update(ui.ctx(), self.elapsed);

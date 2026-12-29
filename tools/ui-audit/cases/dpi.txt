@@ -6,12 +6,15 @@ pair 10 1
 scale 1.2
 shot dark125-min
 page 1
+wait 390
 shot servers125-min
 page 3
+wait 390
 shot settings125-min
 light
 wait 200
 page 0
+wait 390
 shot light125-min
 size 448 926
 wait 650
@@ -24,22 +27,28 @@ size 448 926
 wait 670
 shot dark150
 page 3
+wait 390
 shot settings150
 light
 page 0
+wait 390
 shot light150
 size 364 524
 wait 600
 shot light150-min
 top
+wait 390
 shot input150-min
 close
 page 1
+wait 390
 shot servers150-min
 page 3
+wait 390
 shot settings150-min
 dark
 page 0
+wait 390
 shot dark150-min
 wait 340
 
@@ -49,24 +58,31 @@ size 448 926
 wait 640
 shot dark200
 page 1
+wait 390
 shot servers200
 page 3
+wait 390
 shot settings200
 light
 wait 280
 page 0
+wait 390
 shot light200
 size 364 524
 wait 590
 shot light200-min
 top
+wait 390
 shot input200-min
 close
 page 1
+wait 390
 shot servers200-min
 page 3
+wait 390
 shot settings200-min
 dark
 page 0
+wait 390
 shot dark200-min
 wait 370

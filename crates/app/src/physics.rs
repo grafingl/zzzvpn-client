@@ -1,6 +1,6 @@
 //! Пружины в логических координатах окна. События меняют цель, не сбрасывая скорость.
 use crate::settings::Settings;
-use eframe::egui::{Context, Id, Vec2, vec2};
+use eframe::egui::{Context, Event, Id, PointerButton, Pos2, Rect, Vec2, vec2};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::collections::HashMap;
 use windows_sys::Win32::{
@@ -39,6 +39,26 @@ impl Spring {
         }
         if (goal - self.x).abs() < 0.0007 && self.v.abs() < 0.015 {
             *self = Self::at(goal);
+        }
+        self.x
+    }
+    /// Closed form for a damped, under-critical spring. This keeps both the
+    /// displacement and its derivative when a target changes mid-flight.
+    pub(crate) fn follow(&mut self, goal: f32, dt: f32, omega: f32, damping: f32) -> f32 {
+        if dt < 0. || dt > 0.30 {
+            *self = Self::at(goal);
+        } else if (self.x != goal || self.v != 0.) && dt > 0. {
+            let z = damping.clamp(0.35, 0.999);
+            let d = omega * z;
+            let w = omega * (1. - z * z).sqrt();
+            let (sin, cos) = (w * dt).sin_cos();
+            let e = (-d * dt).exp();
+            let y = self.x - goal;
+            self.x = goal + e * (y * cos + (self.v + d * y) * sin / w);
+            self.v = e * (self.v * cos - (d * self.v + omega * omega * y) * sin / w);
+            if (self.x - goal).abs() < 0.0007 && self.v.abs() < 0.015 {
+                *self = Self::at(goal);
+            }
         }
         self.x
     }
@@ -298,6 +318,102 @@ impl Kind {
         }
     }
 }
+/// One capture for the primary pointer. Watch *all* input samples, including
+/// a trip outside and back between two frames. Ownership still comes from egui.
+#[derive(Default)]
+struct Grip {
+    owner: Option<Id>,
+    origin: Pos2,
+    point: Pos2,
+    velocity: Vec2,
+    held: bool,
+    drag: bool,
+    released: bool,
+    cancelled: bool,
+}
+impl Grip {
+    fn sample(&mut self, events: &[Event], focused: bool, down: bool, dt: f32) {
+        self.released = false;
+        if !focused {
+            *self = Self { cancelled: true, ..Default::default() };
+            return;
+        }
+        if self.cancelled
+            && !down
+            && !events
+                .iter()
+                .any(|e| matches!(e, Event::PointerButton { button: PointerButton::Primary, pressed: false, .. }))
+        {
+            self.cancelled = false;
+        }
+        let mut last = self.point;
+        for event in events {
+            match *event {
+                Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, .. } => {
+                    *self = Self { origin: pos, point: pos, held: true, ..Default::default() };
+                    last = pos;
+                }
+                Event::PointerMoved(pos) if self.held => self.track(pos),
+                Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, .. } if self.held => {
+                    self.track(pos);
+                    self.held = false;
+                    self.released = true;
+                }
+                Event::WindowFocused(false) => *self = Self { cancelled: true, ..Default::default() },
+                _ => {}
+            }
+        }
+        if self.held && !down {
+            *self = Self { cancelled: true, ..Default::default() };
+        }
+        if self.held || self.released {
+            let h = dt.clamp(1. / 360., 0.075);
+            self.velocity += (limit((self.point - last) / h, 2500.) - self.velocity) * (1. - (-h * 33.).exp());
+        } else {
+            self.owner = None;
+        }
+    }
+    fn track(&mut self, p: Pos2) {
+        self.point = p;
+        self.drag |= self.point.distance_sq(self.origin) >= 5.0 * 5.0;
+    }
+}
+#[derive(Default)]
+struct PairSpring([Spring; 2]);
+impl PairSpring {
+    fn impulse(&mut self, v: Vec2) {
+        self.0[0].kick(v.x);
+        self.0[1].kick(v.y);
+    }
+    fn step(&mut self, goal: Vec2, dt: f32, hz: f32, damping: f32) -> Vec2 {
+        vec2(self.0[0].follow(goal.x, dt, hz, damping), self.0[1].follow(goal.y, dt, hz, damping))
+    }
+    fn active(&self) -> bool {
+        self.0.iter().any(Spring::moving)
+    }
+}
+#[derive(Default)]
+struct Skin {
+    anchor: Vec2,
+    pull: PairSpring,
+    insert: PairSpring,
+    glint: PairSpring,
+    dragging: bool,
+}
+#[derive(Default)]
+struct Echo {
+    origin: Pos2,
+    spring: PairSpring,
+    offset: Vec2,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct Contact {
+    pub rect: Rect,
+    pub scale: f32,
+    pub over: Option<Pos2>,
+    pub owns_press: bool,
+    pub clicked: bool,
+}
 #[derive(Default)]
 struct Body {
     hover: Spring,
@@ -309,6 +425,7 @@ struct Body {
     was_hover: bool,
     was_down: bool,
     seen: u64,
+    skin: Skin,
 }
 #[derive(Default, Clone, Copy)]
 pub struct Pose {
@@ -320,8 +437,26 @@ pub struct Pose {
     pub entered: bool,
     pub pushed: bool,
     pub released: bool,
+    pub(crate) anchor: Vec2,
+    pub(crate) edge: Vec2,
+    pub(crate) icon: Vec2,
+    pub(crate) glint: Vec2,
+    pub(crate) cancelled: bool,
+    pub(crate) held: bool,
+    pub(crate) tap: bool,
 }
 impl Pose {
+    /// Rigidity varies across the plate. Even a diagonal pull at the right
+    /// edge leaves the left side in place. Content is only translated.
+    pub(crate) fn weight(self, local: Vec2) -> f32 {
+        let n = self.anchor;
+        let axis = vec2(n.x.powi(3), n.y.powi(3));
+        let span = (axis.x.abs() + axis.y.abs()).max(0.16);
+        0.5 + 0.5 * (local.dot(axis) / span).clamp(-1., 1.)
+    }
+    pub(crate) fn content(self) -> Vec2 {
+        self.delta + self.edge * 0.31
+    }
     pub fn scale(self) -> f32 {
         1. + self.hover * 0.025 - self.press * 0.075
     }
@@ -334,6 +469,8 @@ pub struct World {
     tick: u64,
     pub dt: f32,
     pub active: bool,
+    grip: Grip,
+    echo: Echo,
 }
 impl World {
     pub fn begin(&mut self, dt: f32, force: Forces, s: &Settings) {
@@ -344,6 +481,22 @@ impl World {
         if self.tick.is_multiple_of(150) {
             self.bodies.retain(|_, b| b.seen + 150 >= self.tick);
         }
+    }
+    pub(crate) fn suspend(&mut self) {
+        self.grip = Grip { cancelled: true, ..Default::default() };
+        self.echo = Echo::default();
+        self.bodies.clear();
+        self.sliders.clear();
+    }
+    pub(crate) fn pointer(&mut self, ctx: &Context, dt: f32) {
+        ctx.input(|i| self.grip.sample(&i.events, i.focused, i.pointer.primary_down(), dt));
+        self.echo.offset = self.echo.spring.step(Vec2::ZERO, self.dt, 30., 0.63);
+        self.active |= self.echo.spring.active();
+    }
+    /// The frame next to the release takes a small, short-lived impulse.
+    pub(crate) fn recoil(&self, r: Rect) -> Vec2 {
+        let distance = r.distance_to_pos(self.echo.origin);
+        self.echo.offset * (1. - distance / 105.).clamp(0., 1.).powi(2)
     }
     pub fn value(&mut self, id: Id, goal: f32) -> f32 {
         let sp = self.sliders.entry(id).or_insert(Spring::at(goal));
@@ -379,7 +532,103 @@ impl World {
             entered,
             pushed,
             released,
+            ..Default::default()
         }
+    }
+    pub(crate) fn control(&mut self, id: Id, kind: Kind, view: Rect, hit: Contact, s: &Settings) -> Pose {
+        let r = hit.rect;
+        let k = hit.scale.max(0.1);
+        let unit =
+            |p: Pos2| ((p - r.center()) * 2. / r.size().max(Vec2::splat(1.))).clamp(-Vec2::splat(1.), Vec2::splat(1.));
+        let g = &mut self.grip;
+        if hit.owns_press && g.owner.is_none() && (g.held || g.released) {
+            g.owner = Some(id);
+        }
+        let grabbed = g.owner == Some(id);
+        let down = grabbed && g.held;
+        let dropped = grabbed && g.released;
+        let dragging = grabbed && g.drag;
+        let cancelled = g.cancelled || dragging || (g.owner.is_some() && !grabbed);
+        let anchor = unit(g.origin);
+        let travel = (g.point - g.origin) / k;
+        let speed = g.velocity / k;
+        let pos = (r.center() - view.min) / view.size().max(Vec2::splat(1.));
+        // Hidden controls come back at rest, never halfway through a stale
+        // press. Leave the installer's independent pose path unchanged.
+        if let Some(b) = self.bodies.get_mut(&id)
+            && b.seen + 1 < self.tick
+        {
+            *b = Body::default();
+        }
+        // egui removes hover after the pointer has crossed its drag threshold.
+        // Our surface retains contact until release, independently of activation.
+        let tapped = hit.clicked && !cancelled && !down && !self.bodies.get(&id).is_some_and(|b| b.was_down);
+        if tapped && s.motion() {
+            self.bodies.entry(id).or_default().press.kick(22.);
+        }
+        let mut pose = self.pose(id, kind, pos, (hit.over.is_some() || down, down, Vec2::ZERO), s);
+        pose.cancelled = cancelled;
+        pose.held = down;
+        pose.tap = tapped;
+        let b = &mut self.bodies.get_mut(&id).unwrap().skin;
+        // The conventional all-over lift is replaced by local pressure.
+        pose.delta.y -= 3.8 * pose.press - 2.6 * pose.hover;
+        if !s.motion() || self.grip.cancelled {
+            *b = Skin::default();
+            pose.press = 0.;
+            pose.hover = 0.;
+            return pose;
+        }
+        let heavy = matches!(kind, Kind::Power);
+        let softness = match kind {
+            Kind::Power => 0.79,
+            Kind::Nav | Kind::Toggle => 0.90,
+            _ => 1.,
+        };
+        let reach = (r.size().min_elem() / (k * 6.)).clamp(2.1, 8.65) * softness;
+        let compliance = s.bounce.clamp(0., 1.18);
+        let freq = (if heavy { 32. } else { 48. }) / s.inertia.sqrt();
+        let pointer = hit.over.map(unit);
+        if tapped && !dropped {
+            b.anchor = Vec2::ZERO;
+        } else if pose.pushed || dropped && !pose.released {
+            b.anchor = anchor;
+        } else if !down
+            && !dropped
+            && !b.dragging
+            && let Some(local) = pointer
+        {
+            b.anchor = local;
+        }
+        if dropped && dragging {
+            // A fast flick has a carry. A stationary or slowly returning hand
+            // contributes almost no energy even after a long hold.
+            b.pull.impulse(limit(speed * 0.22, reach * 23.) * compliance);
+            self.echo.origin = r.center();
+            self.echo.spring = PairSpring::default();
+            self.echo.spring.impulse(limit(speed * 0.055 + limit(travel, 28.) * 0.72, 50.) * compliance);
+            self.active = true;
+        }
+        let amount = (travel.length() - 3.).max(0.);
+        let pull = if down && dragging {
+            travel.normalized() * (reach * (amount / (2.65 * reach + 6.)).tanh() * compliance)
+        } else {
+            Vec2::ZERO
+        };
+        let target = b.pull.step(pull, self.dt, if down { freq } else { freq * 0.64 }, if down { 0.88 } else { 0.575 });
+        b.dragging = dragging || b.dragging && b.pull.active();
+        let local = if b.dragging || down { b.anchor } else { pointer.unwrap_or(b.anchor) };
+        let g = b.glint.step(local, self.dt, 39., 0.89);
+        pose.anchor = if b.dragging || down { b.anchor } else { g };
+        pose.glint = g;
+        let depth = (reach / 7.).min(1.);
+        let lift = vec2(0.56 * g.x, -1.32 + g.y * 0.38) * pose.hover;
+        let indent = vec2(-0.88 * b.anchor.x, 2.65 - b.anchor.y * 0.92) * pose.press;
+        let pressure = (lift + indent) * depth * if b.dragging { 0.20 } else { 1. };
+        pose.edge = limit(target + pressure, reach * 1.15);
+        pose.icon = b.insert.step(pose.edge * 0.55 + vec2(0., pose.press * depth), self.dt, freq * 0.58, 0.73);
+        self.active |= b.pull.active() || b.insert.active() || b.glint.active();
+        pose
     }
 }
 #[cfg(test)]
@@ -408,6 +657,116 @@ mod tests {
         s.step(1., 0.05, 1., 355., 21.);
         let x = s.x;
         assert!(s.step(0., 0.003, 1., 355., 21.) > x);
+    }
+    use eframe::egui::{Modifiers, pos2};
+
+    fn button(pos: Pos2, pressed: bool) -> Event {
+        Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }
+    }
+    fn simulate(w: &mut World, dt: f32, events: &[Event], down: bool, width: f32, settings: &Settings) -> Pose {
+        w.begin(dt, Forces::default(), settings);
+        w.grip.sample(events, true, down, dt);
+        let hit = Contact {
+            rect: Rect::from_min_size(Pos2::ZERO, vec2(width, width.min(66.))),
+            scale: 1.,
+            over: None,
+            owns_press: events.iter().any(|e| matches!(e, Event::PointerButton { pressed: true, .. })),
+            clicked: events.iter().any(|e| matches!(e, Event::PointerButton { pressed: false, .. })),
+        };
+        w.control(Id::unique("surface"), Kind::Card, hit.rect, hit, settings)
+    }
+    #[test]
+    fn drag_is_bounded_at_the_near_edge_and_cannot_turn_back_into_a_click() {
+        for hz in [30, 60, 144] {
+            for width in [24., 400.] {
+                let mut world = World::default();
+                let s = Settings::default();
+                let dt = 1. / hz as f32;
+                let origin = pos2(width - 2., width.min(66.) * 0.5);
+                let mut next = |events: &[Event], down| simulate(&mut world, dt, events, down, width, &s);
+                next(&[button(origin, true)], true);
+                let mut held = Pose::default();
+                for _ in 0..hz / 3 {
+                    held = next(&[Event::PointerMoved(origin + vec2(130., 75.))], true);
+                }
+                assert!(held.held && held.hover > 0.8 && held.cancelled);
+                let near = held.edge * held.weight(vec2(1., 0.));
+                let far = held.edge * held.weight(vec2(-1., 0.));
+                assert!(near.y > 0.5 && far.length() < 0.25);
+                assert!(if width > 50. {
+                    (6.0..=10.).contains(&near.length())
+                } else {
+                    (1.0..=4.7).contains(&near.length())
+                });
+                assert!(next(&[Event::PointerMoved(origin)], true).cancelled);
+                assert!(next(&[button(origin, false)], false).cancelled);
+                next(&[button(origin, true)], true);
+                assert!(!next(&[button(origin, false)], false).cancelled);
+            }
+        }
+    }
+
+    #[test]
+    fn tap_within_one_frame_has_one_press_and_keeps_keyboard_activation() {
+        let s = Settings::default();
+        for hz in [30, 60, 144] {
+            let dt = 1. / hz as f32;
+            let mut world = World::default();
+            let p = pos2(185., 32.);
+            let tap = simulate(&mut world, dt, &[button(p, true), button(p, false)], false, 200., &s);
+            assert!(tap.tap && !tap.held && !tap.cancelled && tap.press > 0.05);
+            let next = simulate(&mut world, dt, &[], false, 200., &s);
+            assert!(!next.tap && !next.held);
+            let key = Contact {
+                rect: Rect::from_min_size(Pos2::ZERO, vec2(200., 50.)),
+                scale: 1.,
+                over: None,
+                owns_press: false,
+                clicked: true,
+            };
+            let pose = world.control(Id::unique("keyboard"), Kind::Nav, key.rect, key, &s);
+            assert!(pose.tap && !pose.cancelled && pose.press > 0.05);
+        }
+    }
+
+    #[test]
+    fn click_guard_survives_reduced_motion_lost_focus_and_coalesced_events() {
+        let s = Settings { reduced: true, ..Default::default() };
+        let mut world = World::default();
+        let p = pos2(43., 23.);
+        let coalesced = [button(p, true), Event::PointerMoved(p + vec2(13., 0.)), button(p, false)];
+        let pose = simulate(&mut world, 0.016, &coalesced, false, 160., &s);
+        assert!(pose.cancelled);
+        assert_eq!(pose.edge, Vec2::ZERO);
+        simulate(&mut world, 0.016, &[button(p, true)], true, 160., &s);
+        assert!(world.grip.owner.is_some());
+        world.grip.sample(&[], false, true, 0.016);
+        assert!(world.grip.owner.is_none() && !world.grip.held);
+        assert!(simulate(&mut world, 0.016, &[], true, 160., &s).cancelled);
+    }
+    #[test]
+    fn flick_has_more_carry_than_a_slow_release_but_settles() {
+        for hz in [30, 60, 144] {
+            let dt = 1. / hz as f32;
+            let response = |flick: bool| {
+                let s = Settings::default();
+                let mut w = World::default();
+                let p = pos2(196., 33.);
+                let mut next = |events: &[Event], down| simulate(&mut w, dt, events, down, 200., &s);
+                next(&[button(p, true)], true);
+                for _ in 0..hz / 3 {
+                    next(&[Event::PointerMoved(p + vec2(35., 0.))], true);
+                }
+                let pose = next(&[button(p + vec2(if flick { 90. } else { 35. }, 0.), false)], false);
+                let mut min = 0f32;
+                for _ in 0..hz {
+                    min = min.min(next(&[], false).edge.x);
+                }
+                assert!(min < -0.15 && min > -2. && next(&[], false).edge.length() < 0.01);
+                pose.edge.x
+            };
+            assert!(response(true) > response(false) + 0.15);
+        }
     }
 }
 

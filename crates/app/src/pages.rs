@@ -4,6 +4,7 @@ use crate::{
     audio::Cue,
     controller::{Action, View},
     physics::Kind,
+    scene::Fold,
     theme::*,
     visual::Face,
     window::{Page, Popup, Window},
@@ -52,16 +53,31 @@ pub(crate) enum Confirm {
 pub(crate) struct Panels {
     pub(crate) expanded: Option<Section>,
     next_scroll: Option<f32>,
+    scroll_from: Option<(f32, Fold)>,
+    folds: Option<[Fold; SECTIONS.len()]>,
+    heights: [f32; SECTIONS.len()],
     pub(crate) confirm: Option<Confirm>,
     previous: Option<(Page, Option<Popup>)>,
 }
 
 impl Default for Panels {
     fn default() -> Self {
-        Self { expanded: Some(Section::Connection), next_scroll: Some(0.), confirm: None, previous: None }
+        Self {
+            expanded: Some(Section::Connection),
+            next_scroll: Some(0.),
+            scroll_from: None,
+            folds: None,
+            heights: [0.; SECTIONS.len()],
+            confirm: None,
+            previous: None,
+        }
     }
 }
 impl Panels {
+    pub(crate) fn suspend(&mut self) {
+        self.folds = None;
+        self.scroll_from = None;
+    }
     pub(crate) fn reveal_routing(&mut self, nested: bool, viewport: f32) {
         // Align an opened routing editor just under its own section title.
         let index = SECTIONS.iter().position(|(section, _, _)| *section == Section::Routing).unwrap_or_default();
@@ -85,6 +101,7 @@ impl Panels {
             offset.clamp(0., (collapsed_height - viewport).max(0.))
         };
         self.next_scroll = Some(next);
+        self.scroll_from = ((next - offset).abs() > 1.).then_some((offset, Fold::at(false)));
     }
 }
 
@@ -138,9 +155,25 @@ impl Window {
         let step = row_step(viewport);
         let mut scroll = ScrollArea::vertical().id_salt("preferences").auto_shrink(false);
         if let Some(y) = self.panels.next_scroll.take() {
-            scroll = scroll.vertical_scroll_offset(y * d.k);
+            let mut target = y;
+            if let Some((from, mut tween)) = self.panels.scroll_from.take()
+                && !ui.input(|i| i.smooth_scroll_delta.y != 0. || i.pointer.primary_down())
+                && tween.step(true, self.world.dt, self.settings.inertia)
+            {
+                target = from + (y - from) * tween.amount();
+                self.panels.next_scroll = Some(y);
+                self.panels.scroll_from = Some((from, tween));
+                self.world.active = true;
+            }
+            scroll = scroll.vertical_scroll_offset(target * d.k);
         }
         let current = self.panels.expanded;
+        let mut folds =
+            self.panels.folds.unwrap_or_else(|| SECTIONS.map(|(section, _, _)| Fold::at(Some(section) == current)));
+        for (f, (section, _, _)) in folds.iter_mut().zip(SECTIONS) {
+            self.world.active |= f.step(Some(section) == current, self.world.dt, self.settings.inertia);
+        }
+        self.panels.folds = Some(folds);
         scroll.show(ui, |ui| {
             let p = Canvas { o: ui.max_rect().min, p: d.p.with_clip_rect(ui.clip_rect()), ..d.clone() };
             let c = p.c;
@@ -161,22 +194,36 @@ impl Window {
                 let t = self.hit(ui, &p, ("settings", section), r, Kind::Nav, text);
                 ui.ctx().accesskit_node_builder(t.res.id, |node| node.set_expanded(active));
                 let color = if active && !c.light { YELLOW } else { c.text };
-                let indicator = if active { std::f32::consts::PI } else { 0. };
-                p.panel(r, 14., if t.over() { c.raised } else { c.plate }, 2., 1.4);
+                let fold = folds[index];
+                let indicator = std::f32::consts::PI * fold.rotation();
+                let echo = self.world.recoil(r);
+                let frame = r.translate(echo * p.k);
+                t.panel(&p, frame, 14., if t.over() { c.raised } else { c.plate }, 2., 1.4);
+                let symbol = t.icon(&p);
                 if active || t.over() {
-                    p.fin(p.rect(25., center - 16.5, 50., 34.), false, YELLOW, 1.35, false);
+                    symbol.fin(symbol.rect(25., center - 16.5, 50., 34.), false, YELLOW, 1.35, false);
                 }
-                p.icon(icon, 47., center, 19.5, if active || t.over() { BLACK } else { c.text }, 0.);
-                p.word(82., center, text, 17.1 * p.font, 298., color, LC, Face::Heading);
-                p.coin(402., center, 12.4, false);
-                p.icon(Icon::Chevron, 402., center, 12., if active { YELLOW } else { PURE }, indicator);
+                symbol.icon(icon, 47., center, 19.5, if active || t.over() { BLACK } else { c.text }, 0.);
+                t.content(&p).word(82., center, text, 17.1 * p.font, 298., color, LC, Face::Heading);
+                symbol.coin(402., center, 12.4, false);
+                symbol.icon(Icon::Chevron, 402., center, 12., if active { YELLOW } else { PURE }, indicator);
                 if t.clicked() {
                     toggle = Some((section, index, active));
                 }
                 y += step;
-                if active {
+                if active || fold.amount() > 0. {
                     let back = p.p.add(Shape::Noop);
-                    let child = p.shift(35., y + 4.);
+                    let estimate = self.panels.heights[index];
+                    let reveal =
+                        if fold.amount() >= 1. { viewport * 100. } else { fold.height(estimate + 12., viewport) };
+                    let clip = ui.clip_rect().intersect(p.rect(17., y - 2., 414., reveal));
+                    let mut panel = ui.new_child(UiBuilder::new().id_salt(("panel", section)).max_rect(ui.max_rect()));
+                    panel.set_clip_rect(clip);
+                    if !active || reveal < 15. {
+                        panel.disable();
+                    }
+                    let ui = &mut panel;
+                    let child = p.clip(clip).shift(35., y + 4. - (1. - fold.amount()) * 5.).fade(fold.row(0));
                     let height = match section {
                         Section::Connection => self.connection_settings(ui, &child, v),
                         Section::Routing => self.routing_panel(ui, &child, v, INNER_WIDTH),
@@ -189,7 +236,12 @@ impl Window {
                         Section::Appearance => self.appearance(ui, &child),
                         Section::About => self.about(ui, &child, v),
                     };
-                    let bounds = p.rect(21., y - 2., 405., height + 9.);
+                    if active {
+                        self.panels.heights[index] = height;
+                    }
+                    let visible = fold.height(self.panels.heights[index] + 12., viewport);
+                    let bounds = p.rect(21., y - 2., 405., (visible - 3.).max(0.));
+                    let bounds = bounds.translate(self.world.recoil(bounds) * p.k);
                     let inside = if c.light { rgb(0xedece9) } else { rgb(0x171619) };
                     p.p.set(
                         back,
@@ -198,7 +250,7 @@ impl Window {
                             Shape::rect_stroke(bounds, 14. * p.k, Stroke::new(1.6 * p.k, BLACK), StrokeKind::Inside),
                         ]),
                     );
-                    y += height + 12.;
+                    y += visible;
                 }
             }
             if let Some((section, index, active)) = toggle {
@@ -226,9 +278,10 @@ impl Window {
             let active = value == mode;
             t.res.widget_info(|| WidgetInfo::selected(Role::RadioButton, t.res.enabled(), active, label));
             if active {
-                d.fin(d.rect(x, 38., 185., 37.5), i == 1, YELLOW, 1.4, true);
+                let r = d.rect(x, 38., 185., 37.5);
+                d.elastic(r, t.pose, || d.fin(r, i == 1, YELLOW, 1.4, true));
             }
-            d.word(
+            t.content(d).word(
                 x + 92.,
                 57.,
                 label,

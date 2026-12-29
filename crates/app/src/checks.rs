@@ -297,7 +297,7 @@ impl Window {
             d.c.muted
         };
         if t.over() {
-            p.fill(t.rect, 11., YELLOW);
+            p.elastic(rect, t.pose, || p.fill(rect, 11., YELLOW));
         }
         if w < 86. {
             if running {
@@ -351,7 +351,7 @@ impl Window {
             d.c.text
         };
         if t.over() {
-            a.fill(t.rect, 11., YELLOW);
+            a.elastic(rect, t.pose, || a.fill(rect, 11., YELLOW));
         }
         a.icon(icon, 0., 0., 18., ink, 0.);
         self.tooltip(&t, format!("{title} · {n}, включая скрытые\n{}", context_label(v, role)));

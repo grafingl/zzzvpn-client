@@ -52,6 +52,7 @@ impl Window {
             let base = p.p.add(Shape::Noop);
             let extent = self.contents(ui, &p, v, popup, 391.);
             let rect = p.rect(-11., 1., 413., extent + 10.);
+            let rect = rect.translate(self.world.recoil(rect) * p.k);
             p.p.set(
                 base,
                 Shape::Vec(vec![

@@ -1,0 +1,20 @@
+size 754 558
+wait 650
+light
+background 0
+move 2 2
+wait 580
+fade base
+shot initial
+move 646 184
+tap 86
+shot half
+move 2 2
+wait 530
+shot pair
+click Обычный
+move 2 2
+wait 510
+shot back
+fade end
+wait 320

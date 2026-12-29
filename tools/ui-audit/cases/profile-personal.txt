@@ -107,5 +107,6 @@ page 1
 wait 370
 mark personal-folded
 click Развернуть · Мои серверы
+wait 300
 mark both
 wait 310

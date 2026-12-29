@@ -2,6 +2,7 @@ size 413 783
 wait 600
 page 3
 click Соединение
+wait 280
 click Оформление
 move 2 2
 wait 480

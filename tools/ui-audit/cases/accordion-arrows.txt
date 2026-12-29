@@ -4,104 +4,126 @@ page 3
 wait 300
 move 402 144
 tap
+wait 280
 mark all-folded
 move 402 143
 wait 150
 tap
 mark show-Connection-0
 tap
+wait 280
 mark hide-Connection-0
 tap
 mark show-Connection-1
 tap
+wait 280
 mark hide-Connection-1
 tap
 mark show-Connection-2
 tap
+wait 280
 mark hide-Connection-2
 move 402 199
 wait 150
 tap
 mark show-Routing-0
 tap
+wait 280
 mark hide-Routing-0
 tap
 mark show-Routing-1
 tap
+wait 280
 mark hide-Routing-1
 tap
 mark show-Routing-2
 tap
+wait 280
 mark hide-Routing-2
 move 402 256
 wait 150
 tap
 mark show-Login-0
 tap
+wait 280
 mark hide-Login-0
 tap
 mark show-Login-1
 tap
+wait 280
 mark hide-Login-1
 tap
 mark show-Login-2
 tap
+wait 280
 mark hide-Login-2
 move 402 312
 wait 150
 tap
 mark show-Zone-0
 tap
+wait 280
 mark hide-Zone-0
 tap
 mark show-Zone-1
 tap
+wait 280
 mark hide-Zone-1
 tap
 mark show-Zone-2
 tap
+wait 280
 mark hide-Zone-2
 move 402 368
 wait 150
 tap
 mark show-Diagnostics-0
 tap
+wait 280
 mark hide-Diagnostics-0
 tap
 mark show-Diagnostics-1
 tap
+wait 280
 mark hide-Diagnostics-1
 tap
 mark show-Diagnostics-2
 tap
+wait 280
 mark hide-Diagnostics-2
 move 402 424
 wait 150
 tap
 mark show-Appearance-0
 tap
+wait 280
 mark hide-Appearance-0
 tap
 mark show-Appearance-1
 tap
+wait 280
 mark hide-Appearance-1
 tap
 mark show-Appearance-2
 tap
+wait 280
 mark hide-Appearance-2
 move 402 480
 wait 150
 tap
 mark show-About-0
 tap
+wait 280
 mark hide-About-0
 tap
 mark show-About-1
 tap
+wait 280
 mark hide-About-1
 tap
 mark show-About-2
 tap
+wait 280
 mark hide-About-2
 move 1 1
 wait 500

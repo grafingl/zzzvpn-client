@@ -1,0 +1,38 @@
+size 448 926
+wait 420
+background 0
+move 327 476
+wait 200
+fade base
+tap 73
+move 112 462 20
+tap 30
+move 3 3
+wait 710
+shot returned
+fade forward
+click Двойной VPN
+move 2 2
+wait 460
+shot expanded
+fade reverse
+click Обычный
+move 3 3
+wait 500
+shot collapsed
+page 3
+wait 430
+click Соединение
+wait 340
+mark folded
+move 404 311
+tap 70
+tap 70
+tap 65
+wait 410
+mark reopened
+tap
+wait 380
+mark folded-again
+fade end
+wait 280

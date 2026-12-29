@@ -1,6 +1,7 @@
 //! Shared physical dial in 119-point radius coordinates.
 use crate::{
     art::{Canvas, Icon},
+    scene::{Signal, pulse, smooth},
     theme::*,
 };
 use eframe::egui::*;
@@ -37,7 +38,17 @@ fn lathe(d: &Canvas, profile: &[(f32, Ink)]) {
     d.p.add(m);
 }
 
+#[cfg(any(feature = "installer", feature = "uninstaller"))]
 pub(crate) fn draw(d: &Canvas, ink: Ink, phase: Phase, spin: f32, age: f32, hover: f32, press: f32) {
+    surface(d, ink, phase, spin, age, hover, press, None);
+}
+
+pub(crate) fn client(d: &Canvas, ink: Ink, signal: Signal, hover: f32, press: f32) {
+    surface(d, ink, signal.phase, 0., signal.age, hover, press, Some(signal));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn surface(d: &Canvas, ink: Ink, phase: Phase, spin: f32, age: f32, hover: f32, press: f32, live: Option<Signal>) {
     let online = phase == Phase::Connected;
     let active = matches!(phase, Phase::Connecting | Phase::Disconnecting);
     let broken = phase == Phase::Failed;
@@ -90,6 +101,16 @@ pub(crate) fn draw(d: &Canvas, ink: Ink, phase: Phase, spin: f32, age: f32, hove
         } else {
             rgb(0x656467)
         };
+        let glint = live.map_or(0., |s| s.tick(i));
+        let paint = paint.lerp_to_gamma(PURE, glint);
+        if glint > 0.02 {
+            d.line(
+                (v.x * (inner - 0.8), v.y * (inner - 0.8)),
+                (v.x * (outer + 0.9), v.y * (outer + 0.9)),
+                w + 2.,
+                alpha(PURE, glint * 0.18),
+            );
+        }
         let origin = (v.x * inner, v.y * inner);
         let end = (v.x * outer, v.y * outer);
         d.line((origin.0 + 0.45, origin.1 + 0.7), (end.0 + 0.45, end.1 + 0.7), w + 0.85, BLACK);
@@ -107,12 +128,51 @@ pub(crate) fn draw(d: &Canvas, ink: Ink, phase: Phase, spin: f32, age: f32, hove
         (318.1, 354.7, 110.72),
     ];
     let rim = d.shift(-0.81, -1.23);
+    let seal = live.map_or(0., Signal::closure);
+    if let Some(s) = live
+        && s.moving
+    {
+        if online && s.age < 0.44 {
+            let wave = smooth(s.age / 0.44);
+            let power = pulse(s.age, 0., 0.44);
+            d.ring(0., 0., 91. + wave * 52., 5.8, alpha(ink, power * 0.10));
+            d.ring(0., 0., 91. + wave * 52., 1.65, alpha(ink, power * 0.63));
+        } else if phase == Phase::Disconnecting && s.age < 0.88 {
+            let wave = smooth(s.age / 0.88);
+            let power = pulse(s.age, 0., 0.88);
+            d.ring(0., 0., 105. - 47. * wave, 6.6, alpha(ink, 0.12 * power));
+            d.ring(0., 0., 105. - 47. * wave, 1.8, alpha(ink, 0.53 * power));
+        }
+    }
     for (index, (start, end, radius)) in stops.into_iter().enumerate() {
         let sign = if phase == Phase::Disconnecting { -1. } else { 1. };
         let turn = if active { sign * spin * 0.15 } else { 0. };
-        let a = start * TAU / 360. - FRAC_PI_2 + turn;
-        let sweep = (end - start) * TAU / 360.;
-        let c = if active {
+        let release = live.map_or(0., |s| s.release(index));
+        let tension = if live.is_some_and(|s| s.moving && s.from_online && phase == Phase::Disconnecting) {
+            (1. - release) * 0.82
+        } else {
+            seal
+        };
+        let before = stops[(index + 7) % 8].1 - if index == 0 { 360. } else { 0. };
+        let after = stops[(index + 1) % 8].0 + if index == 7 { 360. } else { 0. };
+        let inset = 2.85 * release;
+        let begin = start - (start - before) * 0.5 * tension + inset;
+        let finish = end + (after - end) * 0.5 * tension - inset;
+        let a = begin * TAU / 360. - FRAC_PI_2 + turn;
+        let sweep = (finish - begin) * TAU / 360.;
+        let radius = radius + (110.15 - radius) * tension - 2.85 * release;
+        let impulse = live.map_or(0., |s| s.impulse(index));
+        let c = if let Some(s) = live
+            && active
+        {
+            if phase == Phase::Connecting && s.moving {
+                rgb(0xb35e19)
+                    .lerp_to_gamma(ink, (impulse * 1.95).min(1.))
+                    .lerp_to_gamma(rgb(0xffdd8a), impulse.powi(3) * 0.72)
+            } else {
+                ink.lerp_to_gamma(rgb(0xb86626), release * 0.84)
+            }
+        } else if active {
             let t = (age * 1.1 - sign * index as f32 / 8.).rem_euclid(1.);
             if t < 0.58 { ink.lerp_to_gamma(rgb(0x614529), t * 1.5) } else { rgb(0x533822) }
         } else if broken && (index == 2 || index == 6) {
@@ -120,7 +180,11 @@ pub(crate) fn draw(d: &Canvas, ink: Ink, phase: Phase, spin: f32, age: f32, hove
         } else {
             ink
         };
-        let width = if active || online { 5.8 } else { 5.24 };
+        let width = if active || online { 5.8 + 0.75 * impulse - 0.85 * release } else { 5.24 };
+        if impulse > 0.015 {
+            rim.arc(0., 0., radius, a, sweep, 12., alpha(ink, 0.22 * impulse));
+            rim.arc(0., 0., radius, a, sweep, 8.5, alpha(ink, 0.40 * impulse));
+        }
         let stroke = |dy: f32, w: f32, col| {
             // A short fillet on the face of each machined segment.
             rim.arc(0., dy, radius, a, sweep, w, col);
@@ -135,8 +199,14 @@ pub(crate) fn draw(d: &Canvas, ink: Ink, phase: Phase, spin: f32, age: f32, hove
                 }
             }
         };
-        stroke(0.84, width + 1.4, BLACK);
+        let seam = smooth((seal - 0.8) / 0.2);
+        // Fade the individual end shadows before drawing the continuous ring.
+        stroke(0.84, width + 1.4, alpha(BLACK, 1. - seam));
         stroke(0., width, c);
+    }
+    // Fill only the very last seams, and only after the actual acknowledgement.
+    if seal > 0.945 {
+        rim.ring(0., 0., 110.15, 5.80, alpha(ink, smooth((seal - 0.945) / 0.055)));
     }
     for degree in [35.55, 39.7] {
         let a = degree * TAU / 360. - FRAC_PI_2;

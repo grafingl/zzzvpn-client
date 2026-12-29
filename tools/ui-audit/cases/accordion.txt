@@ -11,10 +11,12 @@ shot closed
 click Автозапуск и подключение
 mark login
 tap
+wait 280
 mark login-closed
 click Часовой пояс
 mark zone
 tap
+wait 280
 mark zone-closed
 click Оформление, движение и звук
 move 4 4
@@ -27,10 +29,12 @@ shot appearance-closed
 click О программе
 mark about
 tap
+wait 280
 mark about-closed
 click Соединение
 mark connection
 tap
+wait 280
 mark connection-closed
 click Часовой пояс
 click Автозапуск и подключение
@@ -40,12 +44,14 @@ move 2 2
 wait 270
 shot route
 click Маршрутизация
+wait 280
 mark route-closed
 click Диагностика
 move 2 2
 wait 270
 shot diagnostics
 click Диагностика
+wait 280
 mark diagnostics-closed
 page 0
 page 3

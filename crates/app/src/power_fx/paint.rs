@@ -30,7 +30,8 @@ impl Disc {
     fn vertex(&mut self, local: Vec2, ink: Ink, opacity: f32) {
         let radius2 = local.length_sq();
         let opacity = if radius2 > 73. * 73. { opacity * (1. - smooth(73., 80.9, radius2.sqrt())) } else { opacity };
-        let mut gain = opacity;
+        // Keep sparks on the annulus. Never paint motes through the glyph.
+        let mut gain = opacity * smooth(55., 64., radius2.sqrt());
         if self.phase == Phase::Failed && radius2 < 52. * 52. {
             gain *= 0.12 + 0.88 * smooth(38., 52., radius2.sqrt());
         }

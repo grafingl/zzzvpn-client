@@ -5,6 +5,7 @@ use crate::{
     controller::{Action, Row, View},
     groups::Hop,
     physics::{Kind, Pose},
+    scene::{Signal, smooth},
     theme::*,
     visual::Face,
     window::{Popup, Window},
@@ -72,6 +73,32 @@ impl Geometry {
         let rows = segment + 53. + after;
         Self { top, diameter, status, segment, rows, row_height, gap, end: rows + rows_height + 9. }
     }
+    fn frame(height: f32, landscape: bool, font: f32, t: f32) -> Self {
+        let fit = |pair| {
+            let mut geo = Self::new(height, pair, font);
+            if landscape {
+                geo.row_height = 83. * font.clamp(1., 1.09);
+                geo.gap = 16.;
+                let stack = 53. + 31. + geo.row_height + if pair { geo.row_height + geo.gap } else { 0. };
+                geo.segment = ((height - stack) * 0.46).max(7.);
+                geo.rows = geo.segment + 84.;
+                geo.end = geo.segment + stack + 10.;
+            }
+            geo
+        };
+        let (a, b) = (fit(false), fit(true));
+        let at = |x: f32, y: f32| x + (y - x) * t;
+        Self {
+            top: at(a.top, b.top),
+            diameter: at(a.diameter, b.diameter),
+            status: at(a.status, b.status),
+            segment: at(a.segment, b.segment),
+            rows: at(a.rows, b.rows),
+            row_height: b.row_height,
+            gap: b.gap,
+            end: at(a.end, b.end),
+        }
+    }
 }
 impl Window {
     pub(crate) fn wide_power(&mut self, ui: &Ui, d: &Canvas, v: &View, height: f32) {
@@ -82,16 +109,10 @@ impl Window {
     }
     pub fn home(&mut self, ui: &mut Ui, d: &Canvas, v: &View, landscape: bool) {
         let available = ui.max_rect().height() / d.k;
-        let mut geo = Geometry::new(available, v.double, d.font);
-        if landscape {
-            geo.row_height = 83. * d.font.clamp(1., 1.09);
-            geo.gap = 16.;
-            let stack = 53. + 31. + geo.row_height + if v.double { geo.row_height + geo.gap } else { 0. };
-            geo.segment = ((available - stack) * 0.46).max(7.);
-            geo.rows = geo.segment + 84.;
-            geo.end = geo.segment + stack + 10.;
-        }
-        ScrollArea::vertical().id_salt(("home", v.double, landscape)).auto_shrink(false).show(ui, |ui| {
+        let motion = self.scene.route;
+        let progress = motion.layout();
+        let geo = Geometry::frame(available, landscape, d.font, progress);
+        ScrollArea::vertical().id_salt(("home", landscape)).auto_shrink(false).show(ui, |ui| {
             let p = Canvas { o: ui.max_rect().min, p: d.p.with_clip_rect(ui.clip_rect()), ..d.clone() };
             if !landscape {
                 self.power_surface(ui, &p, v, geo);
@@ -99,27 +120,76 @@ impl Window {
             self.route_mode(ui, &p, v, geo.segment);
             let one = geo.row_height;
             let a = geo.rows;
-            if v.double {
-                let b = a + one + geo.gap;
-                self.route_row(ui, &p, v, Some(Hop::Entry), a, one);
-                self.route_row(ui, &p, v, Some(Hop::Exit), b, one);
+            let b = a + (one + geo.gap) * progress;
+            let (remaining, arc) = motion.swap();
+            let shift = 32. * arc;
+            let mut stack = |this: &mut Self, entry: bool| {
+                let mut layer = p.clone();
+                let hop = if entry { Some(Hop::Entry) } else { v.double.then_some(Hop::Exit) };
+                let top = if entry { a + (b - a) * remaining } else { b - (b - a) * remaining };
+                // Keep the rear plate behind the selected country until there
+                // is space. It may still be visible while folding, never active.
+                let mut sub = ui.new_child(UiBuilder::new().id_salt(("hop", entry)).max_rect(ui.max_rect()));
+                if entry && arc.abs() < 0.001 {
+                    sub.set_clip_rect(ui.clip_rect().intersect(p.rect(0., a, 448., (b - a).max(0.))));
+                    if !v.double || progress < 0.52 {
+                        sub.disable();
+                    }
+                    layer = layer.fade(smooth(progress * 2.35));
+                }
+                let dx = if entry { shift } else { -shift };
+                if dx < 0. {
+                    layer = layer.fade(1. - 0.45 * arc.abs());
+                }
+                let visible = if dx < 0. {
+                    smooth((((1. - 2. * remaining).abs() * (b - a) / one) - 0.58) / 0.38)
+                } else if entry && dx == 0. {
+                    smooth(((b - a) / one - 0.60) / 0.31)
+                } else {
+                    1.
+                };
+                if (entry && !v.double) || (dx < 0. && visible < 0.20) {
+                    sub.disable();
+                }
+                this.route_row(&sub, &layer, v, hop, top, one, dx, visible);
+            };
+            if progress > 0.0001 && arc <= 0. {
+                stack(self, true);
+            }
+            stack(self, false);
+            if progress > 0.0001 && arc > 0. {
+                stack(self, true);
+            }
+            let clearance = ((b - a - one) / geo.gap.max(1.)).clamp(0., 1.);
+            let show = smooth(clearance);
+            if show > 0.001 {
                 let cy = (a + one + b) * 0.5;
-                let swap = self.hit(
-                    ui,
-                    &p,
-                    "swap",
-                    p.rect(340., cy - 21., 42., 42.),
-                    Kind::Toggle,
-                    "Поменять вход и выход местами",
-                );
+                let mut slot = ui.new_child(UiBuilder::new().id_salt("exchange").max_rect(ui.max_rect()));
+                if !v.double || show < 0.44 {
+                    slot.disable();
+                }
+                let r = p.rect(340., cy - 21., 42., 42.);
+                let swap = self.hit(&slot, &p, "swap", r, Kind::Toggle, "Поменять вход и выход местами");
                 let check = match (v.entry_row(), v.selected()) {
                     (Some(a), Some(b)) => v.compatible(b.id, a.id).map(|_| (b.id, a.id)).map_err(|e| e.to_string()),
                     _ => Err("Сначала выберите вход и выход".into()),
                 };
                 let color = if swap.over() || check.is_ok() { YELLOW } else { d.c.raised };
-                p.dot(361., cy + 1.8, 24., BLACK);
-                p.dot(361., cy, 20., color);
-                p.icon(Icon::Swap, 361., cy, 17.5, if swap.over() || check.is_ok() { BLACK } else { d.c.muted }, 0.);
+                let p = p.fade(show);
+                let scale = 0.46 + 0.54 * show;
+                p.elastic(r, swap.pose, || {
+                    p.dot(361., cy + 1.8, 24. * scale, BLACK);
+                    p.dot(361., cy, 20. * scale, color);
+                });
+                let angle = (show - 1.) * std::f32::consts::FRAC_PI_2 + motion.swap_angle();
+                swap.icon(&p).icon(
+                    Icon::Swap,
+                    361.,
+                    cy,
+                    17.5 * scale,
+                    if swap.over() || check.is_ok() { BLACK } else { d.c.muted },
+                    angle,
+                );
                 self.tooltip(&swap, check.as_ref().map_or_else(|e| e.clone(), |_| "Поменять местами".to_owned()));
                 if swap.clicked() {
                     match check {
@@ -130,19 +200,29 @@ impl Window {
                         Err(e) => self.notify(e, true),
                     }
                 }
-            } else {
-                self.route_row(ui, &p, v, None, a, one);
             }
             ui.set_height(geo.end * d.k);
         });
     }
-    fn power_surface(&mut self, ui: &Ui, d: &Canvas, v: &View, geo: Geometry) {
-        let c = d.c;
-        let phase = if (self.pending_mode.is_some() || self.pending_route.is_some()) && v.status.phase.is_active() {
+    fn power_phase(&self, v: &View) -> Phase {
+        if (self.pending_mode.is_some() || self.pending_route.is_some()) && v.status.phase == Phase::Connected {
             Phase::Connecting
         } else {
             v.status.phase
-        };
+        }
+    }
+    fn signal(&self, phase: Phase) -> Signal {
+        Signal {
+            phase,
+            age: self.scene.phase_time,
+            moving: self.settings.motion(),
+            from_online: self.scene.was_online,
+            idle: (self.settings.motion() && !self.settings.eco).then_some(self.scene.idle),
+        }
+    }
+    fn power_surface(&mut self, ui: &Ui, d: &Canvas, v: &View, geo: Geometry) {
+        let c = d.c;
+        let phase = self.power_phase(v);
         let ink = match phase {
             Phase::Connected => LIME,
             Phase::Failed => RED,
@@ -163,11 +243,28 @@ impl Window {
         {
             self.toggle(v);
         }
-        let pose = crate::power_fx::face_pose(v, &t);
+        let mut pose = crate::power_fx::face_pose(v, &t);
+        let freq = crate::scene::stiffness(&self.settings);
+        let pressing = self.settings.motion() && pose.held;
+        if self.settings.motion() && pose.tap {
+            self.scene.center.kick(57. * self.settings.bounce);
+        }
+        let center =
+            self.scene.center.follow(f32::from(pressing) * self.settings.bounce, self.world.dt, 48. * freq, 0.69);
+        let rim = self.scene.rim.follow(center, self.world.dt, 25. * freq, 0.71);
+        self.world.active |= self.scene.rim.moving() || self.scene.center.moving();
+        let signal = self.signal(phase);
+        let shake = if signal.moving && phase == Phase::Failed && signal.age < 0.24 {
+            (signal.age * 96.).sin() * (-signal.age * 12.).exp() * 5.6 * self.settings.alarm
+        } else {
+            0.
+        };
+        pose.edge *= 119. / r;
+        pose.press = rim;
         let core = self.body("core", Kind::Core);
         let mut machine = d.clone();
-        machine.o = d.xy(222.8 + pose.delta.x, y + pose.delta.y);
-        machine.k *= r / 119. * (pose.scale() + self.impact.x * 0.05);
+        machine.o = d.xy(222.8 + pose.delta.x + shake, y + pose.delta.y + 1.8 * rim);
+        machine.k *= r / 119. * (1. + pose.hover * 0.006 - rim * 0.027 + self.impact.x * 0.043);
         machine.font = 1.;
         self.update_power(ui, &machine, &t, v, phase);
         self.mechanism(&machine, phase, ink, pose, core);
@@ -197,6 +294,10 @@ impl Window {
             Kind::Text,
             if error { "Подробнее об ошибке" } else { "Сведения о подключении" },
         );
+        let react = signal.status();
+        let offset = hit.pose.content();
+        let label_canvas = d.shift(offset.x, offset.y - 2.85 * react);
+        let d = &label_canvas;
         let font = if v.staging || error { 24.5 } else { 29.6 };
         let r = d.word(
             218.1,
@@ -204,7 +305,11 @@ impl Window {
             status,
             font * d.font,
             if error { 283. } else { 342. },
-            if error { c.warning } else { c.text },
+            if error {
+                c.warning
+            } else {
+                c.text.lerp_to_gamma(if c.light { rgb(0x508505) } else { LIME }, react * 0.68)
+            },
             CC,
             Face::Status,
         );
@@ -220,67 +325,120 @@ impl Window {
 
     fn route_mode(&mut self, ui: &Ui, d: &Canvas, v: &View, y: f32) {
         let track = d.rect(18., y, 415.5, 53.);
-        d.panel(track, 26.5, d.c.plate, 2.7, 1.35);
-        for (index, (name, icon)) in [("Обычный", Icon::Single), ("Двойной VPN", Icon::Chain)].into_iter().enumerate()
-        {
-            let pair = index == 1;
-            let selected = v.double == pair;
-            let x = if pair { 226. } else { 18. };
-            let t = self.hit(ui, d, ("mode-route", index), d.rect(x, y + 0.9, 207.5, 51.), Kind::Toggle, name);
-            t.res.widget_info(|| WidgetInfo::selected(Role::RadioButton, t.res.enabled(), selected, name));
-            let ink = if selected {
-                BLACK
-            } else if t.over() {
-                d.c.text
-            } else {
-                d.c.muted
-            };
-            let shrink = if t.res.is_pointer_button_down_on() { 1.1 } else { 0. };
-            if selected {
-                let r = d.rect(if pair { 220. } else { 20.7 }, y + 2.7, 210.3, 44.9).shrink(shrink * d.k);
-                d.fin(r.translate(vec2(0., 2.05 * d.k)), pair, BLACK, 2.9, false);
-                d.fin(r, pair, YELLOW, 2.6, true);
+        let echo = self.world.recoil(track);
+        let names = ["Обычный", "Двойной VPN"];
+        let hits = [0, 1].map(|i| {
+            let x = if i == 1 { 226. } else { 18. };
+            let t = self.hit(ui, d, ("mode-route", i), d.rect(x, y + 0.9, 207.5, 51.), Kind::Toggle, names[i]);
+            t.res.widget_info(|| {
+                WidgetInfo::selected(Role::RadioButton, t.res.enabled(), v.double == (i == 1), names[i])
+            });
+            t
+        });
+        let inactive = &hits[usize::from(!v.double)];
+        d.elastic(track, inactive.pose, || d.panel(track.translate(echo * d.k), 26.5, d.c.plate, 2.7, 1.35));
+        let (left, right, turn) = self.scene.route.plate();
+        let r = d.rect(left, y + 2.7, right - left, 44.9);
+        let active = &hits[usize::from(v.double)];
+        let plate = d.clip(track.expand(10. * d.k));
+        plate.elastic(r, active.pose, || {
+            plate.sliding_fin(r.translate(vec2(0., 2.05 * d.k)), turn, BLACK, 2.9, false);
+            plate.sliding_fin(r, turn, YELLOW, 2.6, true);
+            if self.settings.motion() && !self.settings.eco && (turn == 0. || turn == 1.) {
+                plate.cut_light(r, turn > 0.5, self.scene.idle, 13.7);
             }
-            let center = y + 24.7;
+        });
+        let center = y + 24.7;
+        for (index, t) in hits.iter().enumerate() {
+            let pair = index == 1;
+            let selected = pair == v.double;
             let mark = if pair { 264. } else { 59.8 };
-            d.icon(icon, mark, center, if pair { 22.8 } else { 21.7 }, ink, 0.);
+            let idle = if t.over() { d.c.text } else { d.c.muted };
             let (cx, size, width) = if pair { (347.9, 17.5, 132.) } else { (131.4, 19.78, 109.) };
-            d.word(
-                cx,
-                center + 0.25,
-                name,
-                size * d.font,
-                width,
-                ink,
-                CC,
-                if selected { Face::Heading } else { Face::Control },
-            );
+            let inside = |x: f32| (left + 10. ..=right - 10.).contains(&x);
+            let ink = if inside(mark) { BLACK } else { idle };
+            let icon = t.icon(d);
+            // The receiving slot takes the moving symbol. Its two lobes
+            // separate only once it has reached the leading yellow surface.
+            let glyph = if pair {
+                if inside(mark) { smooth((self.scene.route.layout() - 0.20) / 0.76) } else { 1. }
+            } else if inside(mark) {
+                smooth(self.scene.route.layout() / 0.68)
+            } else {
+                0.
+            };
+            icon.route_symbol(mark, center, glyph, ink);
+            let face = if inside(cx) { Face::Heading } else { Face::Control };
+            let label = t.content(d);
+            let l = left + turn * 10.;
+            let r = right - (1. - turn) * 10.;
+            // Split the ink at the moving cut rather than turning a whole
+            // word black while half of it is still on the dark track.
+            for (x1, x2, color) in [(0., l, idle), (l, r, BLACK), (r, 448., idle)] {
+                if x1 < cx + width * 0.55 && x2 > cx - width * 0.55 {
+                    label.clip(d.rect(x1, y, x2 - x1, 53.)).word(
+                        cx,
+                        center + 0.25,
+                        names[index],
+                        size * d.font,
+                        width,
+                        color,
+                        CC,
+                        face,
+                    );
+                }
+            }
             if t.clicked() && !selected {
                 self.audio.play(Cue::Switch(pair));
                 self.route_action(v, if pair { v.double_action() } else { Action::Single });
             }
         }
     }
-    fn route_row(&mut self, ui: &Ui, d: &Canvas, v: &View, hop: Option<Hop>, y: f32, h: f32) {
+    #[allow(clippy::too_many_arguments)]
+    fn route_row(&mut self, ui: &Ui, d: &Canvas, v: &View, hop: Option<Hop>, y: f32, h: f32, shift: f32, visible: f32) {
         let (role, row, popup) = match hop {
-            Some(Hop::Entry) => ("Вход", v.entry_row(), Popup::Pick(Hop::Entry)),
+            Some(Hop::Entry) => {
+                ("Вход", v.rows.iter().find(|r| Some(r.id) == self.scene.route.entry), Popup::Pick(Hop::Entry))
+            }
             Some(Hop::Exit) => ("Выход", v.selected(), Popup::Pick(Hop::Exit)),
             None => ("Страна", v.selected(), Popup::Quick),
         };
         let center = y + h * 0.5;
         let label = row.map_or("Выбрать страну", |r| place(r, v).1);
         let access = format!("{role} · {label} {}", row.map_or("", |r| r.name.as_str()));
-        let t = self.hit(ui, d, ("country", hop), d.rect(14.8, y, 419., h), Kind::Card, &access);
+        let dx = shift.max(0.);
+        let width = 419. - shift.abs();
+        let r = d.rect(14.8 + dx, y, width, h);
+        let t = self.hit(ui, d, ("country", hop == Some(Hop::Entry)), r, Kind::Card, &access);
         let c = d.c;
-        d.panel(t.rect, 20., if t.over() { c.raised } else { c.plate }, 2.45, 0.95);
+        let phase = self.power_phase(v);
+        let signal = self.signal(phase);
+        let wave = signal.card(hop == Some(Hop::Exit));
+        let color = if phase == Phase::Connected { if c.light { rgb(0x629814) } else { LIME } } else { ORANGE };
+        let recoil = self.world.recoil(r);
+        let offset = vec2(0., -2.75 * wave) + recoil;
+        let layer = d.shift(offset.x, offset.y);
+        let d = &layer;
+        let r = r.translate(offset * d.k);
+        let fill = if t.over() { c.raised } else { c.plate };
+        t.panel(d, r, 20., fill.lerp_to_gamma(color, wave * 0.10), 2.45, 0.95);
+        if wave > 0.001 {
+            d.elastic(r, Pose { hover: 0., ..t.pose }, || {
+                d.border(r.shrink(d.k * 1.25), 19., 2., alpha(color, wave * 0.84));
+            });
+        }
+        let content = d.fade(visible);
+        let d = &content;
+        let emblem = t.icon(d).shift(dx, 0.);
+        let d = &t.content(d).shift(dx, 0.);
         let mut detail = String::new();
         if let Some(row) = row {
             let (cc, _, city) = place(row, v);
             let show_flag = !cc.is_empty() && !city.graphemes(true).any(|s| country::flag_code(s) == Some(cc));
             if show_flag {
-                self.assets.flag(d, cc, 63.5, center, 44.8);
+                self.assets.flag(&emblem, cc, 63.5, center, 44.8);
             } else {
-                d.icon(Icon::Globe, 63.5, center, 27., c.muted, 0.);
+                emblem.icon(Icon::Globe, 63.5, center, 27., c.muted, 0.);
             }
             if !city.is_empty() && city != label {
                 detail.push_str(city);
@@ -292,12 +450,22 @@ impl Window {
                 detail.push_str(v.source(row));
             }
         } else {
-            d.icon(Icon::Globe, 63.5, center, 28., c.muted, 0.);
+            emblem.icon(Icon::Globe, 63.5, center, 28., c.muted, 0.);
         }
         let y = if detail.is_empty() { center } else { center - h.min(84.) * 0.173 };
-        let width = if hop.is_some() { 250. } else { 267. };
+        let width = if hop.is_some() { 250. } else { 267. } - shift.abs();
         let size = if row.is_none_or(|r| r.country.is_empty()) { 16.4 } else { 19.85 };
-        let key = format!("{role} · {label}");
+        let (remaining, _) = self.scene.route.swap();
+        let painted = if hop == Some(Hop::Entry) {
+            if remaining > 0.5 { "Выход" } else { "Вход" }
+        } else if self.scene.route.layout() < 0.45 {
+            "Страна"
+        } else if remaining > 0.5 {
+            "Вход"
+        } else {
+            "Выход"
+        };
+        let key = format!("{painted} · {label}");
         self.marquee(ui, d, ("heading", hop), (106., y, width), &key, size, c.text, true, t.res.has_focus());
         if !detail.is_empty() {
             self.marquee_line(
@@ -313,6 +481,7 @@ impl Window {
                 false,
             );
         }
+        let d = &emblem.shift(-shift.abs(), 0.);
         let hot = t.over();
         d.dot(400.5, center, 15.2, if hot { YELLOW } else { rgb(0x0d0c0e) });
         let ink = if hot { BLACK } else { PURE };
@@ -326,17 +495,48 @@ impl Window {
         }
     }
     pub(crate) fn mechanism(&self, d: &Canvas, phase: Phase, ink: Ink, p: Pose, core: Pose) {
-        let lit = ink;
-        let t = if self.settings.reduced { 0. } else { self.time };
-        crate::dial::draw(d, lit, phase, if self.settings.reduced { 0. } else { self.spin }, t, p.hover, p.press);
-        // Keep a calm, recessed centre at rest. The moving surface is confined
-        // to the transient and connected states.
-        if phase != Phase::Disconnected || p.press > 0.02 || self.power_fx.show_transition() && self.phase_age < 0.48 {
-            let face = d.fade(if phase == Phase::Disconnected { p.press * 0.32 } else { 0.40 });
-            self.power_fx.paint(&face, phase);
+        let signal = self.signal(phase);
+        // Keep the glyph rigid and the interaction circle fixed. The face
+        // responds faster than the massive machined rim.
+        let skin = Pose { delta: Vec2::ZERO, ..p };
+        d.elastic(d.rect(-119., -119., 238., 238.), skin, || {
+            crate::dial::client(d, ink, signal, p.hover, p.press);
+        });
+        if signal.moving
+            && (matches!(phase, Phase::Connecting | Phase::Disconnecting)
+                || self.power_fx.show_transition() && signal.age < 0.32 && phase == Phase::Failed)
+        {
+            self.power_fx.paint(&d.fade(0.45), phase);
         }
-        let displacement = (core.delta - p.delta) * 0.28 + vec2(0., core.lag * 0.2);
-        crate::dial::symbol(d, phase, lit, displacement, core.angle * 0.66, self.unlock.x);
+        let mut cap = d.clone();
+        let press = self.scene.center.x;
+        cap.k *= 1. - 0.082 * press;
+        let displacement = (core.delta - p.delta) * 0.28 + p.icon * 0.53 + vec2(0., core.lag * 0.2 + press * 2.85);
+        crate::dial::symbol(&cap, phase, ink, displacement, core.angle * 0.66, self.unlock.x);
+    }
+}
+
+impl Canvas {
+    fn route_symbol(&self, x: f32, y: f32, t: f32, color: Ink) {
+        if t < 0.001 {
+            self.icon(Icon::Single, x, y, 21.7, color, 0.);
+            return;
+        }
+        if t > 0.999 {
+            self.icon(Icon::Chain, x, y, 22.8, color, 0.);
+            return;
+        }
+        let s = 1. - smooth(t * 2.4);
+        self.ring(x, y, 8.25, 2.60, alpha(color, s));
+        let v = vec2(6.27, -4.10) * t;
+        let link = smooth((t - 0.36) / 0.64);
+        let c = v * (link * 0.47);
+        self.line((x - c.x, y - c.y), (x + c.x, y + c.y), 1.94, alpha(color, link));
+        for n in [-1., 1.] {
+            let p = vec2(x, y) + v * n;
+            self.dot(p.x, p.y, 3.8 * (1. - link), color);
+            self.ring(p.x, p.y, 3.99, 2.16, alpha(color, t));
+        }
     }
 }
 

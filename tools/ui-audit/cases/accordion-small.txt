@@ -19,28 +19,34 @@ shot small-again
 click О программе
 mark about
 tap
+wait 280
 mark about-closed
 click Автозапуск и подключение
 mark login
 tap
+wait 280
 mark login-closed
 click Часовой пояс
 mark zone
 tap
+wait 280
 mark zone-closed
 click Маршрутизация
 wait 270
 shot route
 tap
+wait 280
 mark route-closed
 click Диагностика
 wait 270
 shot diagnostics
 tap
+wait 280
 mark diagnostics-closed
 click Соединение
 wait 390
 shot small-open
 tap
+wait 280
 mark last-closed
 wait 310

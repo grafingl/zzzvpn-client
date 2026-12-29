@@ -2,6 +2,7 @@ size 448 926
 wait 440
 page 3
 click Маршрутизация
+wait 300
 click RoscomVPN
 move 2 2
 wait 440

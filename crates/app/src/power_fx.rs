@@ -143,7 +143,11 @@ fn actionable(v: &View) -> bool {
 /// not make the face depress as if a connection had been accepted.
 pub(crate) fn face_pose(v: &View, hit: &Touch) -> Pose {
     let outside = hit.res.hover_pos().is_some_and(|p| p.distance(hit.res.rect.center()) > hit.res.rect.width() * 0.525);
-    if outside || (!actionable(v) && v.status.phase != Phase::Disconnecting) { Pose::default() } else { hit.pose }
+    if (outside && !hit.pose.cancelled) || (!actionable(v) && v.status.phase != Phase::Disconnecting) {
+        Pose::default()
+    } else {
+        hit.pose
+    }
 }
 fn local(pos: Pos2, o: Pos2, k: f32) -> Vec2 {
     (pos - o) / k
@@ -154,7 +158,7 @@ fn sample(ui: &Ui, d: &Canvas, hit: &Touch, available: bool) -> Pointer {
     if !enabled {
         return Pointer::default();
     }
-    let clicked = hit.res.clicked_by(primary);
+    let clicked = hit.clicked() && hit.res.clicked_by(primary);
     let focus = hit.res.has_focus() && !hit.res.hovered();
     let captured = hit.res.is_pointer_button_down_on();
     let accepted = hit.pose.pushed || captured || clicked;
@@ -184,6 +188,11 @@ fn sample(ui: &Ui, d: &Canvas, hit: &Touch, available: bool) -> Pointer {
 
 impl PowerFx {
     pub fn observe(&mut self, v: &View, new_error: bool, visible: bool) {
+        if new_error || self.signals.phase != v.status.phase {
+            self.sim.suspend();
+            self.held = None;
+            self.signals.queued = Reaction::default();
+        }
         let active = visible && !self.asleep;
         if !active {
             self.signals.last = None;
@@ -290,13 +299,11 @@ impl Window {
         let accepts = self.popup.is_none() && self.sort_open.is_none() && self.target == Page::Home && actionable(v);
         let input = sample(ui, d, hit, accepts);
         self.power_fx.react(input, phase, force, &self.settings);
-        // Only a visible, moving disk schedules animation frames.
-        if !self.settings.reduced {
-            if self.settings.eco {
-                ctx.request_repaint_after(std::time::Duration::from_millis(32));
-            } else {
-                ctx.request_repaint();
-            }
+        // Active phases and moving springs are scheduled by Window. At rest
+        // only the occasional tick reflection needs a frame, even when the
+        // backdrop has been turned off. Eco and reduced motion stay quiet.
+        if self.settings.motion() && !self.settings.eco {
+            ctx.request_repaint_after(std::time::Duration::from_millis(32));
         }
     }
 }
