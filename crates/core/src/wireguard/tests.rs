@@ -142,6 +142,34 @@ fn amnezia_legacy_and_v3_choose_the_correct_adapter_options() {
 }
 
 #[test]
+fn amnezia_switches_accept_exported_on_off_and_preserve_both_flags() {
+    let profile =
+        |a: &str, b: &str| AWG.replace("[Peer]", &format!("RandomTrailers = {a}\nDisableCookies = {b}\n\n[Peer]"));
+    for (a, b, expected) in [
+        ("on", "on", (true, true)),
+        ("Off", "OFF", (false, false)),
+        ("ON", "off", (true, false)),
+        ("oFf", "On", (false, true)),
+        ("yes", "no", (true, false)),
+        ("false", "true", (false, true)),
+        ("1", "0", (true, false)),
+    ] {
+        let text = profile(a, b);
+        let servers = import::recognize(&text).unwrap().servers;
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers, subscription::parse(&text).unwrap());
+        let options = &servers[0].options()["amnezia-wg-option"];
+        assert_eq!(options["version"], 3);
+        assert_eq!(options["random-trailers"], expected.0);
+        assert_eq!(options["disable-cookies"], expected.1);
+    }
+    let bad = profile("on", "invalid-secret");
+    let error = parse(&bad, None).unwrap_err();
+    assert!(matches!(error, Error::Line(_, _)));
+    assert!(!error.to_string().contains("invalid-secret"));
+}
+
+#[test]
 fn optional_empty_fields_and_explicit_v3_parameters() {
     let conf = AWG.replace(
         "S4 = 10",

@@ -53,6 +53,7 @@ fn every_link_kind_is_accepted() {
     let profiles = [
         wg.to_string(),
         awg.to_string(),
+        awg.replace("[Peer]", "RandomTrailers = on\nDisableCookies = on\n[Peer]"),
         wg.replace("192.0.2.7:51820", "[2001:db8::1]:51820").replace("0.0.0.0/0, ::/0", "10.0.0.0/8, fd00::/8"),
         wg.replace("[Peer]", "Jc=4\nJmin=35\nJmax=80\nS1=37\nS2=61\nH1=12345\nH2=23456\nH3=34567\nH4=45678\n[Peer]"),
     ];

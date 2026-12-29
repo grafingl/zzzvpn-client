@@ -201,9 +201,9 @@ impl Interface {
             "maxhandshakeattempts" => ("max-handshake-attempts", interval(value)?),
             "randomtrailers" | "disablecookies" => {
                 let flag = match value.to_ascii_lowercase().as_str() {
-                    "true" | "1" | "yes" => true,
-                    "false" | "0" | "no" => false,
-                    _ => return Err(BAD),
+                    "true" | "1" | "yes" | "on" => true,
+                    "false" | "0" | "no" | "off" => false,
+                    _ => return Err("Для переключателя AmneziaWG укажите on/off, true/false, yes/no или 1/0."),
                 };
                 (if field == "randomtrailers" { "random-trailers" } else { "disable-cookies" }, Value::from(flag))
             }
