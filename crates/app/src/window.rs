@@ -127,7 +127,7 @@ pub struct Window {
 pub fn run(instance: Instance, plan: crate::login::Launch, prefs: Settings) -> eframe::Result {
     let demo = crate::OFFLINE;
     let title = if demo { "ZZZvpn · ДЕМО" } else { APP_NAME };
-    let artwork = crate::art::png(include_bytes!("../assets/ZZZvpn-alpha.png"));
+    let artwork = crate::art::png(include_bytes!("../assets/ZZZvpn-Client.png"));
     let icon = IconData {
         width: artwork.resolution()[0] as _,
         height: artwork.resolution()[1] as _,

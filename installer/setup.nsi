@@ -140,8 +140,8 @@ install:
     Goto rollback
   !insertmacro Progress 4
   ClearErrors
-  CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\${APP_NAME}.exe"
-  CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_NAME}.exe"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\${APP_NAME}.exe" "" "$INSTDIR\${APP_NAME}.exe" 0
+  CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_NAME}.exe" "" "$INSTDIR\${APP_NAME}.exe" 0
   WriteRegStr HKLM "${REGISTRY_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKLM "${REGISTRY_KEY}" "DisplayVersion" "${DISPLAY_VERSION}"
   WriteRegStr HKLM "${REGISTRY_KEY}" "DisplayIcon" "$INSTDIR\${APP_NAME}.exe"
@@ -171,6 +171,10 @@ install:
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_NAME}"
   StrCmp $0 "" +2
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_NAME}" '"$INSTDIR\${APP_NAME}.exe" --login'
+  ; SHCNE_UPDATEITEM / SHCNF_PATHW. Refresh only the updated client and its links.
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x0005, w "$INSTDIR\${APP_NAME}.exe", p 0)'
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x0005, w "$SMPROGRAMS\${APP_NAME}.lnk", p 0)'
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x0005, w "$DESKTOP\${APP_NAME}.lnk", p 0)'
   !insertmacro Progress 6
   SetErrorLevel 0
   Quit

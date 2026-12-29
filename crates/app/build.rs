@@ -38,13 +38,16 @@ fn main() -> io::Result<()> {
     } else {
         APP_NAME
     };
+    // Explorer and installed shortcuts use the first group. The tray picks
+    // groups 2 and 3 explicitly, independently of the client artwork.
+    let icon = if installer || remover { "assets/app.ico" } else { "assets/client.ico" };
     winresource::WindowsResource::new()
         .set_language(0x0419)
         .set("ProductName", APP_NAME)
         .set("ProductVersion", zzzvpn_core::display_version())
         .set("FileVersion", &format!("{}.0", zzzvpn_core::VERSION))
         .set("FileDescription", description)
-        .set_icon_with_id("assets/app.ico", "1")
+        .set_icon_with_id(icon, "1")
         .set_icon_with_id("assets/disconnected.ico", "2")
         .set_icon_with_id("assets/connected.ico", "3")
         .compile()
