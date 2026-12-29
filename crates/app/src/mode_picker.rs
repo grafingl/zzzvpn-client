@@ -570,12 +570,11 @@ impl Window {
         let hits = sides.map(|side| {
             let x = 11. + side as usize as f32 * half;
             let label = labels[side as usize];
-            let hit = self.hit(
+            let hit = self.segment_hit(
                 ui,
                 d,
                 ("strip-option", menu, side),
                 d.rect(x, -60., half, 39.),
-                Kind::Toggle,
                 &format!("Выбрать {label}"),
             );
             hit.res.widget_info(|| {
@@ -588,15 +587,10 @@ impl Window {
         });
         let index = usize::from(current == Some(Side::Right));
         let active = &hits[index];
-        let inactive = &hits[1 - index];
         let t = self.scene.mode_picker.position(menu);
         let x = 13. + (half - 5.) * t;
         let chip = d.rect(x, -57., half + 1., 33.);
-        let mut contact = inactive.pose;
-        let side = if index == 0 { 1. } else { -1. };
-        contact.glint.x = (contact.glint.x + side) * 0.5;
-        contact.anchor.x = (contact.anchor.x + side) * 0.5;
-        d.elastic(track, contact, || d.panel(track, 18.5, if inactive.over() { d.c.raised } else { d.c.bg }, 1.6, 0.8));
+        Touch::track(&hits, index, d, track, d.c.bg, 1.6, 0.8);
         d.elastic(chip, active.pose, || {
             d.sliding_fin(chip, t, YELLOW, 1.65, true);
             if self.settings.motion() && !self.settings.eco && (t == 0. || t == 1.) {

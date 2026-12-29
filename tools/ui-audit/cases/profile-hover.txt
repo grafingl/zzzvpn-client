@@ -1,0 +1,50 @@
+size 902 602
+wait 520
+background 0
+disc-still
+page 3
+move 2 2
+wait 650
+shot rest
+move 710 201
+wait 320
+shot near
+move 796 201
+wait 320
+shot far
+move 764 220
+wait 320
+shot bottom
+move 571 201
+wait 320
+shot selected
+move 782 286
+wait 320
+shot diagnostics
+move 816 349
+wait 320
+shot toggle
+move 2 2
+wait 680
+shot returned
+reduced
+move 773 201
+wait 160
+shot reduced
+move 2 2
+wait 160
+shot reduced-out
+off
+physics-off
+move 773 201
+wait 160
+shot no-physics
+physics-on
+light
+move 2 2
+wait 650
+shot light-off
+move 773 201
+wait 320
+shot light-on
+wait 300

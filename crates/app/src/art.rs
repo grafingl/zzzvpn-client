@@ -751,7 +751,7 @@ impl Canvas {
     }
     /// Horizontal version of the original stacked mark. The three overlapping
     /// Zs and the italic VPN letters are geometry and scale with the caption bar.
-    pub fn wordmark(&self, x: f32, y: f32, zoom: f32, angle: f32) {
+    pub fn wordmark(&self, x: f32, y: f32, zoom: f32, angle: f32) -> [Pos2; 9] {
         let size = self.k * zoom * 0.60;
         let rot = emath::Rot2::from_angle(angle);
         let point = |u: f32, v: f32| self.xy(x, y) + rot * vec2(u - 124., v - 29.) * size;
@@ -824,6 +824,7 @@ impl Canvas {
         letter(&[(202., 16.), (213., 16.), (201., 43.), (190., 43.)]);
         letter(&[(206., 16.), (214., 16.), (221., 43.), (212., 43.)]);
         letter(&[(225., 16.), (235., 16.), (223., 43.), (212., 43.)]);
+        plate.map(|(u, v)| point(u, v))
     }
 }
 pub const LC: Align2 = Align2::LEFT_CENTER;

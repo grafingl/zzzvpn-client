@@ -1,7 +1,7 @@
 //! Shared material, silhouettes and lettering for the client and maintenance UI.
 use crate::{
     art::{Canvas, Icon},
-    physics::Pose,
+    physics::{Glint, Pose},
     theme::*,
 };
 use eframe::egui::{text::LayoutJob, *};
@@ -419,7 +419,8 @@ impl Canvas {
 /// go through the deformation. Resting controls use the ordinary paint path.
 impl Canvas {
     pub(crate) fn elastic(&self, r: Rect, pose: Pose, paint: impl FnOnce()) {
-        if pose.edge.length_sq() + pose.delta.length_sq() < 0.0001 && pose.hover <= 0.005 {
+        let deform = pose.edge.length_sq() + pose.delta.length_sq() >= 0.0001;
+        if !deform && pose.glint.strength <= 0.01 {
             paint();
             return;
         }
@@ -434,7 +435,7 @@ impl Canvas {
             for p in vertices.iter_mut() {
                 *p = map(*p);
             }
-            if closed && pose.hover > 0.01 && vertices.len() > 5 {
+            if closed && pose.glint.strength > 0.01 && vertices.len() >= 3 {
                 let b = Rect::from_points(vertices);
                 if b.width() > 1.36 * half.x && b.height() > 1.25 * half.y {
                     outline.clone_from(vertices);
@@ -462,7 +463,9 @@ impl Canvas {
                         let bounds = epaint::RoundedRect::new(b.rect, b.corner_radius).shrink(inset);
                         epaint::tessellator::path::rounded_rectangle(&mut path, bounds);
                         edge(&mut path, &mut outline, true);
-                        s.shape = Shape::convex_polygon(path, b.fill, b.stroke);
+                        if deform {
+                            s.shape = Shape::convex_polygon(path, b.fill, b.stroke);
+                        }
                     }
                     Shape::Circle(b) if b.radius > half.min_elem() * 0.46 => {
                         let count = (b.radius * 1.3).clamp(28., 175.) as usize;
@@ -470,7 +473,9 @@ impl Canvas {
                             .map(|i| b.center + Vec2::angled(TAU * i as f32 / count as f32) * b.radius)
                             .collect();
                         edge(&mut points, &mut outline, true);
-                        s.shape = Shape::convex_polygon(points, b.fill, b.stroke);
+                        if deform {
+                            s.shape = Shape::convex_polygon(points, b.fill, b.stroke);
+                        }
                     }
                     Shape::Circle(b) => b.center = map(b.center),
                     _ => {}
@@ -498,14 +503,29 @@ impl Canvas {
             self.p.add(dent);
         }
         if !outline.is_empty() {
-            let focus = map(r.center() + pose.glint * half);
-            let glow = pose.hover.min(1.) * if pose.cancelled { 0.24 } else { 1. };
-            self.bevel(&outline, focus, glow, half.min_elem() / self.k);
+            let light = Glint { pos: map(r.clamp(pose.glint.pos)), ..pose.glint };
+            self.bevel(&outline, light, half.min_elem() / self.k);
         }
     }
 
+    /// Fixed contours, e.g. the shared rim around the two route options.
+    /// Draw on the local painter so scrolled or occluded content stays clipped.
+    pub(crate) fn rim(&self, r: Rect, radius: f32, light: Glint) {
+        if light.strength <= 0.01 {
+            return;
+        }
+        let mut path = Vec::new();
+        let bounds = epaint::RoundedRect::new(r, radius * self.k);
+        epaint::tessellator::path::rounded_rectangle(&mut path, bounds);
+        self.bevel(&path, light, r.size().min_elem() * 0.5 / self.k);
+    }
+
     /// Find a continuous glint on the actual bevel, including the oblique cut.
-    fn bevel(&self, path: &[Pos2], focus: Pos2, amount: f32, radius: f32) {
+    pub(crate) fn bevel(&self, path: &[Pos2], light: Glint, radius: f32) {
+        let Glint { pos: focus, strength: amount } = light;
+        if amount <= 0.01 {
+            return;
+        }
         let segments = path.iter().copied().zip(path.iter().copied().cycle().skip(1));
         let (mut center, mut nearest, mut perimeter) = (0., f32::INFINITY, 0.);
         for (a, b) in segments.clone() {
@@ -519,6 +539,20 @@ impl Canvas {
             perimeter += span.length();
         }
         let half = radius.clamp(9., 37.) * self.k;
+        // Preserve the bright core at fractional DPI and a little contrast on
+        // yellow or near-white faces. The light never paints a full outline.
+        let width = self.k.max(1. / self.p.ctx().pixels_per_point());
+        let profile = [
+            (-2.25, BLACK, 0.),
+            (-1.18, BLACK, 0.21),
+            (-0.78, PURE, 0.28),
+            (-0.28, PURE, 0.94),
+            (0.28, PURE, 0.94),
+            (0.78, PURE, 0.28),
+            (1.18, BLACK, 0.21),
+            (2.25, BLACK, 0.),
+        ];
+        let stride = profile.len() as u32;
         let mut at = 0.;
         let mut light = Mesh::default();
         for (a, b) in segments {
@@ -531,19 +565,19 @@ impl Canvas {
                     continue;
                 }
                 let n = ((hi - lo) / (half * 0.13)).ceil() as usize;
-                let normal = (b - a).normalized().rot90() * self.k;
+                let normal = (b - a).normalized().rot90() * width;
                 for i in 0..=n {
                     let s = lerp(lo..=hi, i as f32 / n as f32);
                     let energy = (1. - ((s - x) / half).powi(2)).max(0.).powi(2) * amount;
                     let p = a.lerp(b, (s - at) / len);
                     let index = light.vertices.len() as u32;
-                    for (dy, gain) in [(-2.2, 0.), (-0.74, 0.18), (0., 0.87), (0.74, 0.18), (2.2, 0.)] {
-                        light.colored_vertex(p + normal * dy, alpha(PURE, gain * energy));
+                    for (dy, ink, gain) in profile {
+                        light.colored_vertex(p + normal * dy, alpha(ink, gain * energy));
                     }
                     if i > 0 {
-                        for j in index..index + 4 {
-                            light.add_triangle(j - 5, j - 4, j);
-                            light.add_triangle(j, j - 4, j + 1);
+                        for j in index..index + stride - 1 {
+                            light.add_triangle(j - stride, j + 1 - stride, j);
+                            light.add_triangle(j, j + 1 - stride, j + 1);
                         }
                     }
                 }

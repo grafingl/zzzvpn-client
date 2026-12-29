@@ -477,6 +477,11 @@ impl Window {
         for (i, a) in s.arms.into_iter().enumerate() {
             surface::plate(&d, s, a, idle.currents[i]);
         }
+        // Both targets share one continuous lip. Leave the inlet, core and
+        // particles above it and independent of the pointer.
+        let [left, right] = hits.each_ref().map(|t| t.pose.glint);
+        let light = if right.strength > left.strength { right } else { left };
+        layout.rim(track.shrink(0.8 * layout.k), HEIGHT * 0.5 + 0.8, light);
         surface::inlet(&d, s, &idle, 0);
         surface::inlet(&d, s, &idle, 1);
         surface::dust(&d, s, &idle, surface::Layer::Back);

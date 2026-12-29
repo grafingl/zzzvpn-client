@@ -349,6 +349,12 @@ impl Window {
         );
         let x = (r.right() - d.o.x) / d.k + 19.;
         d.arrow_head(x, y + 1.6, 12.4, if hit.over() { if c.light { BLACK } else { YELLOW } } else { c.text });
+        if hit.pose.glint.strength > 0.01 {
+            let mut bounds = r.expand2(vec2(10., 6.) * d.k);
+            bounds.max.x = d.xy(x + 14., y).x;
+            d.border(bounds, 16., 1., alpha(c.text, 0.14 * hit.pose.glint.strength));
+            d.rim(bounds.shrink(0.5 * d.k), 15.5, hit.pose.glint);
+        }
         if error {
             self.tooltip(&hit, "Подробнее об ошибке");
         }
@@ -386,7 +392,7 @@ impl Window {
         let fill = if t.over() { c.raised } else { c.plate };
         t.panel(d, r, 20., fill.lerp_to_gamma(color, wave * 0.10), 2.45, 0.95);
         if wave > 0.001 {
-            d.elastic(r, Pose { hover: 0., ..t.pose }, || {
+            d.elastic(r, Pose { glint: Default::default(), ..t.pose }, || {
                 d.border(r.shrink(d.k * 1.25), 19., 2., alpha(color, wave * 0.84));
             });
         }

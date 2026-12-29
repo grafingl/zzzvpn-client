@@ -27,3 +27,16 @@ keyup space
 wait 250
 shot reopened
 wait 380
+key tab
+keyup tab
+wait 260
+shot focus-tun
+key tab
+keyup tab
+wait 280
+shot focus-proxy
+key enter
+keyup enter
+wait 510
+shot selected-proxy
+wait 320

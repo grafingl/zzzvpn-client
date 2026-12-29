@@ -437,6 +437,13 @@ struct Body {
     seen: u64,
     skin: Skin,
 }
+/// The painted face may cover only part of a clickable row, or span
+/// multiple targets. Keep the reflection in the same points as the painter.
+#[derive(Default, Clone, Copy, Debug)]
+pub(crate) struct Glint {
+    pub pos: Pos2,
+    pub strength: f32,
+}
 #[derive(Default, Clone, Copy)]
 pub struct Pose {
     pub delta: Vec2,
@@ -451,7 +458,7 @@ pub struct Pose {
     pub(crate) edge: Vec2,
     pub(crate) pull: Vec2,
     pub(crate) icon: Vec2,
-    pub(crate) glint: Vec2,
+    pub(crate) glint: Glint,
     pub(crate) cancelled: bool,
     pub(crate) held: bool,
     pub(crate) tap: bool,
@@ -591,13 +598,18 @@ impl World {
         pose.cancelled = cancelled;
         pose.held = down;
         pose.tap = tapped;
-        let b = &mut self.bodies.get_mut(&id).unwrap().skin;
+        let body = self.bodies.get_mut(&id).unwrap();
+        let b = &mut body.skin;
         // The conventional all-over lift is replaced by local pressure.
         pose.delta.y -= 3.8 * pose.press - 2.6 * pose.hover;
         if !s.motion() || self.grip.cancelled {
             *b = Skin::default();
             pose.press = 0.;
             pose.hover = 0.;
+            // A static highlight does not move the material or start a spring.
+            if !cancelled && let Some(pos) = hit.over {
+                pose.glint = Glint { pos, strength: 1. };
+            }
             return pose;
         }
         let heavy = matches!(kind, Kind::Power);
@@ -639,9 +651,14 @@ impl World {
         let target = b.pull.step(pull, self.dt, if down { freq } else { freq * 0.64 }, if down { 0.88 } else { 0.575 });
         b.dragging = dragging || b.dragging && b.pull.active();
         let local = if b.dragging || down { b.anchor } else { pointer.unwrap_or(b.anchor) };
-        let g = b.glint.step(local, self.dt, 39., 0.89);
+        // Enter at the pointer, not at the middle of a long row. Once inside
+        // the same spring follows the mouse and settles after a release.
+        let g = b.glint.step(local, if pose.entered && !b.dragging { -1. } else { self.dt }, 39., 0.89);
         pose.anchor = if b.dragging || down { b.anchor } else { g };
-        pose.glint = g;
+        pose.glint = Glint {
+            pos: r.center() + g * r.size() * 0.5,
+            strength: body.hover.x.clamp(0., 1.) * if cancelled { 0.24 } else { 1. },
+        };
         let depth = (reach / 7.).min(1.);
         let lift = vec2(0.56 * g.x, -1.32 + g.y * 0.38) * pose.hover;
         let indent = vec2(-0.88 * b.anchor.x, 2.65 - b.anchor.y * 0.92) * pose.press;
@@ -699,6 +716,59 @@ mod tests {
         };
         w.control(Id::unique("surface"), Kind::Card, hit.rect, hit, settings)
     }
+    #[test]
+    fn glint_starts_at_the_pointer_tracks_it_and_fades_without_a_click() {
+        let settings = Settings::default();
+        for hz in [30, 60, 144] {
+            let mut world = World::default();
+            let rect = Rect::from_min_size(pos2(675., 192.), vec2(170., 36.));
+            let dt = 1. / hz as f32;
+            let mut frame = |over| {
+                world.begin(dt, Forces::default(), &settings);
+                let hit = Contact { rect, over, scale: 0.925, owns_press: false, clicked: false };
+                world.control(Id::unique("option"), Kind::Toggle, rect, hit, &settings)
+            };
+            let first = pos2(710., 201.);
+            let last = pos2(796., 220.);
+            let enter = frame(Some(first));
+            assert!(enter.entered && enter.glint.pos.distance(first) < 0.01);
+            let mut moved = frame(Some(last));
+            assert!(moved.glint.pos.x > first.x && moved.glint.pos.x < last.x);
+            for _ in 0..hz / 2 {
+                moved = frame(Some(last));
+            }
+            assert!(moved.glint.pos.distance(last) < 0.1 && moved.glint.strength > 0.99);
+            assert!(!moved.tap && !moved.held && moved.press == 0.);
+            for _ in 0..hz {
+                frame(None);
+            }
+            assert_eq!(frame(None).glint.strength, 0.);
+        }
+    }
+
+    #[test]
+    fn static_pointer_feedback_stops_immediately_on_exit_or_focus_loss() {
+        for settings in
+            [Settings { reduced: true, ..Default::default() }, Settings { physics: false, ..Default::default() }]
+        {
+            let mut world = World::default();
+            let rect = Rect::from_min_size(pos2(32., 40.), vec2(350., 38.));
+            let pos = pos2(65., 53.);
+            let mut frame = |over, focused| {
+                world.begin(0.016, Forces::default(), &settings);
+                world.grip.sample(&[], focused, false, 0.016);
+                let hit = Contact { rect, over, scale: 1., owns_press: false, clicked: false };
+                world.control(Id::unique("static"), Kind::Card, rect, hit, &settings)
+            };
+            let on = frame(Some(pos), true);
+            assert_eq!((on.glint.pos, on.glint.strength), (pos, 1.));
+            assert_eq!((on.edge, on.delta, on.scale()), (Vec2::ZERO, Vec2::ZERO, 1.));
+            assert_eq!(frame(None, true).glint.strength, 0.);
+            assert_eq!(frame(Some(pos), false).glint.strength, 0.);
+            assert!(!world.active);
+        }
+    }
+
     #[test]
     fn drag_is_bounded_at_the_near_edge_and_cannot_turn_back_into_a_click() {
         for hz in [30, 60, 144] {

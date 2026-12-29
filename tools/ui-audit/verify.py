@@ -42,6 +42,9 @@ def verify(case, folder):
             assert not any(token in picture(name) for token in [b"example.invalid", b"fixture@"])
 
     stem = case.stem
+    if stem in {"profile-hover", "hover-controls"}:
+        import verify_hover
+        verify_hover.verify(stem, folder, state, controls)
     if stem in {"black-hole-idle", "black-hole-pause", "black-hole-dpi"}:
         import verify_idle
         verify_idle.verify(stem, folder, states, state)
@@ -607,6 +610,15 @@ def verify(case, folder):
             requires(key,"TUN","Прокси","Kill Switch")
         state("closed","section=None","modal=None")
         assert "TUN" not in labels("closed")
+        from PIL import Image
+        for key, x in (("focus-tun", 131), ("focus-proxy", 315), ("selected-proxy", 315)):
+            state(key, "mode=Proxy" if key == "selected-proxy" else "mode=Tun")
+            # The track must not cover the orange focus ring of either half.
+            frame = Image.open(folder / f"{key}.png").convert("RGB")
+            for y in (215, 255):
+                band = frame.crop((x - 60, y - 3, x + 60, y + 3))
+                pixels = (band.getpixel((i, j)) for i in range(band.width) for j in range(band.height))
+                assert sum(r > 210 and 75 < g < 185 and b < 70 for r, g, b in pixels) > 90, key
     if stem == "settings-actions":
         for key in ("protection","cancelled"):
             state(key,"section=Some(Connection)","modal=None")

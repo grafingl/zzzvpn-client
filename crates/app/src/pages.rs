@@ -7,6 +7,7 @@ use crate::{
     scene::Fold,
     theme::*,
     visual::Face,
+    widgets::Touch,
     window::{Page, Popup, Window},
 };
 use eframe::egui::*;
@@ -304,12 +305,20 @@ impl Window {
         let width = 376.;
         let c = d.c;
         d.word(0., 13., "Режим работы", 14.6 * d.font, 300., c.muted, LC, Face::Caption);
-        d.panel(d.rect(0., 34., width, 46.), 23., c.plate, 2., 1.6);
-        for (i, (value, label)) in [(Mode::Tun, "TUN"), (Mode::Proxy, "Прокси")].into_iter().enumerate() {
+        let options = [(Mode::Tun, "TUN"), (Mode::Proxy, "Прокси")];
+        let hits = [0, 1].map(|i| {
+            let (value, label) = options[i];
+            let r = d.rect(4. + i as f32 * 184., 38., 184., 38.);
+            let hit = self.segment_hit(ui, d, ("mode", i), r, label);
+            hit.res.widget_info(|| WidgetInfo::selected(Role::RadioButton, hit.res.enabled(), value == mode, label));
+            hit
+        });
+        let index = usize::from(mode == Mode::Proxy);
+        Touch::track(&hits, index, d, d.rect(0., 34., width, 46.), c.plate, 2., 1.6);
+        for (i, (value, label)) in options.into_iter().enumerate() {
             let x = 4. + i as f32 * 184.;
-            let t = self.hit(ui, d, ("mode", i), d.rect(x, 38., 184., 38.), Kind::Toggle, label);
+            let t = &hits[i];
             let active = value == mode;
-            t.res.widget_info(|| WidgetInfo::selected(Role::RadioButton, t.res.enabled(), active, label));
             if active {
                 let r = d.rect(x, 38., 185., 37.5);
                 d.elastic(r, t.pose, || d.fin(r, i == 1, YELLOW, 1.4, true));

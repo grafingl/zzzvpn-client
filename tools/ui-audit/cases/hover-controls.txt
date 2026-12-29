@@ -1,0 +1,64 @@
+size 448 926
+wait 560
+background 0
+disc-still
+move 2 2
+wait 640
+shot rest
+move 113 468
+wait 320
+shot ordinary
+move 352 468
+wait 320
+shot double
+move 158 860
+wait 300
+shot nav
+click Режим соединения
+move 2 2
+wait 425
+hover Выбрать Прокси
+wait 320
+shot quick-proxy
+esc
+wait 480
+click Kill Switch ·
+move 2 2
+wait 425
+hover Выбрать Вкл.
+wait 320
+shot quick-kill
+esc
+wait 480
+page 1
+move 2 2
+wait 640
+shot list
+move 219 375
+wait 320
+shot row
+move 359 311
+wait 310
+shot star
+page 3
+move 2 2
+wait 580
+click Прокси
+move 2 2
+wait 640
+shot proxy
+hover TUN
+wait 330
+shot tun
+move 2 2
+zoom 2
+wait 610
+size 448 926
+wait 620
+hover TUN
+wait 320
+shot tun-200
+hover Прокси
+wait 320
+shot proxy-200
+wait 310

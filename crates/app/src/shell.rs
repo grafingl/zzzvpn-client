@@ -145,14 +145,15 @@ impl Window {
         let d = &aligned;
         let width = screen.width() / d.k;
         let logo = self.hit(ui, d, "wordmark", d.rect(16., 5., 136., 45.), Kind::Sticker, "ZZZvpn · На главную");
-        logo.content(d).wordmark(85., 28.5, 0.85 * logo.pose.scale(), logo.pose.angle);
+        let outline = logo.content(d).wordmark(85., 28.5, 0.85 * logo.pose.scale(), logo.pose.angle);
+        d.bevel(&outline, logo.pose.glint, 14.);
         if logo.clicked() {
             self.navigate(Page::Home);
         }
         #[cfg(feature = "demo-only")]
         {
             let tag = self.hit(ui, d, "audit-tag", d.rect(155., 10., 66., 36.), Kind::Nav, "Сценарии проверки");
-            d.test_badge(188., 27.9, tag.over());
+            d.elastic(d.rect(156., 16.5, 64., 22.8), tag.pose, || d.test_badge(188., 27.9, tag.over()));
             if tag.clicked() {
                 self.open(Popup::Demo);
             }
@@ -232,6 +233,15 @@ impl Window {
             t
         });
         let r = d.rect(at - 38. - landing * 1.35, 58.7 + landing * 1.8, 73. + landing * 2.7, 39. - landing * 1.65);
+        // Give the unselected icon the same cut edge while it is under
+        // the cursor. The moving yellow selection always passes in front.
+        for (i, tab) in tabs.iter().enumerate() {
+            if i != self.target as usize && tab.pose.glint.strength > 0.01 {
+                let face = d.rect(slot(i as f32) - 38., 58.7, 73., 39.);
+                let tint = alpha(c.raised, tab.pose.glint.strength * 0.82);
+                d.elastic(face, tab.pose, || d.fin(face, false, tint, 0., false));
+            }
+        }
         let active = &tabs[self.target as usize];
         let echo = self.world.recoil(r);
         let r = r.translate(echo * d.k);

@@ -67,8 +67,28 @@ impl Touch {
     pub fn clicked(&self) -> bool {
         self.res.clicked() && !(self.pose.cancelled && self.res.clicked_by(PointerButton::Primary))
     }
+    fn focus_ring(&self, d: &Canvas) {
+        if self.res.has_focus() && !self.res.hovered() {
+            d.border(self.res.rect.expand(d.k * 2.), 12., 2., ORANGE);
+        }
+    }
+    /// Both targets must exist before painting their common background.
+    /// Draw keyboard focus over it, just behind the selected chip.
+    pub(crate) fn track(hits: &[Self; 2], selected: usize, d: &Canvas, r: Rect, fill: Ink, stroke: f32, depth: f32) {
+        let inactive = &hits[1 - selected];
+        let base = if inactive.over() { d.c.raised } else { fill };
+        inactive.panel(d, r, r.height() * 0.5 / d.k, base, stroke, depth);
+        for hit in hits {
+            hit.focus_ring(d);
+        }
+    }
     pub(crate) fn panel(&self, d: &Canvas, r: Rect, radius: f32, fill: Ink, weight: f32, depth: f32) {
-        d.elastic(r, self.pose, || d.panel(r, radius, fill, weight, depth));
+        // The entire row can operate a small switch, and two radio options
+        // can share one track. Project the pressure onto its actual face.
+        let mut pose = self.pose;
+        let at = self.res.rect.center() + pose.anchor * self.res.rect.size() * 0.5;
+        pose.anchor = (r.clamp(at) - r.center()) * 2. / r.size().max(Vec2::splat(1.));
+        d.elastic(r, pose, || d.panel(r, radius, fill, weight, depth));
     }
     pub(crate) fn content(&self, d: &Canvas) -> Canvas {
         let offset = self.pose.content();
@@ -95,7 +115,19 @@ impl Window {
         kind: Kind,
         label: &str,
     ) -> Touch {
-        self.touch(ui, d, key, r, kind, label, true)
+        let t = self.touch(ui, d, key, r, kind, label, true);
+        t.focus_ring(d);
+        t
+    }
+    pub(crate) fn segment_hit(
+        &mut self,
+        ui: &Ui,
+        d: &Canvas,
+        key: impl Hash + std::fmt::Debug,
+        r: Rect,
+        label: &str,
+    ) -> Touch {
+        self.touch(ui, d, key, r, Kind::Toggle, label, true)
     }
     pub(crate) fn power_hit(&mut self, ui: &Ui, d: &Canvas, r: Rect, label: &str, active: bool) -> Touch {
         self.touch(ui, d, "power", r, Kind::Power, label, active && ui.is_enabled())
@@ -135,8 +167,11 @@ impl Window {
             clicked: res.clicked(),
             owns_press: res.enabled() && (res.is_pointer_button_down_on() || res.clicked_by(PointerButton::Primary)),
         };
-        let pose =
+        let mut pose =
             if active { self.world.control(id, kind, view, hit, &self.settings) } else { self.world.passive_power(id) };
+        if !res.enabled() {
+            pose.glint = Default::default();
+        }
         if pose.entered && self.settings.hover {
             self.audio.play(Cue::Hover);
         }
@@ -147,9 +182,6 @@ impl Window {
             self.audio.play(Cue::Up);
         }
         let rect = r.translate(pose.content() * d.k);
-        if res.has_focus() && !res.hovered() && !matches!(kind, Kind::Power) {
-            d.border(r.expand(d.k * 2.), 12., 2., ORANGE);
-        }
         let t = Touch { res, pose, rect };
         #[cfg(feature = "ui-audit")]
         {

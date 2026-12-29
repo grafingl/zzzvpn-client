@@ -6,7 +6,7 @@ use crate::{
     groups::{Block, Hop, insertion},
     home::place,
     order::ListMode,
-    physics::Kind,
+    physics::{Glint, Kind},
     scene::Fold,
     theme::*,
     visual::Face,
@@ -190,7 +190,8 @@ impl Window {
         if fill || tag {
             t.panel(d, rect, 14., if fill || t.over() { YELLOW } else { d.c.plate }, 1.95, 1.8);
         } else if t.over() || detail {
-            d.elastic(rect, t.pose, || d.coin(pt.x, pt.y, 14., t.over()));
+            let face = Rect::from_center_size(rect.center(), Vec2::splat(28. * d.k));
+            d.elastic(face, t.pose, || d.coin(pt.x, pt.y, 14., t.over()));
         }
         let size = if fill {
             20.5
@@ -602,6 +603,9 @@ impl Window {
             if grip.hovered() || grip.has_focus() {
                 self.tip = Some((r, label.into()));
                 d.border(r, 7., 1.4, ORANGE);
+                if let Some(pos) = grip.hover_pos() {
+                    d.rim(r.shrink(0.7 * d.k), 6.3, Glint { pos, strength: 1. });
+                }
             }
             if grip.drag_started() {
                 self.directory.drag = Some(key);
