@@ -1,0 +1,180 @@
+//! Exercises the shipped parser, readback and proxy on loopback only. No
+//! installed service, WFP transaction, real DNS, system proxy or TUN adapter.
+use super::*;
+use std::io::Read;
+use std::net::UdpSocket;
+use std::sync::atomic::{AtomicBool, Ordering};
+use zzzvpn_core::ipc::KillSwitch;
+use zzzvpn_core::routing::{self, Bundle, Databases, Format, Policy};
+
+const POLICY: Policy = Policy { kill_switch: KillSwitch::Routed, allow_lan: true };
+
+fn engine() -> PathBuf {
+    let path = PathBuf::from(std::env::var_os("MIHOMO").expect("MIHOMO")).canonicalize().unwrap();
+    verify(&path).unwrap();
+    path
+}
+fn synthetic(ip: &str) -> Plan {
+    let raw = json!({
+        "Name":"offline", "GlobalProxy":false,"RouteOrder":"block-proxy-direct",
+        "DirectIp":[format!("{ip}/32"),"127.0.0.3/32","127.0.0.4/32"],
+        "ProxyIp":["127.0.0.3/32"],"BlockIp":["127.0.0.4/32"],
+        "DirectSites":["full:allow.test","full:blocked.test","full:vpn.test"],
+        "BlockSites":["full:blocked.test"], "ProxySites":["full:vpn.test"]
+    });
+    let (format, model) = routing::decode(&raw.to_string(), Format::Incy).unwrap();
+    Plan::compile(&Bundle { format, model, variant: "local".into(), data: Databases::new(&[], &[]).unwrap() }, POLICY)
+        .unwrap()
+}
+
+fn run_origin(listener: TcpListener, done: Arc<AtomicBool>) -> thread::JoinHandle<usize> {
+    thread::spawn(move || {
+        let mut count = 0;
+        listener.set_nonblocking(true).unwrap();
+        while !done.load(Ordering::Acquire) {
+            if let Ok((mut client, _)) = listener.accept() {
+                count += 1;
+                client.set_nonblocking(false).unwrap();
+                client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                let mut buf = [0; 4096];
+                if client.read(&mut buf).is_ok() {
+                    let _ = client.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nOK");
+                }
+            } else {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        count
+    })
+}
+
+fn local_dns(socket: UdpSocket, done: Arc<AtomicBool>) -> thread::JoinHandle<Vec<String>> {
+    thread::spawn(move || {
+        socket.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let mut buf = [0; 4096];
+        let mut names = vec![];
+        while !done.load(Ordering::Acquire) {
+            let Ok((n, peer)) = socket.recv_from(&mut buf) else { continue };
+            let mut end = 12;
+            let mut labels = vec![];
+            while end < n && buf[end] != 0 {
+                let size = buf[end] as usize;
+                if size > 63 || end + 1 + size > n {
+                    break;
+                }
+                labels.push(String::from_utf8_lossy(&buf[end + 1..end + 1 + size]).into_owned());
+                end += 1 + size;
+            }
+            if end + 5 > n || buf[end] != 0 {
+                continue;
+            }
+            names.push(labels.join("."));
+            let v4 = buf[end + 1..end + 3] == [0, 1];
+            let mut reply = buf[..end + 5].to_vec();
+            reply[2..12].copy_from_slice(&[0x81, 0x80, 0, 1, 0, u8::from(v4), 0, 0, 0, 0]);
+            if v4 {
+                reply.extend([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 30, 0, 4, 127, 0, 0, 1]);
+            }
+            socket.send_to(&reply, peer).unwrap();
+        }
+        names
+    })
+}
+
+#[test]
+#[ignore = "set MIHOMO to the pinned Windows binary and run serially"]
+fn disconnected_permits_only_explicit_ips_and_names() {
+    let exe = engine();
+    let plan = synthetic("127.0.0.1");
+    let endpoints = free_endpoints().unwrap();
+    let mut cfg = plan.direct_only(Mode::Proxy, &endpoints).unwrap();
+    let dns = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    cfg["dns"]["direct-nameserver"] = json!([format!("udp://{}#DIRECT", dns.local_addr().unwrap())]);
+    let mut core = Core::spawn(&exe, &cfg.to_string(), endpoints).unwrap();
+    core.running = cfg;
+    core.wait_ready(&|| false).unwrap();
+    core.confirm_current().unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let names = local_dns(dns, done.clone());
+    let mut servers = vec![];
+    let mut probes = vec![];
+    for addr in ["127.0.0.1", "127.0.0.2", "127.0.0.3", "127.0.0.4"] {
+        let listener = TcpListener::bind((addr, 0)).unwrap();
+        probes.push((addr, listener.local_addr().unwrap().port()));
+        servers.push(run_origin(listener, done.clone()));
+    }
+    let port = probes[0].1;
+    for name in ["allow.test", "blocked.test", "vpn.test", "other.test"] {
+        probes.push((name, port));
+    }
+    let run = |port| {
+        let mut ok = vec![];
+        for &(host, dest) in &probes {
+            let agent = http::plain_agent(Some(port), Duration::from_secs(4));
+            if http::get(&agent, &format!("http://{host}:{dest}/"), "").is_some_and(|r| r.body == "OK") {
+                ok.push(host);
+            }
+        }
+        ok
+    };
+    let ok = run(core.proxy_port());
+    // Replacing a profile with one of identical size must close old paths
+    // and switch to the new destinations, even when provider names match.
+    let mut next = synthetic("127.0.0.2").direct_only(Mode::Proxy, &core.endpoints).unwrap();
+    next["dns"]["direct-nameserver"] = core.running["dns"]["direct-nameserver"].clone();
+    let result = core.replace(next);
+    let after = run(core.proxy_port());
+    done.store(true, Ordering::Release);
+    core.stop();
+    let hits = servers.into_iter().map(|h| h.join().unwrap()).collect::<Vec<_>>();
+    let names = names.join().unwrap();
+    assert_eq!(ok, ["127.0.0.1", "allow.test"], "dns={names:?}, hits={hits:?}");
+    result.unwrap();
+    assert_eq!(after, ["127.0.0.2", "allow.test"]);
+    assert_eq!(hits, [3, 1, 0, 0]);
+    assert!(!names.is_empty() && names.iter().all(|n| n == "allow.test"), "dns={names:?}");
+}
+
+#[test]
+#[ignore = "set MIHOMO to the pinned Windows binary and run serially"]
+fn real_profiles_confirm_offline_checking_and_connected() {
+    let exe = engine();
+    let server = zzzvpn_core::link::parse("ss://YWVzLTI1Ni1nY206cGFzcw@127.0.0.1:1/#local").unwrap();
+    let route = Route::single(server);
+    let endpoints = free_endpoints().unwrap();
+    let base = config::build_route(&route, Mode::Proxy, &endpoints, true);
+    let mut core = Core::spawn(&exe, &base.to_string(), endpoints).unwrap();
+    core.wait_ready(&|| false).unwrap();
+    core.base = base.clone();
+    core.running = base.clone();
+    for dir in ["INCY", "HAPP"] {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/routing").join(dir);
+        for name in ["DEFAULT", "WHITELIST", "JSONSUB"] {
+            let input = fs::read_to_string(root.join(format!("{name}.JSON"))).unwrap();
+            let it = routing::load_with(&input, None, |url, _| {
+                let leaf = url.rsplit('/').next().unwrap();
+                if !matches!(leaf, "geosite.dat" | "geoip.dat") {
+                    return Err("unexpected file".into());
+                }
+                Ok(fs::read(root.join(leaf)).unwrap())
+            })
+            .unwrap();
+            let plan = Plan::compile(&it.bundle, POLICY).unwrap();
+            println!("{dir} {name} {:?}", plan.counts());
+            if plan.explicit_direct() {
+                let cfg = plan.direct_only(Mode::Proxy, &core.endpoints).unwrap();
+                core.replace(cfg).unwrap();
+                core.confirm_current().unwrap();
+                let mut checking = base.clone();
+                plan.apply_routed(&mut checking, &route, true).unwrap();
+                core.replace(checking).unwrap();
+                core.confirm_current().unwrap();
+            }
+            core.set_plan(&route, Some(&plan), true).unwrap();
+            core.confirm_current().unwrap();
+            core.set_plan(&route, None, true).unwrap();
+            core.confirm_current().unwrap();
+        }
+    }
+    core.stop();
+}

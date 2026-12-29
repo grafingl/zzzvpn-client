@@ -72,7 +72,15 @@ pub fn build_route(route: &Route, mode: Mode, endpoints: &Endpoints, lan: bool) 
         }
     }
     proxies.push(outbound);
+    base(mode, endpoints, lan, dns, json!(proxies))
+}
 
+/// A disconnected guard has no VPN credentials, server selection or catalog.
+pub(crate) fn isolated(mode: Mode, endpoints: &Endpoints) -> Value {
+    base(mode, endpoints, false, dns(false), json!([]))
+}
+
+fn base(mode: Mode, endpoints: &Endpoints, lan: bool, dns: Value, proxies: Value) -> Value {
     json!({
         "mixed-port": endpoints.proxy_port,
         "allow-lan": false,

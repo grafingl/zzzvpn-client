@@ -63,6 +63,7 @@ impl Core {
         endpoint: Option<&crate::bootstrap::Endpoint>,
         plan: Option<&Plan>,
         catalog: &Catalog,
+        routed: bool,
     ) -> Result<(Self, Option<crate::leak_guard::LeakGuard>), Failure> {
         let exe = executable().map_err(|_| Failure::DamagedInstallation)?;
         verify(&exe).map_err(|_| Failure::DamagedInstallation)?;
@@ -79,11 +80,27 @@ impl Core {
         catalog.attach(&mut config);
         let mut applied = config.clone();
         if let Some(plan) = plan {
-            plan.apply(&mut applied, route).map_err(|_| Failure::Routing)?;
+            if routed {
+                plan.apply_routed(&mut applied, route, plan.explicit_direct())
+            } else {
+                plan.apply(&mut applied, route)
+            }
+            .map_err(|_| Failure::Routing)?;
         }
         let mut core = Self::spawn(&exe, &applied.to_string(), endpoints).map_err(|_| Failure::CoreNotStarted)?;
         core.base = config;
         core.running = applied;
+        Ok((core, gate))
+    }
+
+    pub fn direct_only(mode: Mode, plan: &Plan) -> Result<(Self, crate::leak_guard::LeakGuard), Failure> {
+        let exe = executable().map_err(|_| Failure::DamagedInstallation)?;
+        verify(&exe).map_err(|_| Failure::DamagedInstallation)?;
+        let endpoints = free_endpoints().map_err(|_| Failure::CoreNotStarted)?;
+        let config = plan.direct_only(mode, &endpoints).map_err(|_| Failure::Routing)?;
+        let gate = crate::leak_guard::LeakGuard::gate(endpoints.proxy_port).map_err(|_| Failure::LeakProtection)?;
+        let mut core = Self::spawn(&exe, &config.to_string(), endpoints).map_err(|_| Failure::CoreNotStarted)?;
+        core.running = config;
         Ok((core, gate))
     }
 
@@ -184,10 +201,11 @@ impl Core {
         Ok(())
     }
 
-    pub fn set_plan(&mut self, route: &Route, plan: Option<&Plan>) -> Result<(), Failure> {
+    pub fn set_plan(&mut self, route: &Route, plan: Option<&Plan>, routed: bool) -> Result<(), Failure> {
         let mut config = self.base.clone();
         if let Some(plan) = plan {
-            plan.apply(&mut config, route).map_err(|_| Failure::Routing)?;
+            if routed { plan.apply_routed(&mut config, route, false) } else { plan.apply(&mut config, route) }
+                .map_err(|_| Failure::Routing)?;
         }
         self.replace(config)
     }
@@ -390,13 +408,19 @@ fn confirmed_rules(expected: &[Value], actual: &[Value]) -> bool {
             if got["proxy"] != target || got["extra"]["disabled"] == true {
                 return false;
             }
-            if let Some(key) = head.strip_prefix("RULE-SET,") {
-                return got["payload"] == key;
-            }
-            if let Some(host) = head.strip_prefix("DOMAIN,") {
-                return got["payload"] == host;
-            }
-            true
+            // A count and an action alone cannot distinguish an explicit
+            // match from a wildcard. Compare the parsed kind and value too.
+            let (kind, payload) = head.split_once(',').unwrap_or((head, ""));
+            let expected_type = match kind {
+                "MATCH" if head == "MATCH" => "Match",
+                "DOMAIN" => "Domain",
+                "DOMAIN-SUFFIX" => "DomainSuffix",
+                "DOMAIN-REGEX" => "DomainRegex",
+                "IP-CIDR" | "IP-CIDR6" => "IPCIDR",
+                "RULE-SET" => "RuleSet",
+                _ => return false,
+            };
+            got["type"] == expected_type && got["payload"] == payload
         })
 }
 #[derive(Clone)]
@@ -444,10 +468,22 @@ impl ProbeApi {
 #[test]
 fn active_rules_need_full_ordered_readback() {
     let expected = [json!("RULE-SET,zzz-direct,DIRECT"), json!("MATCH,vpn"), json!("MATCH,REJECT")];
-    let actual = [json!({"payload":"zzz-direct","proxy":"DIRECT"}), json!({"proxy":"vpn"}), json!({"proxy":"REJECT"})];
+    let actual = [
+        json!({"type":"RuleSet","payload":"zzz-direct","proxy":"DIRECT"}),
+        json!({"type":"Match","payload":"","proxy":"vpn"}),
+        json!({"type":"Match","payload":"","proxy":"REJECT"}),
+    ];
     assert!(confirmed_rules(&expected, &actual));
     assert!(!confirmed_rules(&expected, &actual[1..]));
+    let mut stale = actual.clone();
+    stale[0]["type"] = json!("Match");
+    assert!(!confirmed_rules(&expected, &stale));
+    stale[0] = json!({"type":"RuleSet","payload":"zzz-direct","proxy":"DIRECT","extra":{"disabled":true}});
+    assert!(!confirmed_rules(&expected, &stale));
     let mut reversed = actual.clone();
     reversed.swap(1, 2);
     assert!(!confirmed_rules(&expected, &reversed));
 }
+
+#[cfg(test)]
+mod routed_tests;

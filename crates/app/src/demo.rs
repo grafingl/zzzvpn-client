@@ -12,7 +12,7 @@ use std::{
 };
 use zzzvpn_core::{
     geo::Exit,
-    ipc::{Phase, Protection, Status},
+    ipc::{KillSwitch, Phase, Status},
     timezone::CurrentZone,
 };
 
@@ -104,7 +104,13 @@ pub fn start(
     let mode = settings.demo_mode;
     let selected = settings.demo_server;
     let lan = settings.demo_lan;
-    let mut protected = settings.demo_protection;
+    let mut protected = if !settings.demo_protection {
+        KillSwitch::Off
+    } else if settings.demo_routed {
+        KillSwitch::Routed
+    } else {
+        KillSwitch::Strict
+    };
     let (tx, rx) = mpsc::channel();
     let mut v = View {
         mode,
@@ -199,7 +205,9 @@ pub fn start(
                         Outcome::Missing
                     } else if a == Some(b) {
                         Outcome::SameNode
-                    } else if protected && (v.status.phase != Phase::Connected || first != Some(a.unwrap_or(b))) {
+                    } else if protected.enabled()
+                        && (v.status.phase != Phase::Connected || first != Some(a.unwrap_or(b)))
+                    {
                         Outcome::Protected
                     } else if id % 17 == 0 {
                         Outcome::Timeout
@@ -218,11 +226,29 @@ pub fn start(
                     simulated = None;
                 }
             }
-            v.status.protection = if protected {
-                if v.status.phase == Phase::Connected { Protection::Guarded } else { Protection::Blocked }
+            let selected = v.routing.enabled.and_then(|id| v.routing.get(id));
+            let connected = v.status.phase == Phase::Connected;
+            let offline_direct = protected == KillSwitch::Routed
+                && matches!(v.status.phase, Phase::Disconnected | Phase::Failed)
+                && selected.is_some_and(|p| p.bundle.model.explicit_direct());
+            if offline_direct {
+                if v.status.direct_access.is_none() {
+                    v.status.direct_access = selected.map(|p| p.stamp());
+                }
             } else {
-                Protection::Off
-            };
+                v.status.direct_access = None;
+            }
+            v.status.direct_mode = offline_direct.then_some(v.mode);
+            v.status.direct_lan = offline_direct.then_some(v.bypass_lan);
+            v.status.active_direct = connected
+                && selected.is_some_and(|s| {
+                    if protected == KillSwitch::Routed {
+                        s.bundle.model.explicit_direct()
+                    } else {
+                        s.bundle.model.has_direct()
+                    }
+                });
+            v.status.protection = protected.confirmed(connected, offline_direct);
             let changed = {
                 let mut out = shared.lock().unwrap_or_else(|e| e.into_inner());
                 if **out != v {
@@ -307,6 +333,7 @@ pub fn start(
                                 .map(|_| ());
                             if result.is_ok() {
                                 v.routing = Arc::new(*next);
+                                v.status.direct_access = None;
                                 if v.status.phase == Phase::Connected {
                                     v.status.active_routing = selection.map(|s| s.stamp());
                                 }
@@ -432,7 +459,7 @@ pub fn start(
                             }
                         }
                         Action::SetProtection(on) => {
-                            if on
+                            if on == KillSwitch::Strict
                                 && v.routing
                                     .enabled
                                     .and_then(|id| v.routing.get(id))
@@ -440,7 +467,7 @@ pub fn start(
                             {
                                 v.notice = Some(Notice {
                                     text:
-                                        "Профиль разрешает прямой трафик. Отключите его перед включением Kill Switch."
+                                        "Сначала отключите профиль с прямыми правилами или выберите «С маршрутизацией»."
                                             .into(),
                                     is_error: true,
                                 });
@@ -524,7 +551,6 @@ pub fn start(
                                 }),
                                 timezone: CurrentZone::default(),
                                 active_auto_zone: Some(v.auto_zone),
-                                active_direct: v.routing.selected().is_some_and(|s| s.bundle.model.has_direct()),
                                 ..Default::default()
                             };
                             since = Instant::now();
@@ -574,9 +600,9 @@ fn policy_and_mode_are_separate_from_confirmation() {
         events.recv_timeout(Duration::from_secs(2)).unwrap();
         crate::controller::read(&view)
     };
-    assert_eq!(next().status.protection, Protection::Off);
-    tx.send(Action::SetProtection(true)).unwrap();
-    assert_eq!(next().status.protection, Protection::Blocked);
+    assert_eq!(next().status.protection, zzzvpn_core::ipc::Protection::Off);
+    tx.send(Action::SetProtection(KillSwitch::Strict)).unwrap();
+    assert_eq!(next().status.protection, zzzvpn_core::ipc::Protection::Blocked);
     tx.send(Action::Toggle).unwrap();
     assert_eq!(next().status.phase, Phase::Connecting);
     for (i, mode) in [Mode::Proxy, Mode::Tun, Mode::Proxy].into_iter().enumerate() {
@@ -585,14 +611,14 @@ fn policy_and_mode_are_separate_from_confirmation() {
         assert_eq!(v.mode, mode);
         assert_eq!(v.mode_epoch, i as u64 + 1);
         assert_eq!(v.status.active_mode, None);
-        assert_eq!(v.status.protection, Protection::Blocked);
+        assert_eq!(v.status.protection, zzzvpn_core::ipc::Protection::Blocked);
     }
     let deadline = Instant::now() + Duration::from_secs(6);
     loop {
         let v = next();
         if v.status.phase == Phase::Connected {
             assert_eq!(v.status.active_mode, Some(Mode::Proxy));
-            assert_eq!(v.status.protection, Protection::Guarded);
+            assert_eq!(v.status.protection, zzzvpn_core::ipc::Protection::Guarded);
             break;
         }
         assert!(Instant::now() < deadline);
@@ -604,9 +630,9 @@ fn policy_and_mode_are_separate_from_confirmation() {
     tx.send(Action::Simulate(Fault::Lost)).unwrap();
     let v = next();
     assert_eq!(v.status.phase, Phase::Failed);
-    assert_eq!(v.status.protection, Protection::Blocked);
-    tx.send(Action::SetProtection(false)).unwrap();
-    assert_eq!(next().status.protection, Protection::Off);
+    assert_eq!(v.status.protection, zzzvpn_core::ipc::Protection::Blocked);
+    tx.send(Action::SetProtection(KillSwitch::Off)).unwrap();
+    assert_eq!(next().status.protection, zzzvpn_core::ipc::Protection::Off);
 }
 
 #[test]

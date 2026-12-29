@@ -443,6 +443,7 @@ impl Window {
             self.settings.demo_mode = v.mode;
             self.settings.demo_lan = v.bypass_lan;
             self.settings.demo_protection = v.status.protection.enabled();
+            self.settings.demo_routed = v.status.protection.mode() == Some(zzzvpn_core::ipc::KillSwitch::Routed);
         }
         let new_error = phase == Phase::Failed && v.status.message.as_ref().is_some_and(|s| *s != self.last_error);
         let visible =

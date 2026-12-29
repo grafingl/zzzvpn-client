@@ -13,7 +13,7 @@ use crate::{
 use eframe::egui::*;
 use zzzvpn_core::{
     config::Mode,
-    ipc::{Phase, Protection},
+    ipc::{KillSwitch, Phase, Protection},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -50,6 +50,33 @@ pub(crate) enum Confirm {
     Reset,
 }
 
+/// A pending choice is not a confirmed policy. Drop stale confirmations if
+/// an elevation request, another session or recovery changed the actual mode.
+#[derive(Clone, Copy)]
+pub(crate) struct PolicyChange {
+    pub from: KillSwitch,
+    pub selected: KillSwitch,
+}
+impl Default for PolicyChange {
+    fn default() -> Self {
+        Self { from: KillSwitch::Off, selected: KillSwitch::Strict }
+    }
+}
+impl PolicyChange {
+    pub fn valid(self, status: Protection, applying: bool) -> bool {
+        !applying && status.mode() == Some(self.from) && self.selected.enabled() && self.selected != self.from
+    }
+    pub fn action(self) -> &'static str {
+        if crate::OFFLINE {
+            "Проверить в демо"
+        } else if self.from.enabled() {
+            "Сменить режим"
+        } else {
+            "Включить защиту"
+        }
+    }
+}
+
 /// The status strip and the inline settings panel present the same warning.
 /// Measure the actual lines before expanding the popover at any font scale.
 pub(crate) struct ProtectionNotice {
@@ -57,18 +84,17 @@ pub(crate) struct ProtectionNotice {
     pub height: f32,
 }
 impl ProtectionNotice {
-    pub const ACTION: &'static str =
-        if crate::OFFLINE { "Проверить в демо" } else { "Включить блокировку" };
-
-    pub fn new(d: &Canvas, width: f32) -> Self {
+    pub fn new(d: &Canvas, width: f32, mode: KillSwitch) -> Self {
+        let detail = if mode == KillSwitch::Routed {
+            "Без VPN работают только правила «Напрямую», пока запущен ZZZvpn. При выходе доступ закрывается."
+        } else {
+            "Без VPN интернет и LAN заблокированы. Профили с прямыми правилами недоступны."
+        };
         let mut height = 0.;
         let mut rows = Vec::new();
         for (text, size, color) in [
-            (
-                "Блокировка действует на весь компьютер даже после выхода и перезагрузки. Без подтверждённого VPN у программ не будет интернета и LAN. Соединение установится заново.",
-                14.,
-                d.c.text,
-            ),
+            (detail, 14., d.c.text),
+            ("Защита всего ПК сохранится после перезагрузки. Активный VPN переподключится.", 13.5, d.c.muted),
             ("Восстановление в PowerShell администратора", 13., d.c.muted),
             (crate::compact::RECOVERY, 13., d.c.text),
             ("Не включайте через удалённый рабочий стол.", 14., d.c.warning),
@@ -99,6 +125,7 @@ pub(crate) struct Panels {
     folds: Option<[Fold; SECTIONS.len()]>,
     heights: [f32; SECTIONS.len()],
     pub(crate) confirm: Option<Confirm>,
+    protection: PolicyChange,
     previous: Option<(Page, Option<Popup>)>,
 }
 
@@ -111,6 +138,7 @@ impl Default for Panels {
             folds: None,
             heights: [0.; SECTIONS.len()],
             confirm: None,
+            protection: PolicyChange::default(),
             previous: None,
         }
     }
@@ -300,6 +328,57 @@ impl Window {
         });
     }
 
+    pub(crate) fn protection_choices(
+        &mut self,
+        ui: &Ui,
+        d: &Canvas,
+        source: &'static str,
+        current: KillSwitch,
+        focus: Option<usize>,
+    ) -> Option<KillSwitch> {
+        let options = [KillSwitch::Strict, KillSwitch::Routed];
+        let index = usize::from(current == KillSwitch::Routed);
+        let faces = [d.rect(4., 4., 135., 36.), d.rect(139., 4., 233., 36.)];
+        let hits = [0, 1].map(|i| {
+            let label = options[i].label();
+            let hit = self.segment_hit(ui, d, (source, i), faces[i], label);
+            if ui.is_enabled() && focus == Some(i) {
+                hit.res.request_focus();
+            }
+            hit.res.widget_info(|| WidgetInfo::selected(Role::RadioButton, hit.res.enabled(), i == index, label));
+            hit
+        });
+        Touch::track(&hits, index, d, d.rect(0., 0., 376., 44.), d.c.bg, 1.8, 1.3);
+        let face = faces[index];
+        d.elastic(face, hits[index].pose, || d.fin(face, index == 1, YELLOW, 1.4, true));
+        let mut clicked = None;
+        for (i, option) in options.into_iter().enumerate() {
+            let hit = &hits[i];
+            let center = if i == 0 { 68. } else { 259. };
+            let ink = if i == index {
+                BLACK
+            } else if hit.over() {
+                d.c.text
+            } else {
+                d.c.muted
+            };
+            hit.content(d).word(
+                center,
+                22.,
+                option.label(),
+                15. * d.font,
+                faces[i].width() / d.k - 28.,
+                ink,
+                CC,
+                Face::Heading,
+            );
+            if hit.clicked() && !hit.res.double_clicked() && !hit.res.triple_clicked() && i != index {
+                clicked = Some(option);
+            }
+        }
+        clicked
+    }
+
     fn connection_settings(&mut self, ui: &Ui, d: &Canvas, v: &View) -> f32 {
         let mode = self.pending_mode.map_or(v.mode, |m| m.0);
         let width = 376.;
@@ -374,8 +453,9 @@ impl Window {
             let on = v.status.protection.enabled();
             if self.switch(ui, d, (31., y, width - 31.), "Kill Switch", on) != on {
                 if on {
-                    self.send(Action::SetProtection(false));
+                    self.send(Action::SetProtection(KillSwitch::Off));
                 } else {
+                    self.panels.protection = PolicyChange::default();
                     self.confirm_panel(Confirm::Protection);
                 }
             }
@@ -387,13 +467,51 @@ impl Window {
             width,
             v.status.protection.label(),
             13.7,
-            if v.status.protection == Protection::Blocked { c.warning } else { c.muted },
-        );
-        if self.panels.confirm == Some(Confirm::Protection) {
-            if v.applying || v.status.protection != Protection::Off {
-                self.panels.confirm = None;
+            if v.status.protection.blocked() || v.status.protection == Protection::DirectOnly {
+                c.warning
             } else {
+                c.muted
+            },
+        );
+        let confirmed = v.status.protection;
+        if self.panels.confirm == Some(Confirm::Protection) && !self.panels.protection.valid(confirmed, v.applying) {
+            self.panels.confirm = None;
+        }
+        if let Some(from) = confirmed.mode()
+            && !v.applying
+            && (from.enabled() || self.panels.confirm == Some(Confirm::Protection))
+        {
+            let pending = self.panels.confirm == Some(Confirm::Protection);
+            let mode = if pending { self.panels.protection.selected } else { from };
+            if let Some(selected) = self.protection_choices(ui, &d.shift(0., y + 3.), "settings-policy", mode, None) {
+                self.panels.protection = PolicyChange { from, selected };
+                self.panels.confirm = (selected != from).then_some(Confirm::Protection);
+            }
+            y += 55.;
+            if self.panels.confirm == Some(Confirm::Protection) {
                 y += self.confirmation_row(ui, &d.shift(0., y), Confirm::Protection);
+            } else if from == KillSwitch::Routed {
+                crate::compact::wrap(
+                    d,
+                    &mut y,
+                    width,
+                    if confirmed == Protection::DirectOnly {
+                        "В трее правила продолжают работать. При выходе из ZZZvpn доступ закроется."
+                    } else if confirmed == Protection::RoutedBlocked
+                        && v.routing
+                            .enabled
+                            .and_then(|id| v.routing.get(id))
+                            .is_some_and(|p| p.bundle.model.explicit_direct())
+                    {
+                        "Профиль выбран. Сеть закрыта, пока служба не подтвердит прямые правила."
+                    } else if confirmed == Protection::RoutedBlocked {
+                        "Прямой доступ закрыт. Включите профиль с правилами «Напрямую» в разделе «Маршрутизация»."
+                    } else {
+                        "При обрыве работают только правила «Напрямую», пока запущен ZZZvpn."
+                    },
+                    13.6,
+                    c.muted,
+                );
             }
         }
         y += 14.;
@@ -406,7 +524,9 @@ impl Window {
             d,
             &mut y,
             width,
-            if v.status.protection.enabled() {
+            if v.status.protection.mode() == Some(KillSwitch::Routed) {
+                "Обход LAN действует при подключённом VPN. Без VPN нужны явные прямые правила."
+            } else if v.status.protection.enabled() {
                 "До подтверждения VPN доступ к локальной сети закрыт."
             } else {
                 "Прямой доступ к устройствам в локальной сети."
@@ -519,10 +639,10 @@ impl Window {
         let width = INNER_WIDTH;
         let action = match what {
             Confirm::Protection => {
-                let warning = ProtectionNotice::new(d, width);
+                let warning = ProtectionNotice::new(d, width, self.panels.protection.selected);
                 warning.paint(&d.shift(0., y), warning.height);
                 y += warning.height;
-                ProtectionNotice::ACTION
+                self.panels.protection.action()
             }
             Confirm::Reset => {
                 crate::compact::wrap(
@@ -543,7 +663,7 @@ impl Window {
         }
         if ok {
             match what {
-                Confirm::Protection => self.send(Action::SetProtection(true)),
+                Confirm::Protection => self.send(Action::SetProtection(self.panels.protection.selected)),
                 Confirm::Reset => self.reset_ui(),
             }
         }
@@ -606,6 +726,7 @@ impl Window {
             demo_lan: self.settings.demo_lan,
             demo_double: self.settings.demo_double,
             demo_protection: self.settings.demo_protection,
+            demo_routed: self.settings.demo_routed,
             demo_entry: self.settings.demo_entry,
             launch_at_login: self.settings.launch_at_login,
             connect_at_login: self.settings.connect_at_login,

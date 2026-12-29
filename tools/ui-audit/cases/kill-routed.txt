@@ -1,0 +1,87 @@
+size 448 926
+wait 430
+click Kill Switch ·
+wait 380
+click Выбрать Вкл.
+move 2 2
+wait 500
+shot default
+click С маршрутизацией
+move 2 2
+wait 430
+shot routing-choice
+click Отмена
+wait 430
+mark cancel
+protect
+wait 440
+page 3
+click Маршрутизация
+wait 400
+click RoscomVPN
+wait 620
+click INCY
+click DEFAULT
+move 2 2
+wait 1540
+shot strict
+click Kill Switch ·
+move 2 2
+wait 430
+shot quick
+click С маршрутизацией
+move 2 2
+wait 450
+shot change
+click Проверить в демо
+move 3 3
+wait 660
+shot compatible
+click Установить и включить
+move 3 3
+wait 1020
+shot direct
+click Соединение
+move 2 2
+wait 630
+shot settings
+page 0
+wait 510
+click Подключить
+wait 3230
+move 2 2
+shot connected
+click Отключить
+wait 1430
+click Kill Switch ·
+move 2 2
+wait 480
+shot offline
+esc
+wait 420
+click Режим соединения
+wait 330
+click Выбрать Прокси
+wait 540
+mark proxy
+page 3
+click Маршрутизация
+wait 570
+click Отключить
+wait 580
+mark no-profile
+click Соединение
+wait 490
+click Строгий
+move 2 2
+wait 450
+shot strict-choice
+click Проверить в демо
+wait 470
+mark restored
+click Kill Switch ·
+wait 410
+click Выбрать Выкл.
+wait 530
+mark off
+wait 340

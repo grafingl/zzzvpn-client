@@ -57,6 +57,8 @@ pub struct Settings {
     pub demo_lan: bool,
     #[cfg_attr(not(feature = "demo-only"), serde(skip))]
     pub demo_protection: bool,
+    #[cfg_attr(not(feature = "demo-only"), serde(skip))]
+    pub demo_routed: bool,
 }
 // Keep the slots of older lists without losing unrelated preferences when
 // the number of views changes. A single obsolete sort option is recoverable.
@@ -104,6 +106,7 @@ impl Default for Settings {
             demo_server: 1,
             demo_lan: true,
             demo_protection: false,
+            demo_routed: false,
         }
     }
 }

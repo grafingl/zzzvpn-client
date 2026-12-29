@@ -4,7 +4,7 @@ use crate::{
     art::{CC, Canvas, Icon, LC, RC},
     audio::Cue,
     controller::{Action, View},
-    pages::{Confirm, ProtectionNotice},
+    pages::{Confirm, PolicyChange, ProtectionNotice},
     physics::{Kind, Spring},
     scene::{smooth, stiffness},
     settings::Settings,
@@ -15,7 +15,10 @@ use crate::{
 };
 use eframe::egui::*;
 use std::f32::consts::PI;
-use zzzvpn_core::{config::Mode, ipc::Protection};
+use zzzvpn_core::{
+    config::Mode,
+    ipc::{KillSwitch, Protection},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Menu {
@@ -72,20 +75,11 @@ enum Intent {
     Close,
     Mode(Mode),
     Warn,
-    Protection(bool),
+    Disable,
 }
 
-/// Access keys and the mouse follow the same rules. In particular a stale
-/// confirmation cannot re-enable a policy that has changed in the meantime.
-fn intent(menu: Menu, warning: bool, current: Option<Side>, side: Side) -> Intent {
+fn intent(menu: Menu, current: Option<Side>, side: Side) -> Intent {
     let Some(value) = current else { return Intent::Ignore };
-    if warning {
-        return if menu == Menu::Protection && value == Side::Right && side == Side::Right {
-            Intent::Protection(true)
-        } else {
-            Intent::Close
-        };
-    }
     if value == side {
         return Intent::Close;
     }
@@ -93,7 +87,7 @@ fn intent(menu: Menu, warning: bool, current: Option<Side>, side: Side) -> Inten
         (Menu::Mode, Side::Left) => Intent::Mode(Mode::Tun),
         (Menu::Mode, Side::Right) => Intent::Mode(Mode::Proxy),
         (Menu::Protection, Side::Left) => Intent::Warn,
-        (Menu::Protection, Side::Right) => Intent::Protection(false),
+        (Menu::Protection, Side::Right) => Intent::Disable,
     }
 }
 
@@ -102,6 +96,8 @@ pub(crate) struct Picker {
     menu: Menu,
     open: bool,
     warning: bool,
+    change: PolicyChange,
+    mode_focus: Option<Side>,
     lift: Spring,
     shade: Spring,
     expand: Spring,
@@ -127,6 +123,7 @@ impl Picker {
     pub fn dismiss(&mut self) {
         self.open = false;
         self.warning = false;
+        self.mode_focus = None;
         self.keyboard = None;
         self.restore_focus = None;
     }
@@ -139,9 +136,17 @@ impl Picker {
         }
         self.menu = menu;
         self.open = true;
+        self.change = PolicyChange::default();
         self.warning = false;
+        self.mode_focus = None;
         self.keyboard = keyboard;
         self.restore_focus = None;
+    }
+    fn propose(&mut self, from: KillSwitch, selected: KillSwitch) {
+        self.change = PolicyChange { from, selected };
+        self.warning = selected != from;
+        self.keyboard = None;
+        self.mode_focus = None;
     }
     fn step(&mut self, mode: Mode, policy: Option<Side>, dt: f32, s: &Settings) -> bool {
         let speed = stiffness(s);
@@ -194,19 +199,26 @@ impl Window {
             return;
         }
         let current = p.menu.current(self.chosen_mode(v), v);
-        match intent(p.menu, p.confirming(), current, side) {
+        if p.confirming() {
+            if side == Side::Right && p.change.valid(v.status.protection, v.applying) {
+                self.send(Action::SetProtection(p.change.selected));
+            }
+            self.close_picker(ctx, keyboard);
+            return;
+        }
+        match intent(p.menu, current, side) {
             Intent::Ignore => return,
             Intent::Close => {}
             Intent::Mode(mode) => self.select_mode(mode, v),
             Intent::Warn => {
                 let p = &mut self.scene.mode_picker;
-                p.warning = true;
+                p.propose(KillSwitch::Off, KillSwitch::Strict);
                 p.keyboard = keyboard.then_some(Side::Left);
                 self.audio.play(Cue::Expand);
                 ctx.request_repaint();
                 return;
             }
-            Intent::Protection(enable) => self.send(Action::SetProtection(enable)),
+            Intent::Disable => self.send(Action::SetProtection(KillSwitch::Off)),
         }
         self.close_picker(ctx, keyboard);
     }
@@ -231,6 +243,37 @@ impl Window {
         let Some(current) = current else {
             return true;
         };
+        if picker.menu == Menu::Protection && (picker.warning || current == Side::Left) {
+            let from = v.status.protection.mode().unwrap_or_default();
+            let selected = if picker.warning { picker.change.selected } else { from };
+            let focus = picker.mode_focus;
+            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp)) {
+                let p = &mut self.scene.mode_picker;
+                p.mode_focus = Some(if selected == KillSwitch::Routed { Side::Right } else { Side::Left });
+                p.keyboard = None;
+                return true;
+            }
+            if let Some(side) = focus {
+                let p = &mut self.scene.mode_picker;
+                if ui.input_mut(|i| {
+                    i.consume_key(Modifiers::NONE, Key::ArrowDown) || i.consume_key(Modifiers::NONE, Key::Tab)
+                }) {
+                    p.mode_focus = None;
+                    p.keyboard = Some(Side::Left);
+                } else if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowLeft)) {
+                    p.mode_focus = Some(Side::Left);
+                } else if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowRight)) {
+                    p.mode_focus = Some(Side::Right);
+                } else if ui.input_mut(|i| {
+                    i.consume_key(Modifiers::NONE, Key::Enter) || i.consume_key(Modifiers::NONE, Key::Space)
+                }) && p.ready()
+                {
+                    p.propose(from, if side == Side::Right { KillSwitch::Routed } else { KillSwitch::Strict });
+                    p.keyboard = Some(Side::Left);
+                }
+                return true;
+            }
+        }
         let focused = picker.keyboard.unwrap_or(if picker.warning { Side::Left } else { current });
         let (key, activate) = ui.input_mut(|i| {
             let key = if i.consume_key(Modifiers::NONE, Key::ArrowLeft) || i.consume_key(Modifiers::NONE, Key::ArrowUp)
@@ -271,14 +314,16 @@ impl Window {
                 Protection::Off => "Выкл.",
                 Protection::Unknown => "Нет данных",
                 Protection::Guarded => "Вкл.",
-                Protection::Blocked => "Сеть закрыта",
+                Protection::Blocked | Protection::RoutedBlocked => "Сеть закрыта",
+                Protection::RoutedGuarded => "Маршруты",
+                Protection::DirectOnly => "Только прямые",
             }
         };
         let full = format!("Kill Switch · {protection}");
         let mode_width: f32 = if mode == Mode::Tun { 110. } else { 129.5 };
         let fs = 14. * d.font.min(1.14);
         let width = (d.lettering(&full, Face::Control, fs, 260.).mesh_bounds.width() / d.k + 78.)
-            .clamp(210., (409. - mode_width).min(270.));
+            .clamp(if policy == Some(Side::Left) { 226. } else { 210. }, (409. - mode_width).min(270.));
         let x = 436. + extra - width;
         let mode_hit = self.hit(
             ui,
@@ -290,7 +335,7 @@ impl Window {
         );
         let kill_hit = self.hit(ui, d, "kill-switch", d.rect(x, 1., width, 41.), Kind::Nav, &full);
         let p = &mut self.scene.mode_picker;
-        if p.confirming() && policy != Some(Side::Right) {
+        if p.confirming() && !p.change.valid(v.status.protection, v.applying) {
             p.dismiss();
         }
         for (menu, t) in [(Menu::Mode, &mode_hit), (Menu::Protection, &kill_hit)] {
@@ -351,9 +396,9 @@ impl Window {
         self.world.active |= width_spring.moving();
         let x = 436. + extra - width;
         let tint = match v.status.protection {
-            Protection::Blocked => d.c.warning,
-            Protection::Guarded if !d.c.light => LIME,
-            Protection::Guarded => rgb(0x397900),
+            Protection::Blocked | Protection::RoutedBlocked | Protection::DirectOnly => d.c.warning,
+            Protection::Guarded | Protection::RoutedGuarded if !d.c.light => LIME,
+            Protection::Guarded | Protection::RoutedGuarded => rgb(0x397900),
             _ => d.c.muted,
         };
         let (ink, accent) = draw_badge(
@@ -403,11 +448,12 @@ impl Window {
         let detail = p.warning || reveal > 0.001;
         let short = crate::layout::landscape(screen.size()) && current.is_some();
         let compact = !short && screen.height() / d.k < 790.;
-        let padding = 120. * (d.font - 1.).max(0.) + if compact { 32. } else { 0. };
+        let choose_mode = menu == Menu::Protection && current == Some(Side::Left);
+        let padding = if choose_mode { 132. } else { 120. * (d.font - 1.).max(0.) + if compact { 32. } else { 0. } };
         let width = 266. + padding;
-        let height = if short { 57. } else { 84. };
-        let notice = detail.then(|| ProtectionNotice::new(d, 376.));
-        let full_h = notice.as_ref().map_or(height, |n| n.height + 106.);
+        let height = (if short { 57. } else { 84. }) + if choose_mode { 51. } else { 0. };
+        let notice = detail.then(|| ProtectionNotice::new(d, 376., p.change.selected));
+        let full_h = notice.as_ref().map_or(height, |n| n.height + 153.);
         let panel_width = lerp(width..=410., smooth(reveal / 0.61));
         let panel_height = lerp(height..=full_h, reveal);
         let origin = match menu {
@@ -454,7 +500,7 @@ impl Window {
                     if !short {
                         before.word(
                             18.,
-                            -75.8,
+                            if choose_mode { -126.8 } else { -75.8 },
                             "Kill Switch",
                             15.6 * d.font,
                             228. + padding,
@@ -475,12 +521,20 @@ impl Window {
                         Menu::Protection if current.is_none() => "Нет данных от службы",
                         Menu::Protection => "Kill Switch",
                     };
-                    body.word(18., -75.8, title, 15.6 * d.font, 228. + padding, d.c.text, LC, Face::Heading);
-                    if menu == Menu::Protection && !v.applying && v.status.protection == Protection::Blocked {
+                    let title_y = if choose_mode { -126.8 } else { -75.8 };
+                    body.word(18., title_y, title, 15.6 * d.font, 228. + padding, d.c.text, LC, Face::Heading);
+                    if menu == Menu::Protection
+                        && !v.applying
+                        && (v.status.protection.blocked() || v.status.protection == Protection::DirectOnly)
+                    {
                         body.word(
                             width - 18.,
-                            -75.8,
-                            "Сеть закрыта",
+                            title_y,
+                            if v.status.protection == Protection::DirectOnly {
+                                "Только прямые"
+                            } else {
+                                "Сеть закрыта"
+                            },
                             13.1 * d.font,
                             110. + padding,
                             d.c.warning,
@@ -488,6 +542,14 @@ impl Window {
                             Face::Caption,
                         );
                     }
+                }
+                if choose_mode
+                    && let Some(from) = v.status.protection.mode()
+                    && let Some(selected) = self.policy_options(overlay, &body.shift(11., -109.), from)
+                {
+                    self.scene.mode_picker.propose(from, selected);
+                    self.audio.play(Cue::Expand);
+                    overlay.ctx().request_repaint();
                 }
                 self.status_choices(overlay, &body, menu, current, padding)
             };
@@ -511,6 +573,10 @@ impl Window {
         });
     }
 
+    fn policy_options(&mut self, ui: &Ui, d: &Canvas, selected: KillSwitch) -> Option<KillSwitch> {
+        let focus = self.scene.mode_picker.mode_focus.map(|v| v as usize);
+        self.protection_choices(ui, d, "picker-policy", selected, focus)
+    }
     fn confirm_policy(
         &mut self,
         ui: &Ui,
@@ -522,16 +588,26 @@ impl Window {
         let d = &layer.fade(smooth((reveal - 0.18) / 0.38));
         let top = -height - 12.;
         d.icon(Icon::Shield, 28., top + 23., 21., if d.c.light { BLACK } else { YELLOW }, 0.);
-        d.word(47., top + 23., "Включить Kill Switch?", 18. * d.font, 340., d.c.text, LC, Face::Heading);
+        let change = self.scene.mode_picker.change;
+        let title = if change.from.enabled() {
+            "Сменить режим Kill Switch?"
+        } else {
+            "Включить Kill Switch?"
+        };
+        d.word(47., top + 23., title, 18. * d.font, 340., d.c.text, LC, Face::Heading);
         if reveal < 0.61 {
             return None;
         }
         let d = &layer.fade(smooth((reveal - 0.61) / 0.25));
-        notice.paint(&d.shift(17., top + 44.), height - 106.);
+        if let Some(selected) = self.policy_options(ui, &d.shift(17., top + 39.), change.selected) {
+            self.scene.mode_picker.propose(change.from, selected);
+            ui.ctx().request_repaint();
+        }
+        notice.paint(&d.shift(17., top + 91.), height - 153.);
         let mut choice = None;
         for (side, x, w, label, tone) in [
             (Side::Left, 14., 151., "Отмена", ButtonTone::Neutral),
-            (Side::Right, 175., 221., ProtectionNotice::ACTION, ButtonTone::Primary),
+            (Side::Right, 175., 221., change.action(), ButtonTone::Primary),
         ] {
             let r = d.rect(x, -69., w, 44.);
             let hit = self.hit(ui, d, ("confirm-protection", side), r, Kind::Card, label);
@@ -640,29 +716,35 @@ fn draw_badge(d: &Canvas, t: &Touch, r: Rect, lift: f32, accent: Ink) -> (Ink, I
 mod tests {
     use super::*;
     #[test]
-    fn only_a_confirmed_off_policy_can_be_enabled() {
+    fn changes_require_a_current_confirmed_policy() {
         let off = Side::policy(Protection::Off, false);
-        assert_eq!(intent(Menu::Protection, false, off, Side::Left), Intent::Warn);
-        assert_eq!(intent(Menu::Protection, false, off, Side::Right), Intent::Close);
-        assert_eq!(intent(Menu::Protection, true, off, Side::Left), Intent::Close);
-        assert_eq!(intent(Menu::Protection, true, off, Side::Right), Intent::Protection(true));
-        for state in [Protection::Guarded, Protection::Blocked] {
+        assert_eq!(intent(Menu::Protection, off, Side::Left), Intent::Warn);
+        assert_eq!(intent(Menu::Protection, off, Side::Right), Intent::Close);
+        for state in [
+            Protection::Guarded,
+            Protection::Blocked,
+            Protection::RoutedGuarded,
+            Protection::RoutedBlocked,
+            Protection::DirectOnly,
+        ] {
             let on = Side::policy(state, false);
-            assert_eq!(intent(Menu::Protection, false, on, Side::Left), Intent::Close);
-            assert_eq!(intent(Menu::Protection, false, on, Side::Right), Intent::Protection(false));
-            assert_eq!(intent(Menu::Protection, true, on, Side::Right), Intent::Close);
-        }
-        for state in [Protection::Unknown, Protection::Off, Protection::Blocked, Protection::Guarded] {
+            assert_eq!(intent(Menu::Protection, on, Side::Left), Intent::Close);
+            assert_eq!(intent(Menu::Protection, on, Side::Right), Intent::Disable);
+            assert!(!PolicyChange::default().valid(state, false));
+            for selected in [KillSwitch::Off, KillSwitch::Strict, KillSwitch::Routed] {
+                let from = state.mode().unwrap();
+                let change = PolicyChange { from, selected };
+                assert_eq!(change.valid(state, false), selected.enabled() && selected != from);
+                assert!(!change.valid(Protection::Off, false));
+                assert!(!change.valid(Protection::Unknown, false));
+                assert!(!change.valid(state, true));
+            }
             for side in [Side::Left, Side::Right] {
-                for warning in [false, true] {
-                    assert_eq!(intent(Menu::Protection, warning, Side::policy(state, true), side), Intent::Ignore);
-                    assert_eq!(
-                        intent(Menu::Protection, warning, Side::policy(Protection::Unknown, false), side),
-                        Intent::Ignore
-                    );
-                }
+                assert_eq!(intent(Menu::Protection, Side::policy(state, true), side), Intent::Ignore);
+                assert_eq!(intent(Menu::Protection, Side::policy(Protection::Unknown, false), side), Intent::Ignore);
             }
         }
+        assert!(PolicyChange::default().valid(Protection::Off, false));
     }
 
     #[test]

@@ -67,6 +67,7 @@ fn serve(pipe: OwnedHandle, id: u64, manager: &Handle) -> io::Result<()> {
     let mut writer = File::from(pipe.try_clone()?);
     let mut reader = BufReader::new(File::from(pipe));
 
+    let mut verified = false;
     loop {
         let mut line = String::new();
         if reader.by_ref().take(MAX_MESSAGE as u64).read_line(&mut line)? == 0 {
@@ -77,11 +78,81 @@ fn serve(pipe: OwnedHandle, id: u64, manager: &Handle) -> io::Result<()> {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let request: Request = serde_json::from_str(&line)?;
-        let owner = current_user(&writer, matches!(request, Request::SetProtection { .. }))?;
+        let admin = matches!(request, Request::SetProtection { .. } | Request::SetKillSwitch { .. });
+        let owner = current_user(&writer, admin)?;
+        if !verified && needs_client(&request) {
+            // A plain interactive pipe is not authority to open egress. Bind
+            // this pipe to the installed, live client before it can request it.
+            match installed_client(&writer) {
+                Ok(process) => {
+                    manager.watch_client(id, process)?;
+                    verified = true;
+                }
+                Err(_)
+                    if matches!(request, Request::DirectAccess { .. })
+                        || crate::leak_guard::read_mode().ok() == Some(ipc::KillSwitch::Routed) =>
+                {
+                    let mut status = manager.request_for(id, owner, Request::Status);
+                    status.routing_error = Some("Для прямых правил запустите установленный клиент ZZZvpn.".into());
+                    serde_json::to_writer(&mut writer, &status)?;
+                    writer.write_all(b"\n")?;
+                    continue;
+                }
+                Err(_) => {} // Legacy unprotected sessions never receive a grant.
+            }
+        }
         let mut answer = serde_json::to_vec(&manager.request_for(id, owner, request))?;
         answer.push(b'\n');
         writer.write_all(&answer)?;
     }
+}
+
+fn needs_client(request: &Request) -> bool {
+    match request {
+        Request::DirectAccess { .. } => true,
+        Request::ConnectConfigured { routing: Some(s), .. } | Request::ApplyRouting { routing: Some(s) } => {
+            s.bundle.model.explicit_direct()
+        }
+        _ => false,
+    }
+}
+
+fn installed_client(pipe: &File) -> io::Result<OwnedHandle> {
+    client_at(pipe, &crate::win::install_dir()?.join("ZZZvpn.exe"))
+}
+
+fn client_at(pipe: &File, expected: &std::path::Path) -> io::Result<OwnedHandle> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW,
+    };
+    let mut pid = 0;
+    let mut path = vec![0u16; 32768];
+    let mut len = path.len() as u32;
+    // SAFETY: the pipe remains open, the image buffer holds len UTF-16 units,
+    // and only the successful OpenProcess result is wrapped in an owning handle.
+    let process = unsafe {
+        check(GetNamedPipeClientProcessId(pipe.as_raw_handle(), &mut pid))?;
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, 0, pid);
+        if handle.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let process = OwnedHandle::from_raw_handle(handle);
+        check(QueryFullProcessImageNameW(handle, 0, path.as_mut_ptr(), &mut len))?;
+        process
+    };
+    let image = std::path::PathBuf::from(std::ffi::OsString::from_wide(&path[..len as usize]));
+    // Compare the kernel-reported name with the service's protected sibling.
+    // Never open or follow a reparse point at a caller-controlled path.
+    fn ordinary(path: &std::path::Path) -> io::Result<&str> {
+        let path = path.to_str().ok_or(io::ErrorKind::InvalidData)?;
+        Ok(path.strip_prefix(r"\\?\").unwrap_or(path))
+    }
+    if !ordinary(&image)?.eq_ignore_ascii_case(ordinary(expected)?) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(process)
 }
 
 /// Команды принимаются только от того, кто сейчас работает за компьютером.
@@ -189,4 +260,27 @@ fn accept(pipe: &OwnedHandle) -> io::Result<()> {
         Err(error) if error.raw_os_error() == Some(ERROR_PIPE_CONNECTED.cast_signed()) => Ok(()),
         result => result,
     }
+}
+
+#[test]
+fn process_handle_is_bound_to_the_actual_local_pipe_client() {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+    let path = format!(r"\\.\pipe\ZZZvpn-test-image-{}", std::process::id());
+    let channel = create(&path, INTERACTIVE_USERS, PIPE_WAIT, true).unwrap();
+    let mut caller = std::fs::OpenOptions::new().access_mode(ipc::PIPE_ACCESS).open(&path).unwrap();
+    accept(&channel).unwrap();
+    caller.write_all(b"x").unwrap();
+    let writer = File::from(channel.try_clone().unwrap());
+    File::from(channel).read_exact(&mut [0]).unwrap();
+    let exe = std::env::current_exe().unwrap();
+    let actual = client_at(&writer, &exe).unwrap();
+    // SAFETY: this is a process handle with SYNCHRONIZE access.
+    assert_eq!(unsafe { WaitForSingleObject(actual.as_raw_handle(), 0) }, WAIT_TIMEOUT);
+    assert_eq!(
+        client_at(&writer, &exe.with_file_name("other.exe")).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(installed_client(&writer).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
 }

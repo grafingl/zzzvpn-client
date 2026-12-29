@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use zzzvpn_core::config::Mode;
 use zzzvpn_core::import::{self, ImportError};
-use zzzvpn_core::ipc::{Phase, Protection, Request, Status};
+use zzzvpn_core::ipc::{KillSwitch, Phase, Protection, Request, Status};
 use zzzvpn_core::profile::{Id, Profile};
 use zzzvpn_core::{
     http,
@@ -70,7 +70,7 @@ pub enum Action {
     MoveGroup(Id, Option<Id>),
     SetMode(Mode),
     SetLan(bool),
-    SetProtection(bool),
+    SetProtection(KillSwitch),
     PolicyFinished(Result<(), &'static str>),
     ImportPrevious,
     Add(String, Client, u64),
@@ -222,6 +222,48 @@ impl View {
 }
 pub type SharedView = Arc<Mutex<Arc<View>>>;
 
+/// Only send a full routing library entry when the confirmed selection, LAN
+/// policy or adapter changed. Never rehash a large GeoSite database per poll.
+#[derive(Default)]
+struct DirectSync {
+    stamp: Option<(u64, Option<zzzvpn_core::routing::Stamp>)>,
+    retry: Option<(Instant, Mode, bool)>,
+}
+impl DirectSync {
+    fn request(&mut self, profile: &Profile, revision: u64, status: &Status, now: Instant) -> Option<Request> {
+        if status.protection.mode() != Some(KillSwitch::Routed)
+            || !matches!(status.phase, Phase::Disconnected | Phase::Failed)
+        {
+            return None;
+        }
+        let library = &profile.routing;
+        let mode = profile.mode;
+        let bypass_lan = profile.bypass_lan;
+        if self.stamp.as_ref().is_none_or(|(r, _)| *r != revision) {
+            let stamp = library
+                .enabled
+                .and_then(|id| library.get(id))
+                .filter(|s| s.bundle.model.explicit_direct())
+                .map(|s| s.stamp());
+            self.stamp = Some((revision, stamp));
+            self.retry = None;
+        }
+        let wanted = self.stamp.as_ref()?.1.as_ref();
+        if wanted == status.direct_access.as_ref()
+            && (wanted.is_none() || (status.direct_mode == Some(mode) && status.direct_lan == Some(bypass_lan)))
+        {
+            self.retry = None;
+            return None;
+        }
+        if self.retry.is_some_and(|(next, m, l)| now < next && m == mode && l == bypass_lan) {
+            return None;
+        }
+        self.retry = Some((now + Duration::from_secs(12), mode, bypass_lan));
+        let routing = wanted.and_then(|_| library.selected()).map(Box::new);
+        Some(Request::DirectAccess { mode, bypass_lan, routing })
+    }
+}
+
 struct Controller {
     // While an existing single route stays online, a new pair is only a draft.
     staged_exit: Option<Id>,
@@ -231,6 +273,7 @@ struct Controller {
     storage: Option<Storage>,
     service: Service,
     service_failures: u32,
+    direct_sync: DirectSync,
     route_epoch: u64,
     mode_epoch: u64,
     applying: bool,
@@ -274,6 +317,7 @@ pub fn start(repaint: impl Fn() + Send + 'static, auto_connect: bool) -> (Sender
         storage,
         service: Service::default(),
         service_failures: 0,
+        direct_sync: DirectSync::default(),
         route_epoch: 0,
         mode_epoch: 0,
         applying: false,
@@ -318,6 +362,7 @@ impl Controller {
                 Ok(Action::Shutdown) => {
                     self.auto = None;
                     if self.status.phase.is_active()
+                        || self.status.direct_access.is_some()
                         || self.status.clock.state.needs_display()
                         || self.clock.awaiting_restore()
                     {
@@ -464,7 +509,10 @@ impl Controller {
                 if let Some(profile) = self.profile.routing.selected()
                     && let Err(reason) = Plan::compile(
                         &profile.bundle,
-                        Policy { allow_lan: value, kill_switch: self.status.protection.enabled() },
+                        Policy {
+                            allow_lan: value,
+                            kill_switch: self.status.protection.mode().unwrap_or(KillSwitch::Strict),
+                        },
                     )
                 {
                     self.fail(&reason);
@@ -472,18 +520,29 @@ impl Controller {
                 }
                 self.change(|profile| profile.bypass_lan = value);
             }
-            Action::SetProtection(enable) => {
-                if enable && self.profile.routing.selected().is_some_and(|p| p.bundle.model.has_direct()) {
-                    self.fail("Профиль разрешает прямой трафик. Отключите его перед включением Kill Switch.");
+            Action::SetProtection(mode) => {
+                if mode == KillSwitch::Strict
+                    && self
+                        .profile
+                        .routing
+                        .enabled
+                        .and_then(|id| self.profile.routing.get(id))
+                        .is_some_and(|p| p.bundle.model.has_direct())
+                {
+                    self.fail("Сначала отключите профиль с прямыми правилами или выберите «С маршрутизацией».");
                     return;
                 }
-                if self.applying {
+                if self.applying || self.status.protection.mode().is_none_or(|active| active == mode) {
                     return;
                 }
                 self.applying = true;
                 let sender = self.sender.clone();
                 thread::spawn(move || {
-                    let res = crate::elevation::run(if enable { "--protection-on" } else { "--protection-off" });
+                    let res = crate::elevation::run(match mode {
+                        KillSwitch::Off => "--protection-off",
+                        KillSwitch::Strict => "--protection-on",
+                        KillSwitch::Routed => "--protection-routed",
+                    });
                     let result = match res {
                         Ok(0) => Ok(()),
                         Err(e) if e.raw_os_error() == Some(1223) => Err("Изменение отменено в окне Windows"),
@@ -734,7 +793,10 @@ impl Controller {
         if switching && let Some(s) = &wanted {
             let plan = Plan::compile(
                 &s.bundle,
-                Policy { allow_lan: self.profile.bypass_lan, kill_switch: self.status.protection.enabled() },
+                Policy {
+                    allow_lan: self.profile.bypass_lan,
+                    kill_switch: self.status.protection.mode().unwrap_or(KillSwitch::Strict),
+                },
             )?;
             if let Ok(route) = self.profile.route() {
                 plan.check_route(&route)?;
@@ -955,6 +1017,22 @@ impl Controller {
         self.notice = Some(Notice { text: text.into(), is_error: true });
     }
 
+    fn sync_direct(&mut self) {
+        if self.applying
+            || self.stopped
+            || self.service_failures != 0
+            || self.status.protection.mode() != Some(KillSwitch::Routed)
+            || !matches!(self.status.phase, Phase::Disconnected | Phase::Failed)
+        {
+            self.direct_sync.retry = None;
+            return;
+        }
+        let Some(request) = self.direct_sync.request(&self.profile, self.revision, &self.status, Instant::now()) else {
+            return;
+        };
+        self.send(&request);
+    }
+
     fn refresh_status(&mut self) {
         let request = if self.service_failures > 0 && self.clock.awaiting_restore() {
             Request::Status
@@ -962,6 +1040,7 @@ impl Controller {
             self.clock.poll(&self.status.clock)
         };
         self.send(&request);
+        self.sync_direct();
     }
 
     fn sync_recovered_route(&mut self, route: zzzvpn_core::ipc::RecoveredRoute) -> bool {
@@ -984,6 +1063,9 @@ impl Controller {
         match self.service.request(request) {
             Ok(mut status) => {
                 if let Some(reason) = status.routing_error.take() {
+                    if matches!(request, Request::DirectAccess { .. }) {
+                        self.status = status;
+                    }
                     if matches!(request, Request::ConnectConfigured { .. }) && self.profile.routing.rollback() {
                         self.auto = None;
                         self.save();
@@ -1048,7 +1130,17 @@ impl Controller {
                 self.status = status;
             }
             Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {
-                self.fail("Данные команды слишком велики. Текущий маршрут сохранён.");
+                if matches!(request, Request::DirectAccess { routing: Some(_), .. }) {
+                    // A too-large replacement must never leave the old list open.
+                    self.send(&Request::DirectAccess {
+                        mode: self.profile.mode,
+                        bypass_lan: self.profile.bypass_lan,
+                        routing: None,
+                    });
+                    self.fail("Профиль слишком большой для службы. Прямые правила не открыты.");
+                } else {
+                    self.fail("Данные команды слишком велики. Текущий маршрут сохранён.");
+                }
             }
             Err(_) => {
                 self.status.protection = Protection::Unknown;
@@ -1248,6 +1340,7 @@ fn test_controller() -> (Controller, Receiver<Action>) {
         storage: None,
         service: Service::default(),
         service_failures: 0,
+        direct_sync: DirectSync::default(),
         mode_epoch: 0,
         route_epoch: 0,
         applying: false,
@@ -1494,4 +1587,48 @@ fn staged_exit_is_saved_as_incomplete_without_changing_the_live_single() {
     assert_eq!(owner.profile, restored);
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn direct_sync_follows_only_the_active_explicit_selection_without_granting_a_vpn_port() {
+    let mut profile = Profile::default();
+    let mut sync = DirectSync::default();
+    let mut s = Status { protection: Protection::RoutedBlocked, ..Default::default() };
+    let now = Instant::now();
+    let install = zzzvpn_core::routing::load_with(
+        r#"{"Name":"local","GlobalProxy":false,"RouteOrder":"block-proxy-direct","DirectSites":["full:allow.test"]}"#,
+        None,
+        |_, _| panic!("local profile"),
+    )
+    .unwrap();
+    let id = profile.routing.install(install, None).unwrap();
+    assert!(sync.request(&profile, 0, &s, now).is_none());
+    profile.routing.enabled = Some(id);
+    for mode in [Protection::Unknown, Protection::Off, Protection::Blocked, Protection::Guarded] {
+        s.protection = mode;
+        assert!(sync.request(&profile, 1, &s, now).is_none());
+    }
+    s.protection = Protection::RoutedBlocked;
+    assert!(matches!(sync.request(&profile, 1, &s, now), Some(Request::DirectAccess { routing: Some(_), .. })));
+    assert!(sync.request(&profile, 1, &s, now).is_none());
+    s.direct_access = profile.routing.selected().map(|p| p.stamp());
+    s.direct_mode = Some(profile.mode);
+    s.direct_lan = Some(profile.bypass_lan);
+    s.protection = Protection::DirectOnly;
+    assert!(sync.request(&profile, 1, &s, now).is_none());
+    assert!(subscription_port(&s).is_err());
+    profile.mode = Mode::Proxy;
+    assert!(matches!(sync.request(&profile, 2, &s, now), Some(Request::DirectAccess { mode: Mode::Proxy, .. })));
+    s.direct_mode = Some(profile.mode);
+    profile.bypass_lan = !profile.bypass_lan;
+    assert!(matches!(sync.request(&profile, 3, &s, now), Some(Request::DirectAccess { routing: Some(_), .. })));
+    s.phase = Phase::Connected;
+    assert!(sync.request(&profile, 4, &s, now).is_none());
+    s.phase = Phase::Failed;
+    profile.routing.profiles[0].bundle.model.direct_sites.clear();
+    assert!(matches!(sync.request(&profile, 5, &s, now), Some(Request::DirectAccess { routing: None, .. })));
+    profile.routing.enabled = None;
+    assert!(matches!(sync.request(&profile, 6, &s, now), Some(Request::DirectAccess { routing: None, .. })));
+    s.direct_access = None;
+    assert!(sync.request(&profile, 6, &s, now).is_none());
 }

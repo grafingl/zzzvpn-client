@@ -1,0 +1,53 @@
+size 364 524
+scale 1.2
+light
+wait 540
+click Kill Switch ·
+wait 340
+key left
+keyup left
+key enter
+keyup enter
+wait 370
+key up
+keyup up
+key right
+keyup right
+key enter
+keyup enter
+move 2 2
+wait 420
+shot small-routed
+key tab
+keyup tab
+key enter
+keyup enter
+wait 560
+mark applied
+restart
+size 696 524
+zoom 1.5
+dark
+wait 680
+click Kill Switch ·
+move 2 2
+wait 430
+shot restored
+key up
+keyup up
+key left
+keyup left
+key enter
+keyup enter
+wait 490
+shot back
+key enter
+keyup enter
+wait 410
+mark cancelled
+click Kill Switch ·
+wait 330
+click Выбрать Выкл.
+wait 530
+mark off
+wait 380

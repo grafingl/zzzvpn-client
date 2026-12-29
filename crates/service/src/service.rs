@@ -62,7 +62,16 @@ fn work() -> Outcome {
                 PowerEventParam::ResumeAutomatic | PowerEventParam::ResumeSuspend | PowerEventParam::ResumeCritical,
             ) => session_manager.sleeping(false),
             ServiceControl::Stop | ServiceControl::Preshutdown => _ = handler_events.send(Event::StopRequested),
-            ServiceControl::SessionChange(change) if change.reason == SessionChangeReason::SessionLogon => {
+            ServiceControl::SessionChange(change)
+                if matches!(
+                    change.reason,
+                    SessionChangeReason::SessionLogon
+                        | SessionChangeReason::SessionLogoff
+                        | SessionChangeReason::RemoteDisconnect
+                        | SessionChangeReason::ConsoleDisconnect
+                        | SessionChangeReason::SessionTerminate
+                ) =>
+            {
                 session_manager.session_changed();
             }
             ServiceControl::SessionChange(_) | ServiceControl::Interrogate => {}

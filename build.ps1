@@ -51,7 +51,7 @@ if($Tests){
         if($LASTEXITCODE){throw 'Network tests failed'}
         cargo test -p zzzvpn-app --locked https_profile_roundtrip -- --ignored
         if($LASTEXITCODE){throw 'HTTPS test failed'}
-        cargo test -p zzzvpn-service --locked loopback_proxy -- --ignored
+        cargo test -p zzzvpn-service --locked core_process:: -- --ignored --test-threads=1
         if($LASTEXITCODE){throw 'Loopback proxy test failed'}
     }
     cargo fmt --all --check

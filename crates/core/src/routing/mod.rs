@@ -212,7 +212,10 @@ impl Model {
         ]
     }
     pub fn has_direct(&self) -> bool {
-        !self.global_proxy || !self.direct_sites.is_empty() || !self.direct_ip.is_empty()
+        !self.global_proxy || self.explicit_direct()
+    }
+    pub fn explicit_direct(&self) -> bool {
+        !self.direct_sites.is_empty() || !self.direct_ip.is_empty()
     }
     pub fn empty_rules(&self) -> bool {
         self.lists().iter().all(|(_, v)| v.is_empty())

@@ -111,13 +111,17 @@ fn main() -> std::process::ExitCode {
     let demo = OFFLINE;
     if !demo
         && let Some(op) = std::env::args_os().nth(1)
-        && (op == "--protection-on" || op == "--protection-off")
+        && (op == "--protection-on" || op == "--protection-off" || op == "--protection-routed")
     {
-        let enabled = op == "--protection-on";
-        let result = service::Service::default().request(&zzzvpn_core::ipc::Request::SetProtection { enabled });
-        return if result
-            .is_ok_and(|s| s.protection != zzzvpn_core::ipc::Protection::Unknown && s.protection.enabled() == enabled)
-        {
+        use zzzvpn_core::ipc::{KillSwitch, Request};
+        let (mode, command) = if op == "--protection-routed" {
+            (KillSwitch::Routed, Request::SetKillSwitch { mode: KillSwitch::Routed })
+        } else {
+            let enabled = op == "--protection-on";
+            (if enabled { KillSwitch::Strict } else { KillSwitch::Off }, Request::SetProtection { enabled })
+        };
+        let result = service::Service::default().request(&command);
+        return if result.is_ok_and(|s| s.protection.mode() == Some(mode)) {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE

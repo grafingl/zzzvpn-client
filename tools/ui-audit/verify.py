@@ -51,6 +51,74 @@ def verify(case, folder):
     if stem in {"black-hole", "black-hole-sizes"}:
         import verify_black_hole
         verify_black_hole.verify(stem, folder, states, state, requires)
+    if stem in {"kill-routed", "kill-routed-keys"}:
+        from PIL import Image
+
+        def policy(key, status, page="Главная", opened=False, confirm=False):
+            state(key, "page="+page, "kill_menu="+str(opened).lower(), "kill_confirm="+str(confirm).lower(),
+                  " protection="+status+" ", "applying=false")
+            badge={"Off":"Выкл.", "Blocked":"Сеть закрыта", "RoutedBlocked":"Сеть закрыта",
+                   "RoutedGuarded":"Маршруты", "DirectOnly":"Только прямые"}[status]
+            requires(key, "Kill Switch · "+badge)
+            if status=="DirectOnly":
+                state(key,"state=Disconnected","active_mode=None")
+            if confirm:
+                requires(key,"Отмена","Проверить в демо")
+            if opened and not confirm:
+                requires(key,"Выбрать Вкл.","Выбрать Выкл.")
+
+        def chosen(key, routed):
+            options=("Строгий", "С маршрутизацией")
+            requires(key,*options)
+            scale=float(re.search(r"ppp=([0-9.]+)",states[key])[1])
+            pos={item:(round(float(x)*scale),round(float(y)*scale)) for x,y,item in
+                 (line.split(" ",2) for line in controls(key))}
+            a,b=[pos[label] for label in options]
+            assert a[0]<b[0] and a[1]==b[1]
+            with Image.open(folder/(key+".png")) as im:
+                def yellow(p):
+                    x,y=p
+                    dx,dy=round(35*scale),round(7*scale)
+                    assert 0<x-dx<x+dx<im.width and 0<y-dy<y+dy<im.height
+                    return sum(r>220 and g>195 and b<80 for r,g,b in
+                               im.crop((x-dx,y-dy,x+dx,y+dy)).convert("RGB").getdata())
+                active,other=(b,a) if routed else (a,b)
+                assert yellow(active)>100 and yellow(other)<15,(key,active,other)
+
+        if stem == "kill-routed":
+            policy("default","Off",opened=True,confirm=True)
+            policy("routing-choice","Off",opened=True,confirm=True)
+            policy("cancel","Off")
+            policy("strict","Blocked","Настройки")
+            policy("quick","Blocked","Настройки",True)
+            policy("change","Blocked","Настройки",True,True)
+            policy("compatible","RoutedBlocked","Настройки")
+            requires("compatible","Установить и включить")
+            for key in ("direct","settings"):
+                policy(key,"DirectOnly","Настройки")
+            policy("connected","RoutedGuarded")
+            state("connected","state=Connected","active_mode=Some(Tun)")
+            policy("offline","DirectOnly",opened=True)
+            policy("proxy","DirectOnly")
+            state("proxy"," mode=Proxy ")
+            policy("no-profile","RoutedBlocked","Настройки")
+            policy("strict-choice","RoutedBlocked","Настройки")
+            policy("restored","Blocked","Настройки")
+            policy("off","Off","Настройки")
+            for key in ("default","quick","strict-choice"):
+                chosen(key,False)
+            for key in ("routing-choice","change","offline","settings"):
+                chosen(key,True)
+        else:
+            policy("small-routed","Off",opened=True,confirm=True)
+            policy("applied","RoutedBlocked")
+            policy("restored","RoutedBlocked",opened=True)
+            policy("back","RoutedBlocked",opened=True,confirm=True)
+            policy("cancelled","RoutedBlocked")
+            policy("off","Off")
+            chosen("small-routed",True)
+            chosen("restored",True)
+            chosen("back",False)
     if stem in {"kill-picker", "kill-live", "kill-input", "kill-sizes", "profile-kill-unknown"}:
         from PIL import Image, ImageChops
 

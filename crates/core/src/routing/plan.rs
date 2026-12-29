@@ -1,6 +1,10 @@
 use super::database::{Database, database, domain_rule};
 use super::{Bundle, MAX_RECORDS, Model, Result, safe_text};
-use crate::server::Route;
+use crate::{
+    config::{self, Endpoints, Mode},
+    ipc::KillSwitch,
+    server::Route,
+};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::net::IpAddr;
@@ -18,7 +22,7 @@ const RESERVED: &[&str] = &[
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Policy {
-    pub kill_switch: bool,
+    pub kill_switch: KillSwitch,
     pub allow_lan: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +67,7 @@ pub struct Plan {
     model: Model,
     addresses: BTreeMap<String, String>,
     fallback: Decision,
+    allow_lan: bool,
 }
 fn address(value: &str) -> Result<String> {
     let err = "Неверный IP-адрес или размер сети CIDR.";
@@ -113,17 +118,23 @@ fn expand(list: &[String], sites: bool, db: &Database, count: &mut usize) -> Res
     Ok(group)
 }
 
-impl Plan {
-    pub fn compile(b: &Bundle, policy: Policy) -> Result<Self> {
-        let m = &b.model;
-        m.validate()?;
-        if !safe_text(&b.variant) {
-            return Err("Недопустимое название варианта.".into());
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    Normal,
+    Guarded,
+    Checking,
+    DirectOnly,
+}
+
+impl Policy {
+    pub fn check(self, m: &Model) -> Result<()> {
+        if self.kill_switch == KillSwitch::Strict && m.has_direct() {
+            return Err(
+                "Строгий Kill Switch запрещает прямые правила. Выберите «С маршрутизацией» в настройках соединения."
+                    .into(),
+            );
         }
-        if policy.kill_switch && m.has_direct() {
-            return Err("Правило «Напрямую» конфликтует с Kill Switch. Защита остаётся включённой.".into());
-        }
-        if !policy.allow_lan
+        if !self.allow_lan
             && m.direct_sites
                 .iter()
                 .chain(&m.direct_ip)
@@ -131,6 +142,18 @@ impl Plan {
         {
             return Err("Правило private требует доступа к локальной сети. Настройки сети сохранены.".into());
         }
+        Ok(())
+    }
+}
+
+impl Plan {
+    pub fn compile(b: &Bundle, policy: Policy) -> Result<Self> {
+        let m = &b.model;
+        m.validate()?;
+        if !safe_text(&b.variant) {
+            return Err("Недопустимое название варианта.".into());
+        }
+        policy.check(m)?;
         if (b.data.sites.is_empty() != m.geosite.is_empty()) || (b.data.ips.is_empty() != m.geoip.is_empty()) {
             return Err("Нет полного комплекта баз по указанным источникам.".into());
         }
@@ -167,10 +190,13 @@ impl Plan {
             return Err("DnsHosts не может изменять служебный адрес ZZZvpn.".into());
         }
         let fallback = if m.global_proxy { Decision::Vpn } else { Decision::Direct };
-        Ok(Self { groups, model: m.clone(), addresses, fallback })
+        Ok(Self { groups, model: m.clone(), addresses, fallback, allow_lan: policy.allow_lan })
     }
     pub fn has_direct(&self) -> bool {
         self.model.has_direct()
+    }
+    pub fn explicit_direct(&self) -> bool {
+        self.model.explicit_direct()
     }
     pub fn counts(&self) -> [usize; 3] {
         let mut totals = [0; 3];
@@ -195,6 +221,27 @@ impl Plan {
     /// dialer-proxy. Never append arbitrary model strings as a rule action.
     pub fn apply(&self, cfg: &mut Value, route: &Route) -> Result<()> {
         self.check_route(route)?;
+        self.render(cfg, Scope::Normal)
+    }
+
+    /// The guarded path never turns a miss or an unsupported UDP transport
+    /// into DIRECT. Only service probes use vpn before it has been confirmed.
+    pub fn apply_routed(&self, cfg: &mut Value, route: &Route, checking: bool) -> Result<()> {
+        self.check_route(route)?;
+        self.render(cfg, if checking { Scope::Checking } else { Scope::Guarded })
+    }
+
+    pub fn direct_only(&self, mode: Mode, endpoints: &Endpoints) -> Result<Value> {
+        if !self.explicit_direct() {
+            return Err("В профиле нет явных прямых правил.".into());
+        }
+        let mut cfg = config::isolated(mode, endpoints);
+        self.render(&mut cfg, Scope::DirectOnly)?;
+        Ok(cfg)
+    }
+
+    fn render(&self, cfg: &mut Value, scope: Scope) -> Result<()> {
+        let offline = matches!(scope, Scope::Checking | Scope::DirectOnly);
         let m = &self.model;
         if !self.addresses.is_empty() {
             for (host, ip) in &self.addresses {
@@ -209,11 +256,31 @@ impl Plan {
         if let Some((remote, _)) = m.resolver(false)? {
             dns["nameserver"] = json!([format!("{remote}#vpn")]);
         }
-        if let Some((domestic, _)) = m.resolver(true)? {
+        let domestic = m.resolver(true)?.map(|(url, _)| url);
+        if offline {
+            // Let TUN identify the domain without sending every lookup to
+            // the direct resolver. An unmatched DNS query has no fallback.
+            dns["enhanced-mode"] = json!("fake-ip");
+            dns["fake-ip-filter"] = json!([]);
+            dns["nameserver-policy"] = json!({});
+            if scope == Scope::Checking {
+                for host in RESERVED {
+                    dns["nameserver-policy"][*host] = dns["nameserver"].clone();
+                }
+            }
+            dns["nameserver"] = json!(["rcode://name_error"]);
+            if scope == Scope::DirectOnly {
+                dns["proxy-server-nameserver"] = json!(["rcode://name_error"]);
+            }
+            if self.explicit_direct() {
+                let resolver = domestic.unwrap_or_else(|| "https://1.1.1.1/dns-query".into());
+                dns["direct-nameserver"] = json!([format!("{resolver}#DIRECT")]);
+                dns["direct-nameserver-follow-policy"] = json!(false);
+            }
+        } else if let Some(domestic) = domestic {
             let via = format!("{domestic}#vpn");
             dns["direct-nameserver"] = json!([via]);
             if !m.direct_sites.is_empty() {
-                // Within an action the labels are private and invariant.
                 dns["nameserver-policy"]["rule-set:zzz-direct-sites"] = json!([via]);
             }
         }
@@ -221,10 +288,17 @@ impl Plan {
         let mut list = cfg["rules"].as_array().cloned().ok_or("Нет базовых правил VPN.")?;
         let mut tail = list.split_off(list.len().checked_sub(2).ok_or("Нет правила по умолчанию.")?);
         let mut rules = Vec::new();
+        let service_action = if scope == Scope::DirectOnly { Decision::Reject } else { Decision::Vpn };
         for host in RESERVED {
-            guarded(&mut rules, &format!("DOMAIN,{host}"), Decision::Vpn, false);
+            guarded(&mut rules, &format!("DOMAIN,{host}"), service_action, false);
         }
-        rules.append(&mut list);
+        // While disconnected there is no blanket LAN or single-label allowance.
+        // Loopback/DHCP are handled by the system guard, not by an Internet rule.
+        if !offline {
+            rules.append(&mut list);
+        } else if !self.allow_lan {
+            rules.extend(list.drain(..).filter(|rule| rule.as_str().is_some_and(|s| s.contains(",REJECT"))));
+        }
         let mut append = |g: &Group, site: bool| {
             let payload = if site { &g.sites } else { &g.ips };
             if payload.is_empty() {
@@ -238,7 +312,8 @@ impl Plan {
             let key = format!("zzz-{act}-{}", if site { "sites" } else { "ip" });
             let behavior = if site { "classical" } else { "ipcidr" };
             providers.insert(key.clone(), json!({"type":"inline","behavior":behavior,"payload":payload}));
-            guarded(&mut rules, &format!("RULE-SET,{key}"), g.action, !site && m.domain_strategy == "AsIs");
+            let action = if offline && g.action == Decision::Vpn { Decision::Reject } else { g.action };
+            guarded(&mut rules, &format!("RULE-SET,{key}"), action, !site && m.domain_strategy == "AsIs");
         };
         if m.domain_strategy == "IPIfNonMatch" {
             for sites in [true, false] {
@@ -252,7 +327,9 @@ impl Plan {
                 append(g, false);
             }
         }
-        if self.fallback == Decision::Direct {
+        if offline {
+            rules.push(json!("MATCH,REJECT"));
+        } else if scope == Scope::Normal && self.fallback == Decision::Direct {
             rules.push(json!("MATCH,DIRECT"));
         } else {
             // Empty JSONSUB deliberately preserves the connection's ordinary rules.

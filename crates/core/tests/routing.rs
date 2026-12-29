@@ -14,7 +14,7 @@ use zzzvpn_core::{
 
 const SITE: &str = "https://github.com/hydraponique/roscomvpn-routing";
 const SHA: &str = "77dacea2cec4c19075c375c06e6bc5627fda2db6";
-const POLICY: Policy = Policy { allow_lan: true, kill_switch: false };
+const POLICY: Policy = Policy { allow_lan: true, kill_switch: zzzvpn_core::ipc::KillSwitch::Off };
 fn fixture(path: &str) -> Vec<u8> {
     std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/routing").join(path)).unwrap()
 }
@@ -208,7 +208,7 @@ fn sources_are_independent_and_failed_updates_are_atomic() {
 fn strict_parsing_and_conflicts() {
     let mut b = item(&cards()[0]).bundle;
     assert!(Plan::compile(&b, Policy { allow_lan: false, ..POLICY }).is_err());
-    assert!(Plan::compile(&b, Policy { kill_switch: true, ..POLICY }).is_err());
+    assert!(Plan::compile(&b, Policy { kill_switch: zzzvpn_core::ipc::KillSwitch::Strict, ..POLICY }).is_err());
     b.data.ips.pop();
     assert!(Plan::compile(&b, POLICY).is_err());
     for bad in ["{", "happ://routing/onadd/!!!", "incy://routing/onadd/e30=", "http://local"] {
@@ -329,4 +329,79 @@ fn disconnected_update_keeps_previous_model_across_restart_until_service_acknowl
     assert!(switching.rollback());
     assert!(switching.get(first).is_none());
     assert_eq!(switching.enabled, None);
+}
+
+#[test]
+fn routed_kill_switch_keeps_only_explicit_direct_and_fails_closed() {
+    use zzzvpn_core::ipc::KillSwitch;
+    let endpoints = Endpoints { proxy_port: 7788, control_port: 7799, secret: "local".into() };
+    let protected = Policy { kill_switch: KillSwitch::Routed, ..POLICY };
+    let exe = std::env::var_os("MIHOMO");
+    if let Some(exe) = &exe {
+        assert_eq!(format!("{:x}", Sha256::digest(std::fs::read(exe).unwrap())), zzzvpn_core::mihomo::EXE_SHA256);
+    }
+    for card in cards() {
+        let install = item(&card);
+        let b = &install.bundle;
+        let p = Plan::compile(b, protected).unwrap();
+        let strict = Plan::compile(b, Policy { kill_switch: KillSwitch::Strict, ..POLICY });
+        assert_eq!(strict.is_err(), b.model.has_direct());
+        assert_eq!(p.explicit_direct(), p.counts()[0] > 0);
+        for mode in [Mode::Tun, Mode::Proxy] {
+            let r = route(true);
+            let mut online = config::build_route(&r, mode, &endpoints, true);
+            let mut checking = online.clone();
+            p.apply_routed(&mut online, &r, false).unwrap();
+            p.apply_routed(&mut checking, &r, true).unwrap();
+            for cfg in [&online, &checking] {
+                assert!(!cfg["rules"].as_array().unwrap().iter().any(|row| row == "MATCH,DIRECT"));
+                assert_eq!(cfg["proxies"][1]["dialer-proxy"], "vpn-entry");
+            }
+            let mut variants = vec![online, checking];
+            if p.explicit_direct() {
+                let only = p.direct_only(mode, &endpoints).unwrap();
+                assert_eq!(only["proxies"], json!([]));
+                assert_eq!(only["dns"]["nameserver"], json!(["rcode://name_error"]));
+                assert!(!only.to_string().contains("exit.invalid"));
+                assert!(!only.to_string().contains("#vpn"));
+                assert!(only["dns"]["direct-nameserver"][0].as_str().unwrap().ends_with("#DIRECT"));
+                assert!(only["rules"].as_array().unwrap().iter().all(|l| !l.as_str().unwrap().contains(",vpn")));
+                variants.push(only);
+            } else {
+                assert!(p.direct_only(mode, &endpoints).is_err());
+            }
+            for (i, cfg) in variants.iter().enumerate() {
+                if i > 0 {
+                    let rules = cfg["rules"].as_array().unwrap();
+                    assert_eq!(rules.last().unwrap(), "MATCH,REJECT");
+                    for r in rules.iter().filter_map(|s| s.as_str()) {
+                        if r.contains(",DIRECT") {
+                            assert!(r.starts_with("RULE-SET,zzz-direct-"), "{r}");
+                        }
+                        if r.starts_with("RULE-SET,zzz-proxy-") {
+                            assert!(r.contains(",REJECT"));
+                        }
+                    }
+                }
+                if let Some(exe) = &exe {
+                    let mut child = Command::new(exe)
+                        .args(["-t", "-d", env!("CARGO_TARGET_TMPDIR"), "-f", "-"])
+                        .stdin(Stdio::piped())
+                        .stdout(Stdio::piped())
+                        .stderr(Stdio::piped())
+                        .spawn()
+                        .unwrap();
+                    child.stdin.take().unwrap().write_all(cfg.to_string().as_bytes()).unwrap();
+                    let out = child.wait_with_output().unwrap();
+                    assert!(
+                        out.status.success(),
+                        "{} {mode:?} #{i}: {} {}",
+                        card.variant,
+                        String::from_utf8_lossy(&out.stdout),
+                        String::from_utf8_lossy(&out.stderr)
+                    );
+                }
+            }
+        }
+    }
 }

@@ -202,7 +202,9 @@ fn encrypted_routing_snapshot_is_independent_and_survives_reload() {
     assert_eq!(restored.routing.selected().unwrap().stamp(), profile.routing.selected().unwrap().stamp());
     let mut bad = entry.clone();
     bad.bundle.data.ips.pop();
-    assert!(Plan::compile(&bad.bundle, Policy { allow_lan: true, kill_switch: false }).is_err());
+    assert!(
+        Plan::compile(&bad.bundle, Policy { allow_lan: true, kill_switch: zzzvpn_core::ipc::KillSwitch::Off }).is_err()
+    );
     assert_eq!(storage.load().unwrap().routing.enabled, Some(id));
     let mut final_profile = restored;
     final_profile.routing.remove(id, true).unwrap();

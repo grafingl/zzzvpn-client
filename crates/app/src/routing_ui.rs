@@ -14,7 +14,7 @@ use std::sync::{
     mpsc::{self, Receiver},
 };
 use zzzvpn_core::{
-    ipc::Phase,
+    ipc::{KillSwitch, Phase, Protection},
     routing::{self, Card, Format, Installation, Library, Plan, Policy},
 };
 type Result<T> = std::result::Result<T, String>;
@@ -47,6 +47,7 @@ pub struct Panel {
     expanded: bool,
     counts: [usize; 3],
     conflict: Option<String>,
+    policy: Option<Policy>,
     changes: Vec<String>,
     receiver: Option<Receiver<ResponseData>>,
     pending: Option<u64>,
@@ -55,6 +56,11 @@ pub struct Panel {
 }
 
 pub fn route_label(v: &View) -> String {
+    if v.status.protection == Protection::DirectOnly
+        && let Some(s) = &v.status.direct_access
+    {
+        return format!("Только прямые правила · {}", s.label);
+    }
     if v.split() {
         let coverage = "Раздельная маршрутизация";
         return v
@@ -220,7 +226,7 @@ impl Panel {
                 } else {
                     routing::load_with(&input, card.as_ref(), |url, max| routing::fetch(url, transport?, max))?
                 };
-                Plan::compile(&item.bundle, Policy { allow_lan: true, kill_switch: false })?;
+                Plan::compile(&item.bundle, Policy { allow_lan: true, kill_switch: KillSwitch::Off })?;
                 Ok(Loaded::Item(Box::new(item)))
             };
             let _ = tx.send(fetch());
@@ -252,14 +258,29 @@ impl Panel {
                 self.changes.push("Состав правил, баз и DNS не изменился".into())
             }
         }
-        let open = Policy { allow_lan: true, kill_switch: false };
+        let open = Policy { allow_lan: true, kill_switch: KillSwitch::Off };
         self.counts = Plan::compile(&it.bundle, open).map_or([0; 3], |p| p.counts());
-        self.conflict =
-            Plan::compile(&it.bundle, Policy { allow_lan: v.bypass_lan, kill_switch: v.status.protection.enabled() })
-                .err();
         self.preview = Some(Arc::new(it));
+        self.policy = None;
+        self.check_policy(v);
+    }
+    fn check_policy(&mut self, v: &View) {
+        let policy =
+            Policy { allow_lan: v.bypass_lan, kill_switch: v.status.protection.mode().unwrap_or(KillSwitch::Strict) };
+        if self.policy != Some(policy)
+            && let Some(item) = self.preview.as_ref()
+        {
+            if self.error == self.conflict {
+                self.error = None;
+            }
+            self.conflict = policy.check(&item.bundle.model).err();
+            self.policy = Some(policy);
+        }
     }
     fn poll(&mut self, v: &View) {
+        if self.page == Page::Preview {
+            self.check_policy(v);
+        }
         if let Some((id, result)) = &v.route_result
             && self.pending == Some(*id)
         {
@@ -378,6 +399,8 @@ impl Panel {
             w.marquee(ui, &a, ("routing-item", item.id), (1., 21., width), &name, 16.3, d.c.text, true, false);
             let note = if active {
                 "Действует"
+            } else if v.status.direct_access.as_ref().is_some_and(|s| s.id == item.id) {
+                "Только прямые"
             } else if current {
                 "При подключении"
             } else {
@@ -630,10 +653,15 @@ impl Panel {
             d.title(width - 14., top + 19., n, 17., color, crate::art::RC);
         }
         y += (height + 7.) * 3. + 3.;
-        if m.has_direct() {
+        let routed = v.status.protection.mode() == Some(KillSwitch::Routed);
+        if routed && m.explicit_direct() {
+            paragraph(d, &mut y, width, "Без VPN доступны только правила «Напрямую».", 14.2, c.accent);
+        } else if !routed && m.has_direct() && self.conflict.is_none() {
             paragraph(d, &mut y, width, "Этот трафик пойдёт вне VPN", 14.6, c.warning);
         }
-        let rest = if m.empty_rules() && m.global_proxy {
+        let rest = if routed && !m.global_proxy {
+            "Kill Switch отправит остальной трафик через VPN и заблокирует его при обрыве"
+        } else if m.empty_rules() && m.global_proxy {
             "Правила подключения сохраняются. Меняются только DNS и базы."
         } else if m.global_proxy {
             "Остальной трафик через VPN"
@@ -729,6 +757,15 @@ impl Panel {
                 &mut y,
                 width,
                 "При смене правил приложения заново откроют соединения. Выбранные серверы сохранятся.",
+                13.,
+                c.muted,
+            );
+        } else if routed && m.explicit_direct() {
+            paragraph(
+                d,
+                &mut y,
+                width,
+                "Прямой доступ откроется после проверки правил и закроется при выходе из ZZZvpn.",
                 13.,
                 c.muted,
             );

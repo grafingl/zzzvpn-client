@@ -64,6 +64,17 @@ pub enum Request {
     SetProtection {
         enabled: bool,
     },
+    // Separate verb: a previous service must not interpret a new mode as off.
+    SetKillSwitch {
+        mode: KillSwitch,
+    },
+    // One profile, tied to the lifetime of the requesting pipe. Never persisted
+    // by the service; the encrypted profile remains with the interactive user.
+    DirectAccess {
+        mode: Mode,
+        bypass_lan: bool,
+        routing: Option<Box<crate::routing::Selection>>,
+    },
     Disconnect,
 }
 
@@ -78,6 +89,38 @@ pub enum Phase {
     Failed,
 }
 
+/// Requested machine policy. Old SetProtection(true) always means Strict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KillSwitch {
+    #[default]
+    Off,
+    Strict,
+    Routed,
+}
+impl KillSwitch {
+    pub fn enabled(self) -> bool {
+        self != Self::Off
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Выкл.",
+            Self::Strict => "Строгий",
+            Self::Routed => "С маршрутизацией",
+        }
+    }
+    pub fn confirmed(self, connected: bool, direct: bool) -> Protection {
+        match (self, connected, direct) {
+            (Self::Off, _, _) => Protection::Off,
+            (Self::Strict, true, _) => Protection::Guarded,
+            (Self::Strict, false, _) => Protection::Blocked,
+            (Self::Routed, true, _) => Protection::RoutedGuarded,
+            (Self::Routed, false, true) => Protection::DirectOnly,
+            (Self::Routed, false, false) => Protection::RoutedBlocked,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Protection {
@@ -86,16 +129,33 @@ pub enum Protection {
     Off,
     Blocked,
     Guarded,
+    RoutedBlocked,
+    RoutedGuarded,
+    DirectOnly,
 }
 impl Protection {
+    pub fn mode(self) -> Option<KillSwitch> {
+        match self {
+            Self::Unknown => None,
+            Self::Off => Some(KillSwitch::Off),
+            Self::Guarded | Self::Blocked => Some(KillSwitch::Strict),
+            Self::RoutedGuarded | Self::RoutedBlocked | Self::DirectOnly => Some(KillSwitch::Routed),
+        }
+    }
     pub fn enabled(self) -> bool {
-        matches!(self, Self::Blocked | Self::Guarded)
+        self.mode().is_some_and(KillSwitch::enabled)
+    }
+    pub fn blocked(self) -> bool {
+        matches!(self, Self::Blocked | Self::RoutedBlocked)
     }
     pub fn label(self) -> &'static str {
         match self {
             Self::Off => "Постоянная блокировка выключена",
-            Self::Blocked => "Сеть заблокирована",
-            Self::Guarded => "Защита активна",
+            Self::Blocked => "Строгий · сеть заблокирована",
+            Self::Guarded => "Строгий · защита активна",
+            Self::RoutedBlocked => "С маршрутизацией · сеть заблокирована",
+            Self::RoutedGuarded => "С маршрутизацией · защита активна",
+            Self::DirectOnly => "Без VPN доступны только правила «Напрямую»",
             Self::Unknown => "Состояние защиты неизвестно",
         }
     }
@@ -181,6 +241,13 @@ pub struct Status {
     pub recovered_route: Option<RecoveredRoute>,
     #[serde(default)]
     pub active_direct: bool,
+    /// The confirmed, temporary direct-only layer, never a VPN confirmation.
+    #[serde(default)]
+    pub direct_access: Option<crate::routing::Stamp>,
+    #[serde(default)]
+    pub direct_mode: Option<Mode>,
+    #[serde(default)]
+    pub direct_lan: Option<bool>,
     #[serde(default)]
     pub routing_rejected: bool,
     #[serde(default)]
@@ -230,4 +297,27 @@ mod tests {
         let status = Status { message: Some("первая\nвторая".into()), ..Default::default() };
         assert!(!serde_json::to_string(&status).unwrap().contains('\n'));
     }
+}
+
+#[test]
+fn direct_only_is_never_an_active_vpn_and_legacy_requests_stay_strict() {
+    for mode in [KillSwitch::Off, KillSwitch::Strict, KillSwitch::Routed] {
+        let command = Request::SetKillSwitch { mode };
+        let raw = serde_json::to_string(&command).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&raw).unwrap(), command);
+        assert!(!raw.contains("set_protection"));
+        for live in [true, false] {
+            for direct in [true, false] {
+                let state = mode.confirmed(live, direct);
+                assert_eq!(state.mode(), Some(mode));
+                assert_eq!(state.enabled(), mode.enabled());
+                assert_eq!(state == Protection::DirectOnly, !live && direct && mode == KillSwitch::Routed);
+            }
+        }
+    }
+    let old = Request::SetProtection { enabled: true };
+    assert_eq!(serde_json::from_str::<Request>(r#"{"command":"set_protection","enabled":true}"#).unwrap(), old);
+    assert_eq!(Protection::Blocked.mode(), Some(KillSwitch::Strict));
+    assert_eq!(Protection::Guarded.mode(), Some(KillSwitch::Strict));
+    assert_eq!(Protection::Unknown.mode(), None);
 }

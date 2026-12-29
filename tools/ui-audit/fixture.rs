@@ -693,8 +693,11 @@ impl Window {
             "refresh" => self.send(crate::controller::Action::Refresh(101, None)),
             "offline" => self.send(crate::controller::Action::Simulate(crate::demo::Fault::Offline)),
             "fault" => self.send(crate::controller::Action::Simulate(crate::demo::Fault::Server)),
-            "protect" => self.send(crate::controller::Action::SetProtection(true)),
-            "release" => self.send(crate::controller::Action::SetProtection(false)),
+            "protect" => self.send(crate::controller::Action::SetProtection(zzzvpn_core::ipc::KillSwitch::Strict)),
+            "protect-routed" => {
+                self.send(crate::controller::Action::SetProtection(zzzvpn_core::ipc::KillSwitch::Routed))
+            }
+            "release" => self.send(crate::controller::Action::SetProtection(zzzvpn_core::ipc::KillSwitch::Off)),
             "edge" => self.open(crate::window::Popup::Pick(crate::groups::Hop::Exit)),
             "pair" => self.send(crate::controller::Action::Pair(
                 args.next().unwrap().parse().unwrap(),

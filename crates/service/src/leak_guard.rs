@@ -17,7 +17,7 @@ use windows_sys::core::GUID;
 use zzzvpn_core::{
     APP_NAME,
     config::{LOCAL_V4, LOCAL_V6},
-    ipc::Protection,
+    ipc::KillSwitch,
 };
 
 // Do not reuse the old ZoneVPN GUID: old and new guards can coexist.
@@ -41,6 +41,7 @@ fn invalid() -> io::Error {
 enum Priority {
     Deny = 0,
     Lan = 2,
+    Routed = 3,
     Dns = 4,
     Tunnel = 6,
     Service = 8,
@@ -302,8 +303,30 @@ fn inspect(e: &impl PolicyStore) -> io::Result<bool> {
     }
     Ok(true)
 }
+// This redundant deny records the explicitly chosen mode in the same WFP
+// transaction as the base rules. It never grants access. Older installations
+// have no marker and therefore stay strict. No per-user preferences are trusted.
+fn routed_marker() -> Rule {
+    Rule {
+        key: GUID::from_u128(FIRST_KEY + 0x100),
+        layer: OUT[0],
+        flags: FWPM_FILTER_FLAG_PERSISTENT,
+        action: FWP_ACTION_BLOCK,
+        priority: Priority::Dns,
+        conditions: vec![Condition::Protocol(UDP), Condition::RemotePort(DNS)],
+    }
+}
+fn inspect_mode(store: &impl PolicyStore) -> io::Result<KillSwitch> {
+    if !inspect(store)? {
+        return Ok(KillSwitch::Off);
+    }
+    Ok(if store.contains(&routed_marker(), true)? { KillSwitch::Routed } else { KillSwitch::Strict })
+}
+pub fn read_mode() -> io::Result<KillSwitch> {
+    inspect_mode(&Engine::open(POLICY, false)?)
+}
 pub fn read_policy() -> io::Result<bool> {
-    inspect(&Engine::open(POLICY, false)?)
+    read_mode().map(KillSwitch::enabled)
 }
 /// Deliberately narrower than an arbitrary WFP editor: every transaction
 /// uses only this product's sublayer and the keys compiled into base_rules.
@@ -339,10 +362,11 @@ impl PolicyStore for Engine {
         self.transaction(job)
     }
 }
-fn reconcile(store: &impl PolicyStore, on: bool) -> io::Result<()> {
+fn write_mode(store: &impl PolicyStore, mode: KillSwitch) -> io::Result<()> {
     store.atomic(|| {
         let exists = store.layer()?;
-        if on {
+        let marker = routed_marker();
+        if mode.enabled() {
             if !exists {
                 store.create()?;
             }
@@ -352,10 +376,19 @@ fn reconcile(store: &impl PolicyStore, on: bool) -> io::Result<()> {
                 }
                 store.install(&rule)?;
             }
-            if !inspect(store)? {
+            let routed = exists && store.contains(&marker, true)?;
+            match (mode, routed) {
+                (KillSwitch::Routed, false) => store.install(&marker)?,
+                (KillSwitch::Strict, true) => store.delete(&marker)?,
+                _ => {}
+            }
+            if inspect_mode(store)? != mode {
                 return Err(invalid());
             }
         } else if exists {
+            if store.contains(&marker, false)? {
+                store.delete(&marker)?;
+            }
             for rule in base_rules() {
                 if store.contains(&rule, false)? {
                     store.delete(&rule)?;
@@ -365,14 +398,24 @@ fn reconcile(store: &impl PolicyStore, on: bool) -> io::Result<()> {
         }
         Ok(())
     })?;
-    if inspect(store)? != on {
+    if inspect_mode(store)? != mode {
         return Err(invalid());
     }
     Ok(())
 }
-pub fn set_policy(on: bool) -> io::Result<()> {
-    reconcile(&Engine::open(POLICY, false)?, on)
+pub fn set_mode(mode: KillSwitch) -> io::Result<()> {
+    write_mode(&Engine::open(POLICY, false)?, mode)
 }
+pub fn set_policy(on: bool) -> io::Result<()> {
+    set_mode(if on { KillSwitch::Strict } else { KillSwitch::Off })
+}
+#[cfg(test)]
+use zzzvpn_core::ipc::Protection;
+#[cfg(test)]
+fn reconcile(store: &impl PolicyStore, on: bool) -> io::Result<()> {
+    write_mode(store, if on { KillSwitch::Strict } else { KillSwitch::Off })
+}
+#[cfg(test)]
 pub fn confirmed(state: io::Result<bool>, active: bool) -> Protection {
     match state {
         Ok(true) if active => Protection::Guarded,
@@ -380,6 +423,12 @@ pub fn confirmed(state: io::Result<bool>, active: bool) -> Protection {
         Ok(false) => Protection::Off,
         Err(_) => Protection::Unknown,
     }
+}
+
+/// Owned by the client's current pipe lease. Dropping this handle immediately
+/// removes the application-specific egress and direct-only tunnel permissions.
+pub(crate) struct DirectGrant {
+    _session: Engine,
 }
 
 pub struct LeakGuard {
@@ -427,6 +476,34 @@ impl LeakGuard {
     }
     fn closed() -> io::Result<Self> {
         Ok(Self { engine: Engine::open(POLICY, true)?, tunnel: None, strict: true, bypass: false })
+    }
+    pub fn standby() -> io::Result<Self> {
+        Self::closed()
+    }
+
+    /// The caller has verified the pinned engine and read back its complete
+    /// routing table. The exception only follows that executable running as
+    /// LocalSystem. A user launching another copy does not match the grant.
+    pub fn direct_grant(&self, core: &Path, temporary_tunnel: bool) -> io::Result<DirectGrant> {
+        if !self.strict || read_mode()? != KillSwitch::Routed || !self.interface_current() {
+            return Err(invalid());
+        }
+        let app = AppId::of(core)?;
+        let session = Engine::open(POLICY, true)?;
+        session.transaction(|| {
+            for protocol in [6, UDP] {
+                session.permit(
+                    &OUT,
+                    Priority::Routed,
+                    &[Condition::App(&app), Condition::System, Condition::Protocol(protocol)],
+                )?;
+            }
+            if temporary_tunnel && let Some(id) = self.tunnel {
+                session.permit(&BOTH, Priority::Tunnel, &[Condition::Interface(id)])?;
+            }
+            Ok(())
+        })?;
+        Ok(DirectGrant { _session: session })
     }
     pub fn endpoint(core: &Path, ips: &[IpAddr], ports: &[(u16, u16)], lan: bool) -> io::Result<Self> {
         let mut g = Self::closed()?;
@@ -539,8 +616,40 @@ impl Drop for AppId {
     }
 }
 
+// ALE_USER_ID uses a self-relative security descriptor with
+// FWP_ACTRL_MATCH_FILTER (0x1). The SCM runs the pinned worker as SYSTEM.
+struct SystemIdentity(FWP_BYTE_BLOB);
+impl SystemIdentity {
+    fn new() -> io::Result<Self> {
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+        };
+        let mut sd = null_mut();
+        let mut size = 0;
+        // SAFETY: the string is static and both output pointers are writable.
+        crate::win::check(unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                windows_sys::w!("D:(A;;0x1;;;SY)"),
+                SDDL_REVISION_1,
+                &mut sd,
+                &mut size,
+            )
+        })?;
+        Ok(Self(FWP_BYTE_BLOB { size, data: sd.cast() }))
+    }
+}
+impl Drop for SystemIdentity {
+    fn drop(&mut self) {
+        // SAFETY: ConvertStringSecurityDescriptorToSecurityDescriptorW allocated it.
+        unsafe {
+            windows_sys::Win32::Foundation::LocalFree(self.0.data.cast());
+        }
+    }
+}
+
 enum Condition<'a> {
     App(&'a AppId),
+    System,
     DhcpClient,
     Loopback,
     Interface(u64),
@@ -560,6 +669,7 @@ struct ConditionValue {
 
 enum ValueKind {
     App(*mut FWP_BYTE_BLOB),
+    System(SystemIdentity),
     Dhcp(AppId),
     Loopback,
     Interface(Box<u64>),
@@ -589,6 +699,7 @@ impl ConditionValue {
                 (FWPM_CONDITION_ALE_APP_ID, ValueKind::Dhcp(AppId::of(&exe)?))
             }
             Condition::App(app) => (FWPM_CONDITION_ALE_APP_ID, ValueKind::App(app.0)),
+            Condition::System => (FWPM_CONDITION_ALE_USER_ID, ValueKind::System(SystemIdentity::new()?)),
             Condition::Loopback => (FWPM_CONDITION_FLAGS, ValueKind::Loopback),
             Condition::Interface(luid) => (FWPM_CONDITION_IP_LOCAL_INTERFACE, ValueKind::Interface(Box::new(luid))),
             Condition::Protocol(protocol) => (FWPM_CONDITION_IP_PROTOCOL, ValueKind::Byte(protocol)),
@@ -625,6 +736,10 @@ impl ConditionValue {
             ValueKind::Dhcp(app) => {
                 value.r#type = FWP_BYTE_BLOB_TYPE;
                 value.Anonymous.byteBlob = app.0;
+            }
+            ValueKind::System(identity) => {
+                value.r#type = FWP_SECURITY_DESCRIPTOR_TYPE;
+                value.Anonymous.sd = &raw mut identity.0;
             }
             ValueKind::App(blob) => {
                 value.r#type = FWP_BYTE_BLOB_TYPE;
@@ -789,6 +904,48 @@ mod recovery_tests {
         reconcile(&store, false).unwrap();
         assert_eq!(confirmed(inspect(&store), false), Protection::Off);
         assert_eq!(*store.keys.borrow(), BTreeSet::from([[99; 8]]));
+    }
+    #[test]
+    fn routed_marker_cannot_replace_or_weaken_the_permanent_denies() {
+        let marker = routed_marker();
+        assert_eq!(marker.action, FWP_ACTION_BLOCK);
+        assert!(base_rules().iter().all(|r| !same(r.key, marker.key)));
+        let store = Model::default();
+        reconcile(&store, true).unwrap();
+        let base = store.keys.borrow().clone();
+        assert_eq!(inspect_mode(&store).unwrap(), KillSwitch::Strict);
+        store.fail.set(Some(marker.key.data4));
+        assert!(write_mode(&store, KillSwitch::Routed).is_err());
+        assert_eq!(*store.keys.borrow(), base);
+        store.fail.set(None);
+        write_mode(&store, KillSwitch::Routed).unwrap();
+        assert_eq!(inspect_mode(&store).unwrap(), KillSwitch::Routed);
+        assert!(base.is_subset(&store.keys.borrow()));
+        assert_eq!(store.keys.borrow().len(), base.len() + 1);
+        store.fail_commit.set(true);
+        assert!(write_mode(&store, KillSwitch::Strict).is_err());
+        assert_eq!(inspect_mode(&store).unwrap(), KillSwitch::Routed);
+        store.fail_commit.set(false);
+        write_mode(&store, KillSwitch::Strict).unwrap();
+        assert_eq!(*store.keys.borrow(), base);
+        write_mode(&store, KillSwitch::Routed).unwrap();
+        store.keys.borrow_mut().remove(&base_rules()[0].key.data4);
+        assert!(inspect_mode(&store).is_err());
+        reconcile(&store, false).unwrap();
+        assert_eq!(inspect_mode(&store).unwrap(), KillSwitch::Off);
+        assert!(store.keys.borrow().is_empty());
+    }
+    #[test]
+    fn direct_permission_uses_a_system_identity_and_dns_stays_higher_priority() {
+        let mut identity = ConditionValue::new(&Condition::System).unwrap();
+        let active = identity.as_condition();
+        assert!(same(active.fieldKey, FWPM_CONDITION_ALE_USER_ID));
+        assert_eq!(active.conditionValue.r#type, FWP_SECURITY_DESCRIPTOR_TYPE);
+        // SAFETY: this is the live self-relative descriptor owned by identity.
+        let sd = unsafe { &*active.conditionValue.Anonymous.sd };
+        assert!(sd.size > 0 && !sd.data.is_null());
+        let priority = Priority::Routed as u8;
+        assert!(priority < Priority::Dns as u8 && priority > Priority::Deny as u8);
     }
     #[test]
     fn failed_add_delete_or_commit_is_atomic() {

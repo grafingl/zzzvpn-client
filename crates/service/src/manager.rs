@@ -12,11 +12,13 @@ use std::time::{Duration, Instant};
 use std::sync::atomic::AtomicBool;
 use zzzvpn_core::config::Mode;
 use zzzvpn_core::journal::Owner;
+mod direct;
 mod zone;
+use direct::{Clients, Standby};
 use zzzvpn_core::failure::Failure;
 use zzzvpn_core::geo::{self, Exit};
 use zzzvpn_core::http;
-use zzzvpn_core::ipc::{ClockProof, ClockReport, ClockState, Phase, Protection, Request, Status};
+use zzzvpn_core::ipc::{ClockProof, ClockReport, ClockState, KillSwitch, Phase, Protection, Request, Status};
 use zzzvpn_core::server::Route;
 use zzzvpn_core::{
     probe::{Batch, Catalog, Node, Outcome, Progress},
@@ -86,8 +88,16 @@ enum Message {
     },
     Exited(u64),
     Sleep(bool),
+    DirectAccess {
+        actor: Owner,
+        intent: u64,
+        mode: Mode,
+        bypass_lan: bool,
+        routing: Option<Box<Selection>>,
+        reply: Sender<Result<(), String>>,
+    },
     Policy {
-        enabled: bool,
+        mode: KillSwitch,
         reply: Sender<bool>,
         deadline: Instant,
     },
@@ -117,6 +127,9 @@ enum Message {
 #[derive(Default)]
 struct Shared {
     status: Mutex<Status>,
+    clients: Clients,
+    suspended: AtomicBool,
+    direct: Mutex<Option<leak_guard::DirectGrant>>,
     /// Номер последней команды. По нему выполняющаяся работа узнаёт, что устарела.
     intent: AtomicU64,
     location_ticket: AtomicU64,
@@ -160,7 +173,9 @@ impl Shared {
 
     fn next_intent(&self) -> u64 {
         self.cancel(None, None);
-        self.intent.fetch_add(1, Ordering::SeqCst) + 1
+        let next = self.intent.fetch_add(1, Ordering::SeqCst) + 1;
+        self.revoke_direct();
+        next
     }
 
     fn update(&self, change: impl FnOnce(&mut Status)) {
@@ -169,8 +184,11 @@ impl Shared {
 
     fn enter(&self, phase: Phase, message: Option<String>) {
         self.update(|status| {
-            let protection =
-                if status.protection == Protection::Guarded { Protection::Unknown } else { status.protection };
+            let protection = match status.protection {
+                Protection::Guarded => Protection::Unknown,
+                Protection::DirectOnly | Protection::RoutedGuarded => Protection::RoutedBlocked,
+                other => other,
+            };
             let clock = status.clock.clone();
             *status = Status { phase, message, protection, clock, ..Default::default() };
         });
@@ -207,7 +225,7 @@ impl Handle {
             let active = lock(&self.shared.actor);
             if active.as_ref().is_some_and(|who| who != &actor) {
                 let status = lock(&self.shared.status);
-                if status.phase.is_active() || status.phase == Phase::Disconnecting {
+                if status.phase.is_active() || status.phase == Phase::Disconnecting || status.direct_access.is_some() {
                     return Status {
                         phase: Phase::Failed,
                         message: Some("VPN принадлежит другому сеансу Windows.".into()),
@@ -287,9 +305,22 @@ impl Handle {
                 self.send(Message::Check { owner: client, batch, intent: self.shared.intent.load(Ordering::SeqCst) });
             }
             Request::CancelMeasure { token } => self.shared.cancel(Some(client), Some(token)),
+            Request::DirectAccess { mode, bypass_lan, routing } => {
+                if let Err(message) = self.request_direct(client, actor, mode, bypass_lan, routing) {
+                    return Status {
+                        timezone: timezone::current(),
+                        routing_error: Some(message),
+                        ..lock(&self.shared.status).clone()
+                    };
+                }
+            }
             Request::SetProtection { enabled } => {
+                let mode = if enabled { KillSwitch::Strict } else { KillSwitch::Off };
+                return self.dispatch(client, actor, Request::SetKillSwitch { mode });
+            }
+            Request::SetKillSwitch { mode } => {
                 let (tx, rx) = channel();
-                self.send(Message::Policy { enabled, reply: tx, deadline: Instant::now() + Duration::from_secs(8) });
+                self.send(Message::Policy { mode, reply: tx, deadline: Instant::now() + Duration::from_secs(8) });
                 if rx.recv_timeout(Duration::from_secs(25)) != Ok(true) {
                     return Status {
                         phase: Phase::Failed,
@@ -348,14 +379,20 @@ impl Handle {
     }
 
     pub fn client_gone(&self, client: ClientId) {
+        lock(&self.shared.clients).remove(&client);
         self.shared.cancel(Some(client), None);
-        if lock(&self.shared.owner).take_if(|owner| *owner == client).is_some() {
+        let mut owner = lock(&self.shared.owner);
+        if owner.take_if(|owner| *owner == client).is_some() {
             self.disconnect();
         }
     }
 
     pub fn sleeping(&self, sleep: bool) {
         self.shared.invalidate_observations();
+        self.shared.suspended.store(sleep, Ordering::SeqCst);
+        if sleep {
+            self.shared.revoke_direct();
+        }
         self.send(Message::Sleep(sleep));
     }
 
@@ -395,7 +432,7 @@ impl From<Failure> for Interrupted {
 
 fn prepare(selection: &Selection, route: &Route, lan: bool) -> Result<Applied, String> {
     let policy = Policy {
-        kill_switch: leak_guard::read_policy().map_err(|_| "Неизвестно состояние защиты.")?,
+        kill_switch: leak_guard::read_mode().map_err(|_| "Неизвестно состояние защиты.")?,
         allow_lan: lan,
     };
     let plan = Plan::compile(&selection.bundle, policy)?;
@@ -450,7 +487,8 @@ struct Manager {
     sender: Sender<Message>,
     settings: Settings,
     guard: Option<LeakGuard>,
-    policy: Option<bool>,
+    policy: Option<KillSwitch>,
+    standby: Option<Standby>,
     awake: bool,
     sequence: u64,
     location_epoch: u64,
@@ -480,6 +518,7 @@ pub fn start(settings: Settings) -> (Handle, thread::JoinHandle<()>) {
         sender,
         settings,
         policy: None,
+        standby: None,
         awake: true,
         sequence: 0,
         location_epoch: 0,
@@ -508,6 +547,7 @@ impl Manager {
             match receiver.recv_timeout(self.idle_time()) {
                 Ok(Message::Sleep(sleep)) => {
                     if sleep {
+                        self.stop_standby();
                         self.end_measure();
                         self.invalidate_location();
                     }
@@ -554,13 +594,18 @@ impl Manager {
                         auto_zone,
                     })
                 }
-                Ok(Message::Policy { enabled, reply, deadline }) => {
+                Ok(Message::DirectAccess { actor, intent, mode, bypass_lan, routing, reply }) => {
+                    let result = self.direct_access(intent, &actor, mode, bypass_lan, routing.as_deref());
+                    self.refresh_protection();
+                    let _ = reply.send(result);
+                }
+                Ok(Message::Policy { mode, reply, deadline }) => {
                     if Instant::now() > deadline
                         || matches!(lock(&self.shared.status).phase, Phase::Connecting | Phase::Disconnecting)
                     {
                         let _ = reply.send(false);
                     } else {
-                        self.change_policy(enabled, reply);
+                        self.change_policy(mode, reply);
                     }
                 }
                 Ok(Message::Disconnect { intent }) => {
@@ -578,6 +623,7 @@ impl Manager {
                     }
                 }
                 Ok(Message::SessionChanged) => {
+                    self.check_direct_session();
                     self.restore_leftovers();
                     if self.awake
                         && let (Some(t), Some((core, _))) = (&self.target, &self.core)
@@ -609,18 +655,42 @@ impl Manager {
             return Err("Маршрут изменился.".into());
         }
         self.end_measure();
+        let policy = leak_guard::read_mode().map_err(|_| "Не удалось проверить Kill Switch.")?;
+        if self.policy != Some(policy) {
+            return Err("Политика защиты изменилась.".into());
+        }
+        let routed = policy == KillSwitch::Routed;
         let target = self.target.as_mut().ok_or("Нет действующего маршрута.")?;
         let (core, _) = self.core.as_mut().ok_or("Ядро не запущено.")?;
-        core.set_plan(&target.route, next.as_ref().map(|p| &p.1))
-            .map_err(|_| "Ядро не подтвердило новые правила. Сохранена предыдущая версия.")?;
+        self.shared.revoke_direct();
+        let applied = core.set_plan(&target.route, next.as_ref().map(|p| &p.1), routed).is_ok();
         if !self.shared.is_current(intent) {
-            let _ = core.set_plan(&target.route, target.routing.as_ref().map(|p| &p.1));
             return Err("Маршрут изменился во время проверки.".into());
+        }
+        // A failed reload is eligible for a new grant only if the previous
+        // configuration was read back successfully. Never reuse the old grant.
+        let current = if applied { &next } else { &target.routing };
+        let explicit = current.as_ref().is_some_and(|p| p.1.explicit_direct());
+        if routed
+            && (!core.is_running()
+                || (!applied && core.confirm_current().is_err())
+                || self.guard.as_ref().is_none_or(|guard| {
+                    !guard.interface_current() || (explicit && self.shared.allow_direct(intent, guard, false).is_err())
+                }))
+        {
+            self.invalidate();
+            return Err("Прямой доступ закрыт. Восстанавливаю предыдущий маршрут.".into());
+        }
+        if !applied {
+            return Err("Ядро не подтвердило новые правила. Сохранена предыдущая версия.".into());
         }
         target.routing = next;
         self.shared.update(|s| {
-            s.active_routing = target.routing.as_ref().map(|p| p.0.clone());
-            s.active_direct = target.routing.as_ref().is_some_and(|p| p.1.has_direct());
+            if self.shared.is_current(intent) {
+                s.active_routing = target.routing.as_ref().map(|p| p.0.clone());
+                s.active_direct =
+                    if routed { explicit } else { target.routing.as_ref().is_some_and(|p| p.1.has_direct()) };
+            }
         });
         let port = core.proxy_port();
         self.invalidate_location();
@@ -731,43 +801,54 @@ impl Manager {
     }
 
     fn refresh_protection(&mut self) {
-        let actual = leak_guard::read_policy();
-        self.policy = actual.as_ref().ok().copied();
+        self.policy = leak_guard::read_mode().ok();
+        self.check_standby();
+        if self.policy != Some(KillSwitch::Routed) && lock(&self.shared.direct).is_some() {
+            self.shared.revoke_direct();
+        }
         let allows = self.guard.as_ref().is_some_and(LeakGuard::strict) && self.gate.is_none();
+        let direct = lock(&self.shared.direct).is_some();
         self.shared.update(|s| {
-            s.protection = if allows && s.phase != Phase::Connected {
-                Protection::Unknown
-            } else {
-                leak_guard::confirmed(actual, allows && s.phase == Phase::Connected)
+            let connected = s.phase == Phase::Connected && allows;
+            s.protection = match self.policy {
+                Some(KillSwitch::Off) if allows => Protection::Unknown,
+                Some(KillSwitch::Routed) if connected && s.active_direct && !direct => Protection::Unknown,
+                Some(_) if allows && !connected && !direct => Protection::Unknown,
+                Some(m) if m.enabled() && s.phase == Phase::Connected && !allows => Protection::Unknown,
+                Some(m) => m.confirmed(connected, direct),
+                None => Protection::Unknown,
             };
         });
     }
 
-    fn change_policy(&mut self, on: bool, reply: Sender<bool>) {
-        if on && self.target.as_ref().and_then(|t| t.routing.as_ref()).is_some_and(|p| p.1.has_direct()) {
+    fn change_policy(&mut self, mode: KillSwitch, reply: Sender<bool>) {
+        if mode == KillSwitch::Strict
+            && (self.standby.is_some()
+                || self.target.as_ref().and_then(|t| t.routing.as_ref()).is_some_and(|p| p.1.has_direct()))
+        {
             let _ = reply.send(false);
             return;
         }
         self.end_measure();
-        if self.policy == Some(on) {
+        if self.policy == Some(mode) {
             self.refresh_protection();
-            let _ = reply.send(self.policy == Some(on));
+            let _ = reply.send(self.policy == Some(mode));
             return;
         }
         let current = self.target.take();
-        // Install persistent denies before revoking old ordinary TUN exceptions.
-        // On disable, close session grants before deleting the private sublayer.
-        if on && leak_guard::set_policy(true).is_err() {
+        self.shared.revoke_direct();
+        self.stop_standby();
+        // Both enabled modes share the permanent denies. Changing between
+        // them only changes a restrictive marker inside a WFP transaction.
+        if mode.enabled() && leak_guard::set_mode(mode).is_err() {
             self.target = current;
             self.refresh_protection();
             let _ = reply.send(false);
             return;
         }
-        if current.is_some() {
-            self.shared.enter(Phase::Connecting, Some("Перенастройка защиты".into()));
-        }
         // Protection changes preserve the original clock snapshot.
         if current.is_some() {
+            self.shared.enter(Phase::Connecting, Some("Перенастройка защиты".into()));
             self.invalidate_location();
             self.guard = None;
             self.settings.restore_proxies();
@@ -775,9 +856,9 @@ impl Manager {
         } else {
             self.tear_down();
         }
-        let result = on || leak_guard::set_policy(false).is_ok();
+        let result = mode.enabled() || leak_guard::set_mode(mode).is_ok();
         self.refresh_protection();
-        let success = result && self.policy == Some(on);
+        let success = result && self.policy == Some(mode);
         let _ = reply.send(success);
         if let Some(target) = current
             && self.shared.is_current(target.intent)
@@ -787,6 +868,9 @@ impl Manager {
     }
 
     fn idle_time(&self) -> Duration {
+        if self.standby.is_some() {
+            return WATCH_INTERVAL;
+        }
         if self.checking.is_some() {
             return Duration::from_millis(180);
         }
@@ -798,7 +882,7 @@ impl Manager {
     }
 
     fn restore_leftovers(&mut self) {
-        if self.target.is_none() && self.settings.needs_restore() {
+        if self.target.is_none() && self.standby.is_none() && self.settings.needs_restore() {
             self.settings.restore();
             if !self.settings.zone_pending() {
                 self.home = None;
@@ -863,6 +947,7 @@ impl Manager {
     /// Revoke dynamic permits first. A failed or delayed retry never lifts the
     /// persistent deny layer. Keep the manager responsive during retry backoff.
     fn invalidate(&mut self) {
+        self.shared.revoke_direct();
         self.end_measure();
         if !self.target.as_ref().is_some_and(|t| self.shared.is_current(t.intent)) {
             return;
@@ -882,7 +967,11 @@ impl Manager {
         if !self.awake || !strict || self.core.is_none() {
             return;
         }
-        if self.routes != crate::routes::snapshot().ok()
+        let missing_grant = self.policy == Some(KillSwitch::Routed)
+            && self.target.as_ref().and_then(|t| t.routing.as_ref()).is_some_and(|p| p.1.explicit_direct())
+            && lock(&self.shared.direct).is_none();
+        if missing_grant
+            || self.routes != crate::routes::snapshot().ok()
             || !self.guard.as_ref().is_some_and(LeakGuard::interface_current)
         {
             self.invalidate();
@@ -919,21 +1008,45 @@ impl Manager {
         if self.guard.as_ref().is_some_and(LeakGuard::strict) {
             self.guard = None;
         }
-        self.shared.enter(Phase::Connecting, Some(RECONNECTING.into()));
+        if self.standby.is_none() {
+            self.shared.enter(Phase::Connecting, Some(RECONNECTING.into()));
+        }
         match self.establish(&target) {
             Ok(()) => self.failures = 0,
             Err(Interrupted::Cancelled) => {}
             Err(Interrupted::Failed(_)) => {
-                self.stop_core();
-                self.shared.enter(Phase::Connecting, Some(RECONNECTING.into()));
+                if self.standby.is_none() {
+                    self.stop_core();
+                    self.shared.enter(Phase::Connecting, Some(RECONNECTING.into()));
+                } else {
+                    self.shared.update(|s| {
+                        if self.shared.is_current(target.intent) {
+                            s.message = Some(RECONNECTING.into());
+                        }
+                    });
+                }
                 self.next_retry = Instant::now() + retry_pause(self.failures);
                 self.failures = self.failures.saturating_add(1);
+                // Keep exactly this confirmed selection alive during backoff.
+                if self.standby.is_none()
+                    && self.policy == Some(KillSwitch::Routed)
+                    && let Some(plan) = &target.routing
+                    && plan.1.explicit_direct()
+                {
+                    let _ = self.start_standby(target.intent, &target.actor, target.mode, target.bypass_lan, plan);
+                }
             }
         }
         self.target = Some(target);
     }
 
     fn establish(&mut self, target: &Target) -> Result<(), Interrupted> {
+        // A new command revokes its predecessor in next_intent. During an
+        // automatic retry the same verified direct-only session may stay alive
+        // until we are actually ready to start the next core.
+        if self.standby.is_none() {
+            self.shared.revoke_direct();
+        }
         self.invalidate_location();
         if !target.auto_zone && self.settings.zone_pending() {
             self.settings.restore_timezone();
@@ -951,8 +1064,11 @@ impl Manager {
         proceed()?;
 
         self.refresh_protection();
-        let strict = self.policy.ok_or(Failure::LeakProtection)?;
-        if strict && target.routing.as_ref().is_some_and(|p| p.1.has_direct()) {
+        let policy = self.policy.ok_or(Failure::LeakProtection)?;
+        let strict = policy.enabled();
+        let routed = policy == KillSwitch::Routed;
+        let explicit = routed && target.routing.as_ref().is_some_and(|p| p.1.explicit_direct());
+        if policy == KillSwitch::Strict && target.routing.as_ref().is_some_and(|p| p.1.has_direct()) {
             return Err(Failure::Routing.into());
         }
         let stage = |text: &str| {
@@ -1012,8 +1128,33 @@ impl Manager {
         if target.routing.is_some() || target.route.is_double() {
             core.confirm_current()?;
         }
-        let latency = check_connection(core, &cancelled)?;
         let port = core.proxy_port();
+        if explicit {
+            // Initial rules reject VPN destinations except the fixed health
+            // probes. Make only the confirmed direct rules available meanwhile.
+            if target.mode == Mode::Proxy {
+                self.settings.set_proxy(&target.actor, port, false).map_err(|_| Failure::SystemProxy)?;
+            }
+            shared.allow_direct(target.intent, self.guard.as_ref().ok_or(Failure::LeakProtection)?, true)?;
+            self.gate = None;
+            shared.update(|s| {
+                if !cancelled() {
+                    s.protection = Protection::DirectOnly;
+                }
+            });
+        }
+        let latency = check_connection(core, &cancelled)?;
+        proceed()?;
+        if explicit {
+            shared.revoke_direct();
+            core.set_plan(&target.route, target.routing.as_ref().map(|p| &p.1), true)?;
+            let guard = self.guard.as_mut().ok_or(Failure::LeakProtection)?;
+            if target.mode == Mode::Tun {
+                open_tunnel(guard, core, &cancelled)?;
+            }
+            proceed()?;
+            shared.allow_direct(target.intent, guard, false)?;
+        }
         if target.mode == Mode::Proxy {
             self.settings.set_proxy(&target.actor, port, target.bypass_lan).map_err(|_| Failure::SystemProxy)?;
             if !strict {
@@ -1029,7 +1170,7 @@ impl Manager {
         if strict {
             self.routes = Some(crate::routes::snapshot().map_err(|_| Failure::LeakProtection)?);
             self.next_probe = Instant::now() + Duration::from_secs(20);
-            if leak_guard::read_policy().ok() != Some(true) {
+            if leak_guard::read_mode().ok() != Some(policy) {
                 return Err(Failure::LeakProtection.into());
             }
             let guard = self.guard.as_ref().ok_or(Failure::LeakProtection)?;
@@ -1045,13 +1186,16 @@ impl Manager {
             *status = Status {
                 phase: Phase::Connected,
                 active_auto_zone: Some(target.auto_zone),
-                active_direct: target.routing.as_ref().is_some_and(|p| p.1.has_direct()),
+                active_direct: target
+                    .routing
+                    .as_ref()
+                    .is_some_and(|p| if routed { p.1.explicit_direct() } else { p.1.has_direct() }),
                 clock: ClockReport { home: self.home.clone(), state: ClockState::Idle, ..Default::default() },
                 active_routing: target.routing.as_ref().map(|p| p.0.clone()),
                 active_mode: Some(target.mode),
                 active_double: target.route.is_double(),
                 active_lan: Some(target.bypass_lan),
-                protection: if strict { Protection::Guarded } else { Protection::Off },
+                protection: policy.confirmed(true, explicit),
                 message: Some(LOCATING.into()),
                 proxy_port: Some(port),
                 latency_ms: Some(latency),
@@ -1072,6 +1216,18 @@ impl Manager {
         if self.guard.as_ref().is_some_and(LeakGuard::strict) {
             self.guard = None;
         }
+        // The service's endpoint lookup never uses the system proxy. A TUN
+        // can intercept that lookup, so close it before resolving a hostname.
+        let resolved = if strict && target.mode == Mode::Proxy && self.standby.is_some() {
+            let ep = Endpoint::resolve(target.route.first())?;
+            if cancelled() {
+                return Ok(());
+            }
+            Some(ep)
+        } else {
+            None
+        };
+        self.stop_standby();
         if target.mode == Mode::Tun {
             self.settings.restore_proxies();
         }
@@ -1079,7 +1235,10 @@ impl Manager {
         let exe = core_process::executable().map_err(|_| Failure::DamagedInstallation)?;
         let endpoint = if strict {
             self.guard = None;
-            let resolved = Endpoint::resolve(target.route.first())?;
+            let resolved = match resolved {
+                Some(e) => e,
+                None => Endpoint::resolve(target.route.first())?,
+            };
             if cancelled() {
                 return Ok(());
             }
@@ -1102,6 +1261,7 @@ impl Manager {
             endpoint.as_ref(),
             target.routing.as_ref().map(|p| &p.1),
             catalog,
+            self.policy == Some(KillSwitch::Routed),
         )?;
         self.gate = gate;
         let generation = self.sequence;
@@ -1114,6 +1274,7 @@ impl Manager {
     }
 
     fn stop_core(&mut self) {
+        self.shared.revoke_direct();
         self.sequence = self.sequence.wrapping_add(1);
         self.probe = None;
         self.routes = None;
@@ -1128,6 +1289,8 @@ impl Manager {
 
     /// Выключает VPN и возвращает Windows в исходное состояние.
     fn tear_down(&mut self) {
+        self.shared.revoke_direct();
+        self.stop_standby();
         self.end_measure();
         self.target = None;
         self.keep_home();
