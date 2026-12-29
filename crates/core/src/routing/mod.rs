@@ -1,7 +1,9 @@
 //! Profile data is separate from the subscription client's HTTP identity.
 //! The service only accepts this typed model and bounded binary databases.
 //! No external JSON is merged into a core configuration.
+mod applications;
 mod database;
+pub use applications::{Application, Executable, RoutingSelection, Selection};
 mod download;
 mod plan;
 pub use download::{
@@ -397,21 +399,13 @@ pub struct Stamp {
     pub fingerprint: String,
     pub label: String,
 }
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Selection {
-    pub id: u64,
-    pub bundle: Bundle,
-}
-impl Selection {
-    pub fn stamp(&self) -> Stamp {
-        Stamp { id: self.id, fingerprint: self.bundle.fingerprint(), label: self.bundle.label() }
-    }
-}
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Library {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pending: Option<Pending>,
     pub profiles: Vec<Installation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub applications: Vec<Application>,
     pub enabled: Option<u64>,
     last: u64,
 }
@@ -430,11 +424,18 @@ impl Library {
             return;
         }
         let Some(now) = self.enabled.and_then(|id| self.get(id)) else { return };
+        // Changing only the application list must not invent a profile
+        // rollback or discard the original pending profile.
+        if old.enabled == Some(now.id) && old.get(now.id) == Some(now) && old.pending.is_none() {
+            self.pending = None;
+            return;
+        }
+        let Some(expected) = self.effective().map(|s| s.stamp()) else { return };
         let previous = match &old.pending {
             Some(saved) => saved.previous.clone(),
             None => old.enabled.and_then(|id| old.get(id)).cloned(),
         };
-        self.pending = Some(Pending { expected: now.stamp(), previous });
+        self.pending = Some(Pending { expected, previous });
     }
 
     pub fn confirm(&mut self, actual: Option<&Stamp>) -> bool {
@@ -463,9 +464,6 @@ impl Library {
 
     pub fn get(&self, id: u64) -> Option<&Installation> {
         self.profiles.iter().find(|p| p.id == id)
-    }
-    pub fn selected(&self) -> Option<Selection> {
-        self.enabled.and_then(|id| self.get(id)).map(|p| Selection { id: p.id, bundle: p.bundle.clone() })
     }
     pub fn install(&mut self, mut item: Installation, replace: Option<u64>) -> Result<u64> {
         let duplicate = self

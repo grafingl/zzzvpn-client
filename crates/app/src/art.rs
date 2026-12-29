@@ -111,6 +111,7 @@ pub enum Icon {
     Rename,
     Diagnostics,
     Login,
+    Applications,
     Restore,
     Back,
     Favorite,
@@ -398,6 +399,12 @@ impl Canvas {
                 for (i, top) in [0., -0.47, -0.28].into_iter().enumerate() {
                     let x = -0.45 + i as f32 * 0.29;
                     line(x, 0.15, x, top, 0.13);
+                }
+            }
+            Applications => {
+                for (x, y) in [(-0.49, -0.49), (0.49, -0.49), (-0.49, 0.49), (0.49, 0.49)] {
+                    let tile = Rect::from_center_size(pt(x, y), vec2(0.78 * r, 0.78 * r));
+                    self.p.rect_filled(tile, 0.14 * r, c);
                 }
             }
             Login => {

@@ -111,7 +111,7 @@ fn needs_client(request: &Request) -> bool {
     match request {
         Request::DirectAccess { .. } => true,
         Request::ConnectConfigured { routing: Some(s), .. } | Request::ApplyRouting { routing: Some(s) } => {
-            s.bundle.model.explicit_direct()
+            s.explicit_direct()
         }
         _ => false,
     }

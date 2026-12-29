@@ -46,14 +46,14 @@ pub enum Request {
         mode: Mode,
         route: crate::server::Route,
         bypass_lan: bool,
-        routing: Option<Box<crate::routing::Selection>>,
+        routing: Option<Box<crate::routing::RoutingSelection>>,
         catalog: Vec<crate::probe::Node>,
     },
     SetAutoZone {
         enabled: bool,
     },
     ApplyRouting {
-        routing: Option<Box<crate::routing::Selection>>,
+        routing: Option<Box<crate::routing::RoutingSelection>>,
     },
     Measure {
         batch: crate::probe::Batch,
@@ -73,7 +73,7 @@ pub enum Request {
     DirectAccess {
         mode: Mode,
         bypass_lan: bool,
-        routing: Option<Box<crate::routing::Selection>>,
+        routing: Option<Box<crate::routing::RoutingSelection>>,
     },
     Disconnect,
 }
@@ -99,6 +99,12 @@ pub enum KillSwitch {
     Routed,
 }
 impl KillSwitch {
+    /// Both enabled modes require the system guard. Only strict mode
+    /// rejects explicit direct matches at profile validation time.
+    pub const fn routing_policy(self, allow_lan: bool) -> crate::routing::Policy {
+        crate::routing::Policy { allow_lan, kill_switch: matches!(self, Self::Strict) }
+    }
+
     pub fn enabled(self) -> bool {
         self != Self::Off
     }
@@ -155,7 +161,7 @@ impl Protection {
             Self::Guarded => "Строгий · защита активна",
             Self::RoutedBlocked => "С маршрутизацией · сеть заблокирована",
             Self::RoutedGuarded => "С маршрутизацией · защита активна",
-            Self::DirectOnly => "Без VPN доступны только правила «Напрямую»",
+            Self::DirectOnly => "Без VPN действуют только прямые исключения",
             Self::Unknown => "Состояние защиты неизвестно",
         }
     }

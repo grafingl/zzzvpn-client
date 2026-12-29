@@ -51,6 +51,58 @@ def verify(case, folder):
     if stem in {"black-hole", "black-hole-sizes"}:
         import verify_black_hole
         verify_black_hole.verify(stem, folder, states, state, requires)
+    if stem in {"route-apps", "route-apps-wide"}:
+        def apps(key, total, active, protection="Off"):
+            state(key, " protection="+protection+" ", f" apps={total} app_enabled={active}")
+        if stem=="route-apps":
+            for key in ("library","empty","cleared"):
+                apps(key,0,0)
+            requires("library","Приложения","Установить профиль","RoscomVPN")
+            requires("empty","Добавить EXE")
+            apps("dropped",1,1)
+            requires("dropped","Убрать internal-audit.exe")
+            for key in ("added","expanded"):
+                apps(key,3,3)
+                requires(key,"Studio.exe","Launcher.exe","PLAYER.exe","Отключить все")
+            requires("expanded","Скопировать путь")
+            assert "Скопировать путь" not in labels("added")
+            apps("paused",3,2)
+            for key in ("removed","duplicate","connected","first"):
+                apps(key,2,1)
+            assert "PLAYER.exe" not in labels("removed")
+            apps("live",2,2)
+            state("live","state=Connected","active_mode=Some(Tun)")
+            apps("all-off",2,0)
+            state("all-off","state=Connected")
+            for key in ("direct","protected"):
+                apps(key,2,1,"DirectOnly")
+                state(key,"state=Disconnected")
+            apps("blocked",2,0,"RoutedBlocked")
+            apps("strict",3,0,"Blocked")
+            requires("strict","Убрать Сервис.exe")
+            assert "Studio.exe" not in labels("strict")
+            apps("off",3,0)
+        else:
+            from PIL import Image
+            for key in ("pair","lower"):
+                apps(key,2,2)
+            for key in ("second","long","small","summary"):
+                apps(key,2,1)
+            requires("summary","Приложения")
+            requires("long","Скопировать путь")
+            state("small","ppp=1.50","light=false")
+            for key in ("pair","second"):
+                state(key,"light=true")
+                buttons=[(float(x),float(y)) for x,y,title in
+                         (row.split(" ",2) for row in controls(key)) if title=="Tool.exe"]
+                assert len(buttons)==2 and buttons[0][1]<buttons[1][1]
+                delete=next(float(line.split()[0]) for line in controls(key) if "Убрать Tool.exe" in line)
+                with Image.open(folder/(key+".png")) as im:
+                    def on(pos):
+                        y=round(pos[1])
+                        region=im.crop((round(delete-56),y-6,round(delete-21),y+6)).convert("RGB")
+                        return sum(r>220 and g>195 and b<80 for r,g,b in region.getdata())>50
+                    assert on(buttons[0]) and on(buttons[1])==(key=="pair"), (key,buttons)
     if stem in {"kill-routed", "kill-routed-keys"}:
         from PIL import Image
 

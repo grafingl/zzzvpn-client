@@ -22,7 +22,7 @@ use zzzvpn_core::ipc::{ClockProof, ClockReport, ClockState, KillSwitch, Phase, P
 use zzzvpn_core::server::Route;
 use zzzvpn_core::{
     probe::{Batch, Catalog, Node, Outcome, Progress},
-    routing::{Plan, Policy, Selection, Stamp},
+    routing::{Plan, RoutingSelection, Stamp},
 };
 
 use crate::bootstrap::Endpoint;
@@ -78,7 +78,7 @@ enum Message {
     },
     Apply {
         intent: u64,
-        requested: Option<Box<Selection>>,
+        requested: Option<Box<RoutingSelection>>,
         reply: Sender<Result<(), String>>,
     },
     Check {
@@ -93,7 +93,7 @@ enum Message {
         intent: u64,
         mode: Mode,
         bypass_lan: bool,
-        routing: Option<Box<Selection>>,
+        routing: Option<Box<RoutingSelection>>,
         reply: Sender<Result<(), String>>,
     },
     Policy {
@@ -430,12 +430,9 @@ impl From<Failure> for Interrupted {
     }
 }
 
-fn prepare(selection: &Selection, route: &Route, lan: bool) -> Result<Applied, String> {
-    let policy = Policy {
-        kill_switch: leak_guard::read_mode().map_err(|_| "Неизвестно состояние защиты.")?,
-        allow_lan: lan,
-    };
-    let plan = Plan::compile(&selection.bundle, policy)?;
+fn prepare(selection: &RoutingSelection, route: &Route, lan: bool) -> Result<Applied, String> {
+    let policy = leak_guard::read_mode().map_err(|_| "Неизвестно состояние защиты.")?.routing_policy(lan);
+    let plan = Plan::from_selection(selection, policy)?;
     plan.check_route(route)?;
     Ok(Box::new((selection.stamp(), plan)))
 }
@@ -645,7 +642,7 @@ impl Manager {
         self.tear_down();
     }
 
-    fn apply_plan(&mut self, intent: u64, requested: Option<&Selection>) -> Result<(), String> {
+    fn apply_plan(&mut self, intent: u64, requested: Option<&RoutingSelection>) -> Result<(), String> {
         if !self.awake || !self.shared.is_current(intent) || lock(&self.shared.status).phase != Phase::Connected {
             return Err("Дождитесь подключения к VPN.".into());
         }

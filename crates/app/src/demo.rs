@@ -226,14 +226,13 @@ pub fn start(
                     simulated = None;
                 }
             }
-            let selected = v.routing.enabled.and_then(|id| v.routing.get(id));
             let connected = v.status.phase == Phase::Connected;
             let offline_direct = protected == KillSwitch::Routed
                 && matches!(v.status.phase, Phase::Disconnected | Phase::Failed)
-                && selected.is_some_and(|p| p.bundle.model.explicit_direct());
+                && v.routing.explicit_direct();
             if offline_direct {
                 if v.status.direct_access.is_none() {
-                    v.status.direct_access = selected.map(|p| p.stamp());
+                    v.status.direct_access = v.routing.effective().map(|p| p.stamp());
                 }
             } else {
                 v.status.direct_access = None;
@@ -241,13 +240,7 @@ pub fn start(
             v.status.direct_mode = offline_direct.then_some(v.mode);
             v.status.direct_lan = offline_direct.then_some(v.bypass_lan);
             v.status.active_direct = connected
-                && selected.is_some_and(|s| {
-                    if protected == KillSwitch::Routed {
-                        s.bundle.model.explicit_direct()
-                    } else {
-                        s.bundle.model.has_direct()
-                    }
-                });
+                && if protected == KillSwitch::Routed { v.routing.explicit_direct() } else { v.routing.has_direct() };
             v.status.protection = protected.confirmed(connected, offline_direct);
             let changed = {
                 let mut out = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -317,16 +310,13 @@ pub fn start(
                             }
                         }
                         Action::Routing(ticket, next) => {
-                            let selection = next.selected();
+                            let selection = next.effective();
                             let result = selection
                                 .as_ref()
                                 .map(|s| {
-                                    zzzvpn_core::routing::Plan::compile(
-                                        &s.bundle,
-                                        zzzvpn_core::routing::Policy {
-                                            allow_lan: v.bypass_lan,
-                                            kill_switch: protected,
-                                        },
+                                    zzzvpn_core::routing::Plan::from_selection(
+                                        s,
+                                        protected.routing_policy(v.bypass_lan),
                                     )
                                 })
                                 .transpose()
@@ -459,16 +449,9 @@ pub fn start(
                             }
                         }
                         Action::SetProtection(on) => {
-                            if on == KillSwitch::Strict
-                                && v.routing
-                                    .enabled
-                                    .and_then(|id| v.routing.get(id))
-                                    .is_some_and(|p| p.bundle.model.has_direct())
-                            {
+                            if on == KillSwitch::Strict && v.routing.has_direct() {
                                 v.notice = Some(Notice {
-                                    text:
-                                        "Сначала отключите профиль с прямыми правилами или выберите «С маршрутизацией»."
-                                            .into(),
+                                    text: "Отключите прямые правила и обход для приложений или выберите «С маршрутизацией».".into(),
                                     is_error: true,
                                 });
                                 continue;
@@ -479,11 +462,9 @@ pub fn start(
                             }
                         }
                         Action::SetLan(lan) => {
-                            if let Some(p) = v.routing.enabled.and_then(|id| v.routing.get(id))
-                                && let Err(e) = zzzvpn_core::routing::Plan::compile(
-                                    &p.bundle,
-                                    zzzvpn_core::routing::Policy { allow_lan: lan, kill_switch: protected },
-                                )
+                            if let Some(p) = v.routing.effective()
+                                && let Err(e) =
+                                    zzzvpn_core::routing::Plan::from_selection(&p, protected.routing_policy(lan))
                             {
                                 v.notice = Some(Notice { text: e, is_error: true });
                                 continue;
@@ -525,7 +506,7 @@ pub fn start(
                             v.status = Status {
                                 phase: Phase::Connected,
                                 active_mode: Some(v.mode),
-                                active_routing: v.routing.selected().map(|s| s.stamp()),
+                                active_routing: v.routing.effective().map(|s| s.stamp()),
                                 active_double: v.double,
                                 active_lan: Some(v.bypass_lan),
                                 latency_ms: Some(if v.double { 68 } else { delay }),

@@ -92,6 +92,34 @@ fn choose(owner: HWND, filter: &str, multiple: bool) -> Result<Vec<PathBuf>, Str
     selection(&buf)
 }
 
+pub(crate) fn executable(path: &Path) -> Result<routing::Executable, String> {
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    use windows_sys::Win32::System::WindowsProgramming::{DRIVE_FIXED, DRIVE_RAMDISK, DRIVE_REMOVABLE};
+    fn validate(raw: &str) -> Result<routing::Executable, String> {
+        let exe = routing::Executable::try_from(raw.to_owned())?;
+        let root = [raw.as_bytes()[0] as u16, b':' as u16, b'\\' as u16, 0];
+        // SAFETY: root holds a validated DOS drive root with a trailing NUL.
+        if !matches!(unsafe { GetDriveTypeW(root.as_ptr()) }, DRIVE_FIXED | DRIVE_REMOVABLE | DRIVE_RAMDISK) {
+            return Err(LOCAL.into());
+        }
+        Ok(exe)
+    }
+    validate(path.to_str().ok_or(LOCAL)?)?;
+    // Resolve shortcuts/junctions in the interactive account. The service
+    // receives a path matcher, never opens or executes a user-supplied file.
+    let target = path.canonicalize().map_err(|_| "Файл EXE недоступен. Выберите его заново.")?;
+    let raw = target.to_str().ok_or(LOCAL)?;
+    let exe = validate(raw.strip_prefix(r"\\?\").unwrap_or(raw))?;
+    if !target.is_file() {
+        return Err("Выберите исполняемый файл программы.".into());
+    }
+    Ok(exe)
+}
+
+pub(crate) fn select_executables(owner: HWND) -> Result<Vec<routing::Executable>, String> {
+    choose(owner, "Программы Windows (*.exe)\0*.exe\0\0", true)?.iter().map(|p| executable(p)).collect()
+}
+
 pub(crate) fn select_route() -> Result<Option<String>, String> {
     choose(std::ptr::null_mut(), ROUTE_FILTER, false)?.first().map(|p| routing::from_file(p)).transpose()
 }
@@ -211,6 +239,17 @@ mod tests {
     const CONF: &str = include_str!("../../core/tests/fixtures/wireguard.conf");
     const AMNEZIA: &str = include_str!("../../core/tests/fixtures/amneziawg.conf");
 
+    #[test]
+    fn application_selection_accepts_a_real_local_file_without_launching_it() {
+        let own = std::env::current_exe().unwrap();
+        let exe = executable(&own).unwrap();
+        assert_eq!(exe.name(), own.file_name().unwrap().to_str().unwrap());
+        for path in [r"relative.exe", r"C:\a\..\b.exe", r"\\example.invalid\test\a.exe", r"C:\a.conf"] {
+            assert!(executable(Path::new(path)).is_err());
+        }
+        let paths = selection(&"C:\\Игры\0Game.exe\0Launcher.exe\0\0".encode_utf16().collect::<Vec<_>>()).unwrap();
+        assert_eq!(paths, [PathBuf::from(r"C:\Игры\Game.exe"), PathBuf::from(r"C:\Игры\Launcher.exe")]);
+    }
     #[test]
     fn splits_native_selection_and_rejects_non_local_or_ambiguous_names() {
         let selection_buf = |s: &str| selection(&s.encode_utf16().collect::<Vec<_>>());

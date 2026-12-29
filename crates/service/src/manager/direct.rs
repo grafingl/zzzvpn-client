@@ -40,7 +40,7 @@ impl Handle {
         actor: Owner,
         mode: Mode,
         bypass_lan: bool,
-        routing: Option<Box<Selection>>,
+        routing: Option<Box<RoutingSelection>>,
     ) -> Result<(), String> {
         let (tx, rx) = channel();
         {
@@ -160,7 +160,7 @@ impl Manager {
         actor: &Owner,
         mode: Mode,
         lan: bool,
-        selection: Option<&Selection>,
+        selection: Option<&RoutingSelection>,
     ) -> Result<(), String> {
         if !self.shared.is_current(intent) || self.target.is_some() || self.core.is_some() {
             return Err("Состояние VPN изменилось.".into());
@@ -168,7 +168,7 @@ impl Manager {
         self.stop_standby();
         self.end_measure();
         let Some(selection) = selection else { return Ok(()) };
-        let plan = Plan::compile(&selection.bundle, Policy { kill_switch: KillSwitch::Routed, allow_lan: lan })?;
+        let plan = Plan::from_selection(selection, KillSwitch::Routed.routing_policy(lan))?;
         if !plan.explicit_direct() {
             return Ok(());
         }

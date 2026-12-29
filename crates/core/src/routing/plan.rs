@@ -2,7 +2,6 @@ use super::database::{Database, database, domain_rule};
 use super::{Bundle, MAX_RECORDS, Model, Result, safe_text};
 use crate::{
     config::{self, Endpoints, Mode},
-    ipc::KillSwitch,
     server::Route,
 };
 use serde_json::{Value, json};
@@ -22,7 +21,8 @@ const RESERVED: &[&str] = &[
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Policy {
-    pub kill_switch: KillSwitch,
+    /// True only when direct exceptions are forbidden, including app paths.
+    pub kill_switch: bool,
     pub allow_lan: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,7 +64,8 @@ struct Group {
 #[derive(Debug, Clone)]
 pub struct Plan {
     groups: Vec<Group>,
-    model: Model,
+    model: Option<Model>,
+    applications: Vec<super::Executable>,
     addresses: BTreeMap<String, String>,
     fallback: Decision,
     allow_lan: bool,
@@ -128,7 +129,7 @@ enum Scope {
 
 impl Policy {
     pub fn check(self, m: &Model) -> Result<()> {
-        if self.kill_switch == KillSwitch::Strict && m.has_direct() {
+        if self.kill_switch && m.has_direct() {
             return Err(
                 "Строгий Kill Switch запрещает прямые правила. Выберите «С маршрутизацией» в настройках соединения."
                     .into(),
@@ -147,6 +148,25 @@ impl Policy {
 }
 
 impl Plan {
+    pub fn from_selection(selection: &super::RoutingSelection, policy: Policy) -> Result<Self> {
+        selection.check_applications()?;
+        if policy.kill_switch && !selection.applications().is_empty() {
+            return Err("Строгий Kill Switch запрещает обход для приложений. Выберите «С маршрутизацией».".into());
+        }
+        let mut plan = match selection.profile() {
+            Some(p) => Self::compile(&p.bundle, policy)?,
+            None => Self {
+                groups: Vec::new(),
+                model: None,
+                applications: Vec::new(),
+                addresses: BTreeMap::new(),
+                fallback: Decision::Vpn,
+                allow_lan: policy.allow_lan,
+            },
+        };
+        plan.applications = selection.applications().to_vec();
+        Ok(plan)
+    }
     pub fn compile(b: &Bundle, policy: Policy) -> Result<Self> {
         let m = &b.model;
         m.validate()?;
@@ -190,13 +210,20 @@ impl Plan {
             return Err("DnsHosts не может изменять служебный адрес ZZZvpn.".into());
         }
         let fallback = if m.global_proxy { Decision::Vpn } else { Decision::Direct };
-        Ok(Self { groups, model: m.clone(), addresses, fallback, allow_lan: policy.allow_lan })
+        Ok(Self {
+            groups,
+            model: Some(m.clone()),
+            applications: Vec::new(),
+            addresses,
+            fallback,
+            allow_lan: policy.allow_lan,
+        })
     }
     pub fn has_direct(&self) -> bool {
-        self.model.has_direct()
+        !self.applications.is_empty() || self.model.as_ref().is_some_and(Model::has_direct)
     }
     pub fn explicit_direct(&self) -> bool {
-        self.model.explicit_direct()
+        !self.applications.is_empty() || self.model.as_ref().is_some_and(Model::explicit_direct)
     }
     pub fn counts(&self) -> [usize; 3] {
         let mut totals = [0; 3];
@@ -242,24 +269,31 @@ impl Plan {
 
     fn render(&self, cfg: &mut Value, scope: Scope) -> Result<()> {
         let offline = matches!(scope, Scope::Checking | Scope::DirectOnly);
-        let m = &self.model;
+        let m = self.model.as_ref();
+        if !self.applications.is_empty() {
+            cfg["find-process-mode"] = json!("strict");
+        }
         if !self.addresses.is_empty() {
             for (host, ip) in &self.addresses {
                 cfg["hosts"][host] = json!(ip);
             }
         }
         let dns = &mut cfg["dns"];
-        dns["use-hosts"] = json!(true);
-        dns["use-system-hosts"] = json!(false);
-        dns["enhanced-mode"] = json!(if m.fake_dns { "fake-ip" } else { "redir-host" });
-        dns["ipv6"] = json!(true);
-        if let Some((remote, _)) = m.resolver(false)? {
-            dns["nameserver"] = json!([format!("{remote}#vpn")]);
+        let mut domestic = None;
+        if let Some(m) = m {
+            dns["use-hosts"] = json!(true);
+            dns["use-system-hosts"] = json!(false);
+            dns["enhanced-mode"] = json!(if m.fake_dns { "fake-ip" } else { "redir-host" });
+            dns["ipv6"] = json!(true);
+            if let Some((remote, _)) = m.resolver(false)? {
+                dns["nameserver"] = json!([format!("{remote}#vpn")]);
+            }
+            domestic = m.resolver(true)?.map(|(url, _)| url);
         }
-        let domestic = m.resolver(true)?.map(|(url, _)| url);
         if offline {
             // Let TUN identify the domain without sending every lookup to
             // the direct resolver. An unmatched DNS query has no fallback.
+            dns["use-system-hosts"] = json!(false);
             dns["enhanced-mode"] = json!("fake-ip");
             dns["fake-ip-filter"] = json!([]);
             dns["nameserver-policy"] = json!({});
@@ -280,7 +314,7 @@ impl Plan {
         } else if let Some(domestic) = domestic {
             let via = format!("{domestic}#vpn");
             dns["direct-nameserver"] = json!([via]);
-            if !m.direct_sites.is_empty() {
+            if m.is_some_and(|m| !m.direct_sites.is_empty()) {
                 dns["nameserver-policy"]["rule-set:zzz-direct-sites"] = json!([via]);
             }
         }
@@ -289,8 +323,13 @@ impl Plan {
         let mut tail = list.split_off(list.len().checked_sub(2).ok_or("Нет правила по умолчанию.")?);
         let mut rules = Vec::new();
         let service_action = if scope == Scope::DirectOnly { Decision::Reject } else { Decision::Vpn };
-        for host in RESERVED {
-            guarded(&mut rules, &format!("DOMAIN,{host}"), service_action, false);
+        let service_checks = |rules: &mut Vec<Value>| {
+            for host in RESERVED {
+                guarded(rules, &format!("DOMAIN,{host}"), service_action, false);
+            }
+        };
+        if self.applications.is_empty() {
+            service_checks(&mut rules);
         }
         // While disconnected there is no blanket LAN or single-label allowance.
         // Loopback/DHCP are handled by the system guard, not by an Internet rule.
@@ -299,6 +338,8 @@ impl Plan {
         } else if !self.allow_lan {
             rules.extend(list.drain(..).filter(|rule| rule.as_str().is_some_and(|s| s.contains(",REJECT"))));
         }
+        let strategy = m.map_or("AsIs", |m| m.domain_strategy.as_str());
+        let application_offset = rules.len();
         let mut append = |g: &Group, site: bool| {
             let payload = if site { &g.sites } else { &g.ips };
             if payload.is_empty() {
@@ -313,9 +354,9 @@ impl Plan {
             let behavior = if site { "classical" } else { "ipcidr" };
             providers.insert(key.clone(), json!({"type":"inline","behavior":behavior,"payload":payload}));
             let action = if offline && g.action == Decision::Vpn { Decision::Reject } else { g.action };
-            guarded(&mut rules, &format!("RULE-SET,{key}"), action, !site && m.domain_strategy == "AsIs");
+            guarded(&mut rules, &format!("RULE-SET,{key}"), action, !site && strategy == "AsIs");
         };
-        if m.domain_strategy == "IPIfNonMatch" {
+        if strategy == "IPIfNonMatch" {
             for sites in [true, false] {
                 for g in &self.groups {
                     append(g, sites);
@@ -326,6 +367,27 @@ impl Plan {
                 append(g, true);
                 append(g, false);
             }
+        }
+        if !self.applications.is_empty() {
+            // A selected browser can visit an IP-check site directly too.
+            // Keep the LAN policy and the leading block group ahead of it.
+            // Service checks are still forced through vpn before any profile
+            // bypass; ZZZvpn's own components cannot be selected as apps.
+            let mut at = application_offset;
+            while rules.get(at).and_then(Value::as_str).is_some_and(|s| s.starts_with("RULE-SET,zzz-block-")) {
+                at += 1;
+            }
+            if self.groups.first().is_some_and(|g| g.action == Decision::Reject && !g.ips.is_empty())
+                && !rules[application_offset..at]
+                    .iter()
+                    .any(|r| r.as_str().is_some_and(|s| s.starts_with("RULE-SET,zzz-block-ip,")))
+            {
+                rules.insert(at, json!("RULE-SET,zzz-block-ip,REJECT,no-resolve"));
+                at += 1;
+            }
+            let mut overrides: Vec<_> = self.applications.iter().map(|path| Value::String(path.rule())).collect();
+            service_checks(&mut overrides);
+            rules.splice(at..at, overrides);
         }
         if offline {
             rules.push(json!("MATCH,REJECT"));
@@ -348,7 +410,8 @@ impl Plan {
             return Decision::Vpn;
         }
         let domain = domain.trim_end_matches('.').to_ascii_lowercase();
-        let can_resolve = self.model.domain_strategy != "AsIs" || domain.is_empty();
+        let Some(model) = self.model.as_ref() else { return self.fallback };
+        let can_resolve = model.domain_strategy != "AsIs" || domain.is_empty();
         let site_match = |g: &Group| {
             g.sites.iter().any(|rule| {
                 let Some((kind, value)) = rule.split_once(',') else { return false };
@@ -365,7 +428,7 @@ impl Plan {
             })
         };
         let ip_match = |g: &Group| can_resolve && ip.is_some_and(|addr| g.ips.iter().any(|s| contains_ip(s, addr)));
-        if self.model.domain_strategy == "IPIfNonMatch" {
+        if model.domain_strategy == "IPIfNonMatch" {
             if let Some(g) = self.groups.iter().find(|g| site_match(g)) {
                 return g.action;
             }

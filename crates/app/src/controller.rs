@@ -19,7 +19,7 @@ use zzzvpn_core::{
 };
 use zzzvpn_core::{
     probe::{self, Batch, Node, Role},
-    routing::{Library, Plan, Policy, Selection},
+    routing::{Library, Plan, RoutingSelection},
 };
 
 use crate::service::Service;
@@ -240,11 +240,7 @@ impl DirectSync {
         let mode = profile.mode;
         let bypass_lan = profile.bypass_lan;
         if self.stamp.as_ref().is_none_or(|(r, _)| *r != revision) {
-            let stamp = library
-                .enabled
-                .and_then(|id| library.get(id))
-                .filter(|s| s.bundle.model.explicit_direct())
-                .map(|s| s.stamp());
+            let stamp = if library.explicit_direct() { library.effective().map(|s| s.stamp()) } else { None };
             self.stamp = Some((revision, stamp));
             self.retry = None;
         }
@@ -259,7 +255,7 @@ impl DirectSync {
             return None;
         }
         self.retry = Some((now + Duration::from_secs(12), mode, bypass_lan));
-        let routing = wanted.and_then(|_| library.selected()).map(Box::new);
+        let routing = wanted.and_then(|_| library.effective()).map(Box::new);
         Some(Request::DirectAccess { mode, bypass_lan, routing })
     }
 }
@@ -506,13 +502,10 @@ impl Controller {
                 self.route_result = Some((ticket, result));
             }
             Action::SetLan(value) => {
-                if let Some(profile) = self.profile.routing.selected()
-                    && let Err(reason) = Plan::compile(
-                        &profile.bundle,
-                        Policy {
-                            allow_lan: value,
-                            kill_switch: self.status.protection.mode().unwrap_or(KillSwitch::Strict),
-                        },
+                if let Some(profile) = self.profile.routing.effective()
+                    && let Err(reason) = Plan::from_selection(
+                        &profile,
+                        self.status.protection.mode().unwrap_or(KillSwitch::Strict).routing_policy(value),
                     )
                 {
                     self.fail(&reason);
@@ -521,15 +514,12 @@ impl Controller {
                 self.change(|profile| profile.bypass_lan = value);
             }
             Action::SetProtection(mode) => {
-                if mode == KillSwitch::Strict
-                    && self
-                        .profile
-                        .routing
-                        .enabled
-                        .and_then(|id| self.profile.routing.get(id))
-                        .is_some_and(|p| p.bundle.model.has_direct())
-                {
-                    self.fail("Сначала отключите профиль с прямыми правилами или выберите «С маршрутизацией».");
+                if mode == KillSwitch::Strict && self.profile.routing.has_direct() {
+                    self.fail(if self.profile.routing.enabled_apps() > 0 {
+                        "Отключите обход для приложений в «Маршрутизации» или выберите «С маршрутизацией»."
+                    } else {
+                        "Сначала отключите профиль с прямыми правилами или выберите «С маршрутизацией»."
+                    });
                     return;
                 }
                 if self.applying || self.status.protection.mode().is_none_or(|active| active == mode) {
@@ -717,8 +707,8 @@ impl Controller {
         saved
     }
 
-    fn service_plan(&mut self, selection: Option<Selection>) -> Result<(), String> {
-        let expected = selection.as_ref().map(Selection::stamp);
+    fn service_plan(&mut self, selection: Option<RoutingSelection>) -> Result<(), String> {
+        let expected = selection.as_ref().map(RoutingSelection::stamp);
         let status = self
             .service
             .request(&Request::ApplyRouting { routing: selection.map(Box::new) })
@@ -787,16 +777,13 @@ impl Controller {
         if self.applying || matches!(self.status.phase, Phase::Connecting | Phase::Disconnecting) {
             return Err("Дождитесь завершения смены подключения.".into());
         }
-        let current = self.profile.routing.selected();
-        let wanted = next.selected();
+        let current = self.profile.routing.effective();
+        let wanted = next.effective();
         let switching = current != wanted;
         if switching && let Some(s) = &wanted {
-            let plan = Plan::compile(
-                &s.bundle,
-                Policy {
-                    allow_lan: self.profile.bypass_lan,
-                    kill_switch: self.status.protection.mode().unwrap_or(KillSwitch::Strict),
-                },
+            let plan = Plan::from_selection(
+                s,
+                self.status.protection.mode().unwrap_or(KillSwitch::Strict).routing_policy(self.profile.bypass_lan),
             )?;
             if let Ok(route) = self.profile.route() {
                 plan.check_route(&route)?;
@@ -825,7 +812,7 @@ impl Controller {
             Ok(route) => {
                 let mode = self.profile.mode;
                 let bypass_lan = self.profile.bypass_lan;
-                let routing = self.profile.routing.selected().map(Box::new);
+                let routing = self.profile.routing.effective().map(Box::new);
                 if self.profile.routing.enabled.is_some() && routing.is_none() {
                     self.fail("Установленный профиль не найден. Проверьте маршрутизацию.");
                     return;
@@ -1611,7 +1598,7 @@ fn direct_sync_follows_only_the_active_explicit_selection_without_granting_a_vpn
     s.protection = Protection::RoutedBlocked;
     assert!(matches!(sync.request(&profile, 1, &s, now), Some(Request::DirectAccess { routing: Some(_), .. })));
     assert!(sync.request(&profile, 1, &s, now).is_none());
-    s.direct_access = profile.routing.selected().map(|p| p.stamp());
+    s.direct_access = profile.routing.effective().map(|p| p.stamp());
     s.direct_mode = Some(profile.mode);
     s.direct_lan = Some(profile.bypass_lan);
     s.protection = Protection::DirectOnly;

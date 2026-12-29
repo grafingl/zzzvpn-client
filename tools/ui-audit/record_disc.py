@@ -62,7 +62,7 @@ def timeline(folder):
         ("pair", "Disconnected", 5), ("dual-start", "Connecting", 6), ("dual-on", "Connected", 6),
         ("finish", "Disconnected", 7)
     ]:
-        assert "state="+phase in marks[label] and marks[label].endswith(f"toggles={commands}"), label
+        assert "state="+phase in marks[label] and f"toggles={commands}" in marks[label].split(), label
         assert (" double=true " if label in ("pair", "dual-start", "dual-on", "finish") else " double=false ") in marks[label]
     return frame_timing(folder, [int(f.us) for f in frames], starts)
 

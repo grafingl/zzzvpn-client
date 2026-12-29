@@ -254,6 +254,12 @@ impl Core {
                 .and_then(|mut response| response.body_mut().with_config().limit(2 << 20).read_json::<Value>())
                 .map_err(|_| Failure::Routing)
         };
+        if config["find-process-mode"] == "strict" {
+            let actual = get("configs")?;
+            if actual["find-process-mode"] != "strict" || actual["mode"] != "rule" {
+                return Err(Failure::Routing);
+            }
+        }
         let rules = get("rules")?;
         let expected = config["rules"].as_array().ok_or(Failure::Routing)?;
         let actual = rules["rules"].as_array().ok_or(Failure::Routing)?;
@@ -418,6 +424,8 @@ fn confirmed_rules(expected: &[Value], actual: &[Value]) -> bool {
                 "DOMAIN-REGEX" => "DomainRegex",
                 "IP-CIDR" | "IP-CIDR6" => "IPCIDR",
                 "RULE-SET" => "RuleSet",
+                "PROCESS-PATH" => "ProcessPath",
+                "PROCESS-PATH-REGEX" => "ProcessPathRegex",
                 _ => return false,
             };
             got["type"] == expected_type && got["payload"] == payload

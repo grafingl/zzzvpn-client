@@ -291,14 +291,14 @@ impl Window {
             );
             writeln!(
                 log,
-                "{cmd} {state} mode_menu={} mode_epoch={} active_mode={:?} kill_menu={} kill_confirm={} protection={:?} applying={} route_epoch={} toggles={}",
+                "{cmd} {state} mode_menu={} mode_epoch={} active_mode={:?} kill_menu={} kill_confirm={} protection={:?} applying={} route_epoch={} toggles={} apps={} app_enabled={}",
                 self.scene.mode_picker.is_open(crate::mode_picker::Menu::Mode),
                 v.mode_epoch,
                 v.status.active_mode,
                 self.scene.mode_picker.is_open(crate::mode_picker::Menu::Protection),
                 self.scene.mode_picker.confirming(),
                 v.status.protection,
-                v.applying,v.route_epoch,self.qa.toggle_commands
+                v.applying,v.route_epoch,self.qa.toggle_commands,v.routing.applications.len(),v.routing.enabled_apps()
             )
             .unwrap();
             let key = cmd.split_whitespace().nth(1).unwrap();
@@ -693,6 +693,14 @@ impl Window {
             "refresh" => self.send(crate::controller::Action::Refresh(101, None)),
             "offline" => self.send(crate::controller::Action::Simulate(crate::demo::Fault::Offline)),
             "fault" => self.send(crate::controller::Action::Simulate(crate::demo::Fault::Server)),
+            "exe-drop" => {
+                let app = std::env::current_exe().unwrap();
+                input.dropped_files.push(std::sync::Arc::new(LocalDrop(app)));
+            }
+            "exe-fixture" => {
+                let paths = args.collect::<Vec<_>>().join(" ");
+                self.routing.fixture_executables(&paths);
+            }
             "protect" => self.send(crate::controller::Action::SetProtection(zzzvpn_core::ipc::KillSwitch::Strict)),
             "protect-routed" => {
                 self.send(crate::controller::Action::SetProtection(zzzvpn_core::ipc::KillSwitch::Routed))

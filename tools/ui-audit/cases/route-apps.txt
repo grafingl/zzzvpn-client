@@ -1,0 +1,90 @@
+size 448 926
+wait 500
+page 3
+click Маршрутизация
+move 2 2
+wait 470
+shot library
+click Приложения
+wait 460
+move 2 2
+shot empty
+exe-drop
+wait 620
+mark dropped
+click Убрать internal-audit.exe
+wait 530
+mark cleared
+exe-fixture C:\Program Files\Video Tools\Studio.exe|D:\Игры\Аркада, сезон 2\Launcher.exe|C:\Tools\PLAYER.exe
+click Добавить EXE
+move 2 2
+wait 650
+shot added
+click Путь к Studio.exe
+wait 400
+move 2 2
+shot expanded
+click Launcher.exe
+wait 490
+move 2 2
+shot paused
+click Убрать PLAYER.exe
+wait 500
+mark removed
+exe-fixture c:\PROGRAM Files\Video Tools\studio.exe
+click Добавить EXE
+move 2 2
+wait 480
+shot duplicate
+click Назад к профилям
+wait 440
+page 0
+wait 490
+click Подключить
+wait 3250
+mark connected
+page 3
+wait 380
+click Маршрутизация
+wait 420
+click Приложения
+wait 440
+click Launcher.exe
+move 2 2
+wait 540
+shot live
+click Отключить все
+wait 550
+mark all-off
+click Studio.exe
+wait 560
+mark first
+page 0
+wait 510
+click Отключить
+wait 1400
+protect-routed
+wait 550
+mark direct
+page 3
+wait 490
+click Маршрутизация
+wait 420
+click Приложения
+wait 430
+move 2 2
+shot protected
+click Studio.exe
+wait 510
+mark blocked
+protect
+wait 520
+exe-fixture D:\Tools\Сервис.exe
+click Добавить EXE
+move 2 2
+wait 570
+shot strict
+release
+wait 540
+mark off
+wait 430

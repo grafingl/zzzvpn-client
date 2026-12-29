@@ -193,23 +193,32 @@ fn encrypted_routing_snapshot_is_independent_and_survives_reload() {
     entry.source = Some("https://source.example/private?identity=synthetic-secret".into());
     let id = profile.routing.install(entry.clone(), None).unwrap();
     profile.routing.enabled = Some(id);
+    let paths = [r"C:\Tools\hidden-application.exe", r"D:\Локальные приложения\paused-sample.exe"];
+    profile
+        .routing
+        .add_applications(
+            paths.map(|s| zzzvpn_core::routing::Executable::try_from(s.to_owned()).unwrap()).to_vec(),
+            true,
+        )
+        .unwrap();
+    profile.routing.applications[1].enabled = false;
     storage.save(&profile).unwrap();
     let raw = fs::read(&storage.file).unwrap();
-    for secret in ["synthetic-secret", "RoscomVPN", "youtube", "geoip.dat"] {
+    for secret in ["synthetic-secret", "RoscomVPN", "youtube", "geoip.dat", "hidden-application", "paused-sample"] {
         assert!(!raw.windows(secret.len()).any(|s| s == secret.as_bytes()));
     }
     let restored = storage.load().unwrap();
-    assert_eq!(restored.routing.selected().unwrap().stamp(), profile.routing.selected().unwrap().stamp());
+    assert_eq!(restored.routing.applications, profile.routing.applications);
+    assert_eq!(restored.routing.effective().unwrap().stamp(), profile.routing.effective().unwrap().stamp());
     let mut bad = entry.clone();
     bad.bundle.data.ips.pop();
-    assert!(
-        Plan::compile(&bad.bundle, Policy { allow_lan: true, kill_switch: zzzvpn_core::ipc::KillSwitch::Off }).is_err()
-    );
+    assert!(Plan::compile(&bad.bundle, Policy { allow_lan: true, kill_switch: false }).is_err());
     assert_eq!(storage.load().unwrap().routing.enabled, Some(id));
     let mut final_profile = restored;
     final_profile.routing.remove(id, true).unwrap();
     storage.save(&final_profile).unwrap();
     assert_eq!(storage.load().unwrap().routing.profiles, Library::default().profiles);
+    assert_eq!(storage.load().unwrap().routing.effective().unwrap().applications()[0].path(), paths[0]);
     fs::remove_file(storage.file).unwrap();
     fs::remove_dir(dir).unwrap();
 }

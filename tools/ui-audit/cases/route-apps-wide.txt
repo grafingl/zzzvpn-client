@@ -1,0 +1,45 @@
+size 696 524
+scale 1.2
+light
+wait 540
+page 3
+click Маршрутизация
+wait 430
+click Приложения
+wait 420
+exe-fixture C:\Program Files\Проекты компании\VPN Tests\Tool.exe|D:\Игры\Новая папка с длинным именем\Версия 2026\Проект, часть 7 [beta]\Tool.exe
+click Добавить EXE
+move 2 2
+wait 550
+shot pair
+move 497 360
+scroll -90
+wait 540
+move 2 2
+shot lower
+click 2|Tool.exe
+wait 440
+move 2 2
+shot second
+click 2|Путь к Tool.exe
+move 497 360
+scroll -30
+wait 590
+move 1 1
+shot long
+click 2|Путь к Tool.exe
+wait 390
+zoom 1.5
+size 364 524
+dark
+wait 640
+move 170 288
+scroll 1040
+wait 550
+move 2 2
+shot small
+click Назад к профилям
+wait 530
+move 2 2
+shot summary
+wait 390

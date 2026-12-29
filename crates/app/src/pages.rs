@@ -86,9 +86,9 @@ pub(crate) struct ProtectionNotice {
 impl ProtectionNotice {
     pub fn new(d: &Canvas, width: f32, mode: KillSwitch) -> Self {
         let detail = if mode == KillSwitch::Routed {
-            "Без VPN работают только правила «Напрямую», пока запущен ZZZvpn. При выходе доступ закрывается."
+            "Без VPN доступны только прямые правила и выбранные EXE, пока запущен ZZZvpn."
         } else {
-            "Без VPN интернет и LAN заблокированы. Профили с прямыми правилами недоступны."
+            "Без VPN интернет и LAN заблокированы. Обход по профилям и EXE недоступен."
         };
         let mut height = 0.;
         let mut rows = Vec::new();
@@ -497,17 +497,12 @@ impl Window {
                     width,
                     if confirmed == Protection::DirectOnly {
                         "В трее правила продолжают работать. При выходе из ZZZvpn доступ закроется."
-                    } else if confirmed == Protection::RoutedBlocked
-                        && v.routing
-                            .enabled
-                            .and_then(|id| v.routing.get(id))
-                            .is_some_and(|p| p.bundle.model.explicit_direct())
-                    {
-                        "Профиль выбран. Сеть закрыта, пока служба не подтвердит прямые правила."
+                    } else if confirmed == Protection::RoutedBlocked && v.routing.explicit_direct() {
+                        "Сеть закрыта, пока служба не подтвердит прямые исключения."
                     } else if confirmed == Protection::RoutedBlocked {
-                        "Прямой доступ закрыт. Включите профиль с правилами «Напрямую» в разделе «Маршрутизация»."
+                        "Чтобы разрешить прямой доступ, выберите приложения или профиль в «Маршрутизации»."
                     } else {
-                        "При обрыве работают только правила «Напрямую», пока запущен ZZZvpn."
+                        "При обрыве работают только выбранные EXE и правила «Напрямую», пока запущен ZZZvpn."
                     },
                     13.6,
                     c.muted,

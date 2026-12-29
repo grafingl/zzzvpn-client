@@ -14,7 +14,7 @@ use zzzvpn_core::{
 
 const SITE: &str = "https://github.com/hydraponique/roscomvpn-routing";
 const SHA: &str = "77dacea2cec4c19075c375c06e6bc5627fda2db6";
-const POLICY: Policy = Policy { allow_lan: true, kill_switch: zzzvpn_core::ipc::KillSwitch::Off };
+const POLICY: Policy = Policy { allow_lan: true, kill_switch: false };
 fn fixture(path: &str) -> Vec<u8> {
     std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/routing").join(path)).unwrap()
 }
@@ -208,7 +208,7 @@ fn sources_are_independent_and_failed_updates_are_atomic() {
 fn strict_parsing_and_conflicts() {
     let mut b = item(&cards()[0]).bundle;
     assert!(Plan::compile(&b, Policy { allow_lan: false, ..POLICY }).is_err());
-    assert!(Plan::compile(&b, Policy { kill_switch: zzzvpn_core::ipc::KillSwitch::Strict, ..POLICY }).is_err());
+    assert!(Plan::compile(&b, Policy { kill_switch: true, ..POLICY }).is_err());
     b.data.ips.pop();
     assert!(Plan::compile(&b, POLICY).is_err());
     for bad in ["{", "happ://routing/onadd/!!!", "incy://routing/onadd/e30=", "http://local"] {
@@ -335,7 +335,7 @@ fn disconnected_update_keeps_previous_model_across_restart_until_service_acknowl
 fn routed_kill_switch_keeps_only_explicit_direct_and_fails_closed() {
     use zzzvpn_core::ipc::KillSwitch;
     let endpoints = Endpoints { proxy_port: 7788, control_port: 7799, secret: "local".into() };
-    let protected = Policy { kill_switch: KillSwitch::Routed, ..POLICY };
+    let protected = KillSwitch::Routed.routing_policy(true);
     let exe = std::env::var_os("MIHOMO");
     if let Some(exe) = &exe {
         assert_eq!(format!("{:x}", Sha256::digest(std::fs::read(exe).unwrap())), zzzvpn_core::mihomo::EXE_SHA256);
@@ -344,7 +344,7 @@ fn routed_kill_switch_keeps_only_explicit_direct_and_fails_closed() {
         let install = item(&card);
         let b = &install.bundle;
         let p = Plan::compile(b, protected).unwrap();
-        let strict = Plan::compile(b, Policy { kill_switch: KillSwitch::Strict, ..POLICY });
+        let strict = Plan::compile(b, KillSwitch::Strict.routing_policy(true));
         assert_eq!(strict.is_err(), b.model.has_direct());
         assert_eq!(p.explicit_direct(), p.counts()[0] > 0);
         for mode in [Mode::Tun, Mode::Proxy] {

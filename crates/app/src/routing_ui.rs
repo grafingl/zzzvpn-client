@@ -17,6 +17,7 @@ use zzzvpn_core::{
     ipc::{KillSwitch, Phase, Protection},
     routing::{self, Card, Format, Installation, Library, Plan, Policy},
 };
+mod applications;
 type Result<T> = std::result::Result<T, String>;
 const ROOT: &str = "https://github.com/hydraponique/roscomvpn-routing";
 
@@ -24,6 +25,7 @@ const ROOT: &str = "https://github.com/hydraponique/roscomvpn-routing";
 enum Page {
     #[default]
     Library,
+    Applications,
     Add,
     Catalog,
     Preview,
@@ -38,6 +40,7 @@ enum Loaded {
 #[derive(Default)]
 pub struct Panel {
     page: Page,
+    apps: applications::AppList,
     input: String,
     format: Format,
     cards: Vec<Card>,
@@ -77,6 +80,9 @@ pub fn route_label(v: &View) -> String {
     }
     if let Some(item) = v.routing.enabled.and_then(|id| v.routing.get(id)) {
         return format!("При подключении · {}", item.bundle.label());
+    }
+    if v.routing.enabled_apps() > 0 {
+        return format!("При подключении · Приложения ({})", v.routing.enabled_apps());
     }
     "Маршрутизация".into()
 }
@@ -226,7 +232,7 @@ impl Panel {
                 } else {
                     routing::load_with(&input, card.as_ref(), |url, max| routing::fetch(url, transport?, max))?
                 };
-                Plan::compile(&item.bundle, Policy { allow_lan: true, kill_switch: KillSwitch::Off })?;
+                Plan::compile(&item.bundle, KillSwitch::Off.routing_policy(true))?;
                 Ok(Loaded::Item(Box::new(item)))
             };
             let _ = tx.send(fetch());
@@ -258,15 +264,14 @@ impl Panel {
                 self.changes.push("Состав правил, баз и DNS не изменился".into())
             }
         }
-        let open = Policy { allow_lan: true, kill_switch: KillSwitch::Off };
+        let open = KillSwitch::Off.routing_policy(true);
         self.counts = Plan::compile(&it.bundle, open).map_or([0; 3], |p| p.counts());
         self.preview = Some(Arc::new(it));
         self.policy = None;
         self.check_policy(v);
     }
     fn check_policy(&mut self, v: &View) {
-        let policy =
-            Policy { allow_lan: v.bypass_lan, kill_switch: v.status.protection.mode().unwrap_or(KillSwitch::Strict) };
+        let policy = v.status.protection.mode().unwrap_or(KillSwitch::Strict).routing_policy(v.bypass_lan);
         if self.policy != Some(policy)
             && let Some(item) = self.preview.as_ref()
         {
@@ -286,6 +291,9 @@ impl Panel {
         {
             self.pending = None;
             match result {
+                Ok(()) if self.page == Page::Applications => {
+                    self.error = None;
+                }
                 Ok(()) => self.clear(),
                 Err(e) => self.error = Some(e.clone()),
             }
@@ -353,6 +361,10 @@ impl Panel {
     }
     fn library(&mut self, w: &mut Window, ui: &Ui, d: &Canvas, v: &View, width: f32) -> f32 {
         let mut y = 4.;
+        if self.application_entry(w, ui, d, v, width, y) {
+            self.go(Page::Applications);
+        }
+        y += 67.;
         if w.action_button(ui, d, "add-profile", d.rect(0., y, width, 44.), Icon::Plus, "Установить профиль", true)
         {
             self.replace = None;
@@ -364,7 +376,7 @@ impl Panel {
             format!("Действует · {}", live.label)
         } else if v.status.phase == Phase::Connected {
             "Действуют штатные правила ZZZvpn".into()
-        } else if v.routing.enabled.is_some() {
+        } else if v.routing.enabled.is_some() || v.routing.enabled_apps() > 0 {
             route_label(v)
         } else {
             "Штатные правила ZZZvpn".into()
@@ -864,6 +876,7 @@ impl Panel {
         let busy = self.pending.is_some() || self.receiver.is_some();
         let title = match self.page {
             Page::Library => None,
+            Page::Applications => Some("Приложения"),
             Page::Add => Some("Установить профиль"),
             Page::Catalog => Some("RoscomVPN"),
             Page::Preview => Some("Проверка профиля"),
@@ -885,7 +898,9 @@ impl Panel {
             } else {
                 "Проверка источника и баз…"
             };
-            paragraph(d, &mut y, width, text, 14., d.c.muted);
+            if self.page != Page::Applications {
+                paragraph(d, &mut y, width, text, 14., d.c.muted);
+            }
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
         } else if let Some(error) = &self.error {
             paragraph(d, &mut y, width, error, 14., d.c.warning);
@@ -902,6 +917,7 @@ impl Panel {
         }
         y += match self.page {
             Page::Library => self.library(w, &child, &p, v, width),
+            Page::Applications => self.applications(w, &mut child, &p, v, width),
             Page::Add => self.add(w, &mut child, &p, v, width),
             Page::Catalog => self.catalog(w, &child, &p, v, width),
             Page::Preview => self.details(w, &child, &p, v, width),

@@ -707,6 +707,7 @@ impl Window {
         let screen = ui.max_rect();
         let d = Canvas::new(ui, &self.settings);
         self.surface(ui, frame, &d, v, screen);
+        self.application_files(ui.ctx(), frame, v);
         self.config_files(ui.ctx(), frame);
         self.wave.draw(&d.p, screen);
         self.audio.sync(&self.settings);
