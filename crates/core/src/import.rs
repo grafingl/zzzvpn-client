@@ -2,7 +2,7 @@
 
 use crate::link::{self, LinkError};
 use crate::server::Server;
-use crate::subscription;
+use crate::{subscription, wireguard};
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Import {
@@ -14,6 +14,8 @@ pub struct Import {
 pub enum ImportError {
     #[error("Ссылка не найдена")]
     Nothing,
+    #[error(transparent)]
+    WireGuard(#[from] wireguard::Error),
     #[error("Подписка должна начинаться с https://")]
     InsecureSubscription,
     #[error("Проверьте адрес HTTPS-подписки")]
@@ -25,6 +27,10 @@ pub enum ImportError {
 /// Одна испорченная строка не мешает добавить остальные; ошибка — только если не подошла ни одна.
 pub fn recognize(text: &str) -> Result<Import, ImportError> {
     let mut import = Import::default();
+    if wireguard::looks_like(text) {
+        import.servers = wireguard::parse(text, None)?;
+        return Ok(import);
+    }
     // Embedded URLs in Xray metadata, DNS and policy fields are not subscriptions.
     if subscription::looks_structured(text) {
         import.servers = subscription::parse(text).map_err(|_| ImportError::Nothing)?;

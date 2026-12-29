@@ -48,11 +48,20 @@ fn every_link_kind_is_accepted() {
     let clash = "proxies:\n  - {name: W, type: wireguard, server: a.example, port: 51820, ip: 10.0.0.2, private-key: eCtXsJZ27+4PbhDkHnB923tkUn2Gj59wZw5wFA75MnU=, public-key: Cr8hWlKvtDt7nrvf+f0brNQQzabAqrjfBvas9pmowjo=, udp: true}\n";
     let happ = subscription::parse(include_str!("fixtures/happ-servers.json")).unwrap();
     assert_eq!(happ.len(), 6);
+    let wg = include_str!("fixtures/wireguard.conf");
+    let awg = include_str!("fixtures/amneziawg.conf");
+    let profiles = [
+        wg.to_string(),
+        awg.to_string(),
+        wg.replace("192.0.2.7:51820", "[2001:db8::1]:51820").replace("0.0.0.0/0, ::/0", "10.0.0.0/8, fd00::/8"),
+        wg.replace("[Peer]", "Jc=4\nJmin=35\nJmax=80\nS1=37\nS2=61\nH1=12345\nH2=23456\nH3=34567\nH4=45678\n[Peer]"),
+    ];
     let servers = links
         .iter()
         .map(|link| link::parse(link).unwrap_or_else(|error| panic!("{link}: {error}")))
         .chain(subscription::parse(clash).unwrap())
-        .chain(happ);
+        .chain(happ)
+        .chain(profiles.iter().flat_map(|text| zzzvpn_core::wireguard::parse(text, None).unwrap()));
 
     let endpoints = Endpoints { proxy_port: 7890, control_port: 9090, secret: "secret".into() };
     let via = zzzvpn_core::server::Server::new(
@@ -98,5 +107,5 @@ fn every_link_kind_is_accepted() {
             }
         }
     }
-    assert_eq!(verified, 352);
+    assert_eq!(verified, 352 + 16 * profiles.len());
 }

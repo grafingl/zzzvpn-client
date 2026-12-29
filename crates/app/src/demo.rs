@@ -378,7 +378,7 @@ pub fn start(
                         Action::MoveGroup(id, before) => {
                             zzzvpn_core::profile::move_before(&mut v.groups, |g| g.id, id, before);
                         }
-                        Action::Add(_, _, op) => {
+                        Action::Add(_, _, op) | Action::AddConfigs(_, op) => {
                             v.imported = Some(crate::controller::ImportOutcome {
                                 id: op,
                                 error: Some("В автономном режиме загрузка ссылок отключена.".into()),

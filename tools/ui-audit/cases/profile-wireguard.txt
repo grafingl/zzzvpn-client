@@ -1,0 +1,61 @@
+size 448 926
+wait 540
+page 1
+move 2 2
+wait 380
+click Добавить подписку
+move 2 2
+wait 480
+shot open
+config-paste wireguard
+wait 310
+shot pasted
+ctrlenter
+ctrlenterup
+move 2 2
+wait 640
+shot wireguard
+click Сведения о сервере
+move 2 2
+wait 490
+shot standard
+click Назад
+move 2 2
+wait 420
+config-drop amneziawg
+wait 790
+shot amnezia
+click 2|Сведения о сервере
+move 3 3
+wait 480
+shot awg
+click Назад
+move 3 3
+wait 430
+config-drop wireguard amneziawg
+wait 640
+mark duplicate
+config-drop invalid
+wait 650
+shot invalid
+click Назад
+wait 440
+restart
+page 1
+move 2 2
+wait 540
+shot restored
+light
+wait 430
+click Добавить подписку
+move 2 2
+wait 390
+shot light
+config-paste amneziawg
+wait 420
+shot local
+click Добавить
+move 2 2
+wait 610
+shot pasted-awg
+wait 360

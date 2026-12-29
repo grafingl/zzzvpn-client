@@ -26,6 +26,7 @@ pub fn start(repaint: impl Fn() + Send + 'static) -> (Sender<Action>, SharedView
             assert!(subscription_port(&owner.status).is_err());
             match &mut action {
                 Action::Add(..)
+                | Action::AddConfigs(..)
                 | Action::Select(..)
                 | Action::Draft(..)
                 | Action::Pair(..)

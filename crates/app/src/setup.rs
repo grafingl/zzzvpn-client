@@ -316,7 +316,11 @@ pub fn run() -> ExitCode {
         }
     }
     let open = Opening::choose(&args, installed::inspect());
-    let icon = crate::art::png(include_bytes!("../assets/ZZZvpn-alpha.png"));
+    let icon = crate::art::png(if ONLY_REMOVE {
+        include_bytes!("../assets/ZZZvpn-alpha.png")
+    } else {
+        include_bytes!("../assets/ZZZvpn-Client.png")
+    });
     let icon = IconData {
         width: icon.width() as u32,
         height: icon.height() as u32,

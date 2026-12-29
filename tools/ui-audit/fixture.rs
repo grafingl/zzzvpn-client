@@ -4,6 +4,18 @@ use eframe::egui::*;
 use std::io::Write;
 use std::time::{Duration, Instant};
 use zzzvpn_core::probe::Role as ProbeRole;
+#[derive(Debug)]
+struct LocalDrop(std::path::PathBuf);
+
+impl DroppedFile for LocalDrop {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        panic!("Read the selected path with the normal size limit")
+    }
+}
+
 struct FadeTrace {
     log: std::io::BufWriter<std::fs::File>,
     start: Instant,
@@ -709,6 +721,23 @@ impl Window {
                 self.manage(v.groups.iter().find(|g| g.id == id).unwrap());
             }
             "typepaste" => input.events.push(Event::Paste(args.collect::<Vec<_>>().join(" "))),
+            "config-paste" | "config-drop" => {
+                for fixture in args {
+                    let text = match fixture {
+                        "wireguard" => include_str!("../../crates/core/tests/fixtures/wireguard.conf"),
+                        "amneziawg" => include_str!("../../crates/core/tests/fixtures/amneziawg.conf"),
+                        "invalid" => "[Interface]\nPrivateKey = not-a-real-key\n[Peer]\nEndpoint = bad.invalid:1",
+                        _ => panic!("Unknown local config fixture"),
+                    };
+                    if op == "config-paste" {
+                        input.events.push(Event::Paste(text.to_owned()));
+                    } else {
+                        let path = std::env::current_dir().unwrap().join(format!("{fixture}.conf"));
+                        std::fs::write(&path, text).unwrap();
+                        input.dropped_files.push(std::sync::Arc::new(LocalDrop(path)));
+                    }
+                }
+            }
             "ctrlenter" => input.events.push(Event::Key {
                 key: Key::Enter,
                 physical_key: Some(Key::Enter),

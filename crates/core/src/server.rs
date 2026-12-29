@@ -41,11 +41,18 @@ pub enum ServerError {
     BadPort,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "RawServer")]
 pub struct Server {
     name: String,
     options: Map<String, Value>,
+}
+
+// Do not include imported keys, addresses or provider-controlled text in diagnostics.
+impl std::fmt::Debug for Server {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Server").field("details", &self.details()).finish_non_exhaustive()
+    }
 }
 
 #[derive(Deserialize)]
@@ -221,7 +228,13 @@ impl Server {
                 _ => None,
             },
         };
-        let protection = if o.get("reality-opts").is_some_and(Value::is_object) {
+        let protection = if kind == "wireguard" && o.contains_key("private-key") {
+            let psk = o.contains_key("pre-shared-key")
+                || o.get("peers")
+                    .and_then(Value::as_array)
+                    .is_some_and(|peers| peers.iter().any(|peer| peer.get("pre-shared-key").is_some()));
+            Some(if psk { "Ключи + PSK" } else { "Пара ключей" })
+        } else if o.get("reality-opts").is_some_and(Value::is_object) {
             Some("REALITY")
         } else if o.get("tls").and_then(Value::as_bool) == Some(true)
             || matches!(kind, "tuic" | "hysteria" | "hysteria2" | "anytls" | "trojan")
@@ -234,7 +247,12 @@ impl Server {
         } else {
             None
         };
-        Details { protocol: protocol_name(kind), transport, protection, port: o.get("port").and_then(port) }
+        let protocol = if kind == "wireguard" && o.get("amnezia-wg-option").is_some_and(Value::is_object) {
+            "AmneziaWG"
+        } else {
+            protocol_name(kind)
+        };
+        Details { protocol, transport, protection, port: o.get("port").and_then(port) }
     }
 }
 #[test]

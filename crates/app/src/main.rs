@@ -21,6 +21,8 @@ mod clock;
 #[cfg(windows)]
 mod compact;
 #[cfg(windows)]
+mod config_import;
+#[cfg(windows)]
 mod controller;
 #[cfg(all(windows, any(test, feature = "demo-only")))]
 mod demo;

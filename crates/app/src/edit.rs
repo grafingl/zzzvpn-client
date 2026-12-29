@@ -44,9 +44,9 @@ pub fn link_field(ui: &mut Ui, buf: &mut String, reveal: bool, k: f32) -> (Respo
             .desired_width(ui.available_width())
             .font(FontId::proportional(16. * k))
             .hint_text(if reveal {
-                "Ссылка на сервер или подписку"
+                "Ссылка или конфигурация"
             } else {
-                "Ссылка скрыта при вводе"
+                "Данные скрыты при вводе"
             }),
     );
     // The click that opened the dialog was outside this rect. TextEdit can

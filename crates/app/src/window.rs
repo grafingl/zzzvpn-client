@@ -113,6 +113,8 @@ pub struct Window {
     pub tip: Option<(Rect, String)>,
     pub last_error: String,
     pub pending_import: Option<u64>,
+    pub(crate) browse_configs: bool,
+    pub(crate) file_import: bool,
     pub import_id: u64,
     pub import_error: Option<String>,
     pub show_link: bool,
@@ -137,6 +139,7 @@ pub fn run(instance: Instance, plan: crate::login::Launch, prefs: Settings) -> e
         .with_title(title)
         .with_transparent(true)
         .with_visible(!plan.hidden)
+        .with_drag_and_drop(true)
         .with_icon(icon)
         .with_decorations(false)
         .with_inner_size(crate::layout::preferred())
@@ -260,6 +263,8 @@ impl Window {
             tip: None,
             last_error: String::new(),
             pending_import: None,
+            browse_configs: false,
+            file_import: false,
             import_id: 0,
             import_error: None,
             show_link: false,
@@ -330,6 +335,8 @@ impl Window {
                 self.show_link = false;
                 self.import_error = None;
                 self.pending_import = None;
+                self.browse_configs = false;
+                self.file_import = false;
             }
             self.mask.clear();
             self.settings.masked = true;
@@ -699,6 +706,7 @@ impl Window {
         let screen = ui.max_rect();
         let d = Canvas::new(ui, &self.settings);
         self.surface(ui, frame, &d, v, screen);
+        self.config_files(ui.ctx(), frame);
         self.wave.draw(&d.p, screen);
         self.audio.sync(&self.settings);
         if !ui.input(|i| i.pointer.any_down()) {

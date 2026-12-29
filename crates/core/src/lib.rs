@@ -16,6 +16,7 @@ pub mod routing;
 pub mod server;
 pub mod subscription;
 pub mod timezone;
+pub mod wireguard;
 
 /// Название программы. Отсюда его берут окно, служба, канал, папки и установщик.
 pub const APP_NAME: &str = "ZZZvpn";

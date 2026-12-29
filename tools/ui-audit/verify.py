@@ -653,6 +653,46 @@ def verify(case, folder):
         requires("hit","FI Хельсинки")
         requires("favorite-open","🇩🇪 Frankfurt")
         assert "compact_collapsed" not in json.loads((folder/"profile"/"ZZZvpn"/"demo.json").read_text(encoding="utf-8"))
+    if stem in {"profile-wireguard", "profile-conf-files"}:
+        # Only the disposable profile may be persisted. Neither UI labels
+        # nor errors or the encrypted store may echo any of the test keys.
+        storage = (folder/"profile"/"ZZZvpn"/"servers.dat").read_bytes()
+        assert storage
+        output = [storage, (folder/"check.log").read_bytes(),
+                  (folder/"profile"/"ZZZvpn"/"demo.json").read_bytes()]
+        for key in expected:
+            output.append((folder/f"{key}.targets").read_bytes())
+            state(key, "groups=0", "toggles=0", "revealed=false")
+        for value in (b"ERERERERER", b"IyMjIyMjIy", b"MDAwMDAwMD", b"QEBAQEBAQE", b"not-a-real-key",
+                      b"192.0.2.7", b"de.example.invalid"):
+            assert all(value not in data for data in output)
+        if stem == "profile-wireguard":
+            for key in ("open", "light"):
+                requires(key, "Из файла", "Из буфера", "Добавить", "Happ для Windows")
+            for key in ("pasted", "local"):
+                requires(key, "Показать конфигурацию", "Добавить")
+                assert "Happ для Windows" not in labels(key)
+                assert "content_chars=0 " not in states[key]
+            state("wireguard", "rows=1", "modal=None", "B=Some(1)", "content_chars=0")
+            for key in ("amnezia", "duplicate", "restored", "pasted-awg"):
+                state(key, "rows=2", "modal=None", "content_chars=0")
+                requires(key, "WireGuard ·", "AmneziaWG ·", "Свернуть · Мои серверы")
+            state("standard", "modal=Some(Details(1))")
+            state("awg", "modal=Some(Details(2))")
+            for key in ("standard", "awg"):
+                requires(key, "Показать адрес", "Переименовать сервер")
+            state("invalid", "rows=2", "modal=Some(Import)")
+            requires("invalid", "Выбрать другой файл")
+        else:
+            state("small", "viewport=[364.0 524.0]", "rows=0")
+            state("mixed", "modal=Some(Import)", "rows=0")
+            state("wide", "viewport=[902.0 602.0]")
+            for key in ("small", "wide", "wide-paste"):
+                requires(key, "Из файла", "Из буфера", "Добавить")
+            requires("mixed", "Выбрать другой файл")
+            for key in ("batch", "wide-list"):
+                state(key, "rows=2", "modal=None")
+                requires(key, "WireGuard ·", "AmneziaWG ·")
     if stem == "profile-address-small":
         state("small","revealed=false","viewport=[364.0 524.0]")
         state("visible","revealed=true","viewport=[364.0 524.0]","light=true")

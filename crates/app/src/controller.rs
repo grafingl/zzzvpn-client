@@ -74,6 +74,7 @@ pub enum Action {
     PolicyFinished(Result<(), &'static str>),
     ImportPrevious,
     Add(String, Client, u64),
+    AddConfigs(Vec<std::path::PathBuf>, u64),
     RemoveServer(Id),
     RemoveSubscription(Id),
     Downloaded(Download),
@@ -396,6 +397,7 @@ impl Controller {
                 | Action::RemoveServer(_)
                 | Action::RemoveSubscription(_)
                 | Action::Add(..)
+                | Action::AddConfigs(..)
                 | Action::ImportPrevious
         ) {
             self.startup_failed = false;
@@ -586,7 +588,11 @@ impl Controller {
                 self.change(|profile| profile.mode = mode);
                 self.mode_epoch = self.mode_epoch.wrapping_add(1);
             }
-            Action::Add(text, client, op) => self.add_clipboard_text(&text, client, op),
+            Action::Add(text, client, op) => self.add_clipboard_text(&zeroize::Zeroizing::new(text), client, op),
+            Action::AddConfigs(files, op) => match crate::config_import::read_files(&files) {
+                Ok(import) => self.add(Ok(import), Client::Standard, op),
+                Err(message) => self.imported = Some(ImportOutcome { id: op, error: Some(message) }),
+            },
             Action::RemoveServer(id) => {
                 self.change(|profile| profile.remove_server(id));
             }

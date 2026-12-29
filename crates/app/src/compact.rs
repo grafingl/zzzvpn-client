@@ -256,11 +256,14 @@ impl Window {
                     d,
                     &mut y,
                     w,
-                    "Вставьте сервер, HTTPS-подписку или профиль Happ / INCY. Для нескольких серверов используйте отдельные строки.",
+                    "Вставьте ссылку или профиль Happ / INCY. Для WireGuard и AmneziaWG вставьте текст или перетащите файл .conf.",
                     14.,
                     c.muted,
                 );
-                let r = d.rect(0., y, w, 99.);
+                let compact = ui.clip_rect().height() / d.k < 420.;
+                let field_height = if compact { 67. } else { 99. };
+                let eye_y = y + field_height * 0.5;
+                let r = d.rect(0., y, w, field_height);
                 d.inset(r, self.focus_link);
                 let bounds = Rect::from_min_max(r.min + vec2(12., 9.) * d.k, r.max - vec2(50., 9.) * d.k);
                 let mut field = ui.new_child(UiBuilder::new().id_salt("import-scroll").max_rect(bounds));
@@ -280,24 +283,40 @@ impl Window {
                 crate::edit::feedback(&mut self.audio, &edit);
                 if edit.changed() {
                     self.import_error = None;
+                    self.file_import = false;
                 }
+                let local = zzzvpn_core::wireguard::looks_like(&self.input);
                 if self.icon_button(
                     ui,
                     d,
                     "link-eye",
-                    d.rect(w - 46., y + 29., 39., 40.),
+                    d.rect(w - 46., eye_y - 20., 39., 40.),
                     Icon::Eye,
-                    if self.show_link { "Скрыть ссылку" } else { "Показать ссылку" },
+                    match (local, self.show_link) {
+                        (true, true) => "Скрыть конфигурацию",
+                        (true, false) => "Показать конфигурацию",
+                        (false, true) => "Скрыть ссылку",
+                        (false, false) => "Показать ссылку",
+                    },
                 ) {
                     self.show_link = !self.show_link;
                     edit.request_focus();
                 }
                 if !self.show_link {
-                    d.line((w - 35., y + 58.), (w - 18., y + 40.), 1.8, c.text);
+                    d.line((w - 35., eye_y + 9.), (w - 18., eye_y - 9.), 1.8, c.text);
                 }
-                y += 122.;
-                self.client_picker(ui, d, 0., y, w);
-                y += 79.;
+                y += field_height + if compact { 17. } else { 23. };
+                let retry_file = self.file_import && self.import_error.is_some() && self.input.trim().is_empty();
+                if local {
+                    d.icon(Icon::Shield, 10., y, 18., if c.light { BLACK } else { YELLOW }, 0.);
+                    d.label(28., y, "Локальная конфигурация", 15., c.text, LC);
+                    y += 17.;
+                    wrap(d, &mut y, w, format!("Сохраним в группе «{}».", v.manual_title()), 13.9, c.muted);
+                    y += 6.;
+                } else if !retry_file {
+                    self.client_picker(ui, d, 0., y, w);
+                    y += if compact { 72. } else { 79. };
+                }
                 if let Some(message) = &self.import_error {
                     wrap(d, &mut y, w, message.clone(), 13.7, c.warning);
                     if message == crate::controller::HAPP_UNSUPPORTED
@@ -320,13 +339,23 @@ impl Window {
                         }
                     }
                 }
+                let half = (w - 12.) * 0.5;
                 let paste = self.action_button(
                     ui,
                     d,
                     "clipboard",
-                    d.rect(0., y, w, 40.),
+                    d.rect(0., y, half, 40.),
                     Icon::Clipboard,
-                    "Из буфера обмена",
+                    "Из буфера",
+                    false,
+                );
+                let browse = self.action_button(
+                    ui,
+                    d,
+                    "config-file",
+                    d.rect(half + 12., y, half, 40.),
+                    Icon::Import,
+                    "Из файла",
                     false,
                 );
                 y += 52.;
@@ -338,6 +367,8 @@ impl Window {
                     Icon::Import,
                     if busy {
                         "Проверка…"
+                    } else if retry_file {
+                        "Выбрать другой файл"
                     } else if zzzvpn_core::routing::looks_like(&self.input) {
                         "Маршрутизация"
                     } else if self.import_error.is_some() {
@@ -348,7 +379,9 @@ impl Window {
                     true,
                 );
                 y += 57.;
-                if !busy && (paste || submit || shortcut) {
+                if !busy && (browse || retry_file && (submit || shortcut)) {
+                    self.browse_configs = true;
+                } else if !busy && (paste || submit || shortcut) {
                     self.submit_import(paste);
                 }
                 if v.can_import {

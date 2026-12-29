@@ -40,7 +40,7 @@ fn main() -> io::Result<()> {
     };
     // Explorer and installed shortcuts use the first group. The tray picks
     // groups 2 and 3 explicitly, independently of the client artwork.
-    let icon = if installer || remover { "assets/app.ico" } else { "assets/client.ico" };
+    let icon = if remover && !installer { "assets/app.ico" } else { "assets/client.ico" };
     winresource::WindowsResource::new()
         .set_language(0x0419)
         .set("ProductName", APP_NAME)

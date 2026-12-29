@@ -78,33 +78,6 @@ pub fn route_label(v: &View) -> String {
 fn clipboard() -> Result<String> {
     arboard::Clipboard::new().and_then(|mut c| c.get_text()).map_err(|_| "В буфере обмена нет текста.".into())
 }
-fn select_file() -> Result<Option<String>> {
-    use windows_sys::Win32::UI::Controls::Dialogs::{
-        GetOpenFileNameW, OFN_DONTADDTORECENT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
-        OPENFILENAMEW,
-    };
-    let mut buffer = vec![0u16; 32768];
-    let filters: Vec<u16> =
-        "Профили маршрутизации\0*.json;*.deeplink;*.txt\0Все файлы\0*.*\0\0".encode_utf16().collect();
-    let mut dlg = OPENFILENAMEW {
-        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
-        lpstrFile: buffer.as_mut_ptr(),
-        nMaxFile: buffer.len() as u32,
-        lpstrFilter: filters.as_ptr(),
-        Flags: OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_DONTADDTORECENT | OFN_EXPLORER,
-        ..Default::default()
-    };
-    // SAFETY: the dialog owns no buffers, both UTF-16 arrays outlive the call.
-    if unsafe { GetOpenFileNameW(&mut dlg) } == 0 {
-        return Ok(None);
-    }
-    let end = buffer.iter().position(|u| *u == 0).unwrap_or(buffer.len());
-    let file = String::from_utf16_lossy(&buffer[..end]);
-    if file.starts_with("\\\\") || file.get(1..3) != Some(":\\") {
-        return Err("Выберите локальный файл.".into());
-    }
-    routing::from_file(std::path::Path::new(&file)).map(Some)
-}
 fn demo_cards() -> Vec<Card> {
     ["DEFAULT", "WHITELIST", "JSONSUB"]
         .into_iter()
@@ -521,7 +494,7 @@ impl Panel {
         }
         if w.action_button(ui, d, "file-routing", d.rect(half + 12., y, half, 39.), Icon::Import, "Из файла", false)
         {
-            match select_file() {
+            match crate::config_import::select_route() {
                 Ok(Some(data)) => {
                     self.input = data;
                     self.error = None;
@@ -921,10 +894,13 @@ impl Window {
         self.routing.go(Page::Add);
     }
     pub fn submit_import(&mut self, from_clipboard: bool) {
+        self.file_import = false;
         if from_clipboard {
             match clipboard() {
                 Ok(data) => {
+                    zeroize::Zeroize::zeroize(&mut self.input);
                     self.input = data;
+                    self.show_link = false;
                     self.audio.play(Cue::Typing);
                 }
                 Err(e) => {
@@ -937,10 +913,7 @@ impl Window {
             self.offer_routing();
             return;
         }
-        self.import_id = self.import_id.wrapping_add(1);
-        let ticket = self.import_id;
-        self.import_error = None;
-        self.pending_import = Some(ticket);
+        let ticket = self.begin_import();
         self.send(Action::Add(self.input.clone(), self.directory.client, ticket));
     }
 }

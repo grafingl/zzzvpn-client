@@ -1,0 +1,34 @@
+size 364 524
+wait 610
+scale 1.2
+page 1
+move 2 2
+wait 440
+click Добавить подписку
+move 2 2
+wait 400
+shot small
+config-drop wireguard invalid
+wait 610
+shot mixed
+config-drop wireguard amneziawg
+move 2 2
+wait 660
+shot batch
+size 902 602
+scale 1
+wait 570
+click Добавить подписку
+move 2 2
+wait 440
+shot wide
+config-paste amneziawg
+move 2 2
+wait 380
+shot wide-paste
+ctrlenter
+ctrlenterup
+move 2 2
+wait 560
+shot wide-list
+wait 400

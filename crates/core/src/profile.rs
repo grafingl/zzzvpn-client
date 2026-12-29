@@ -279,10 +279,17 @@ impl Profile {
     pub fn add_servers(&mut self, servers: Vec<Server>) {
         let mut first = None;
         for server in servers {
+            // The same WG profile can be pasted or read from a named file.
+            // A different file name alone must not create another endpoint.
+            let by_options = server.options().get("type").and_then(serde_json::Value::as_str) == Some("wireguard")
+                && server.options().contains_key("peers");
             let known = self
                 .entries
                 .iter()
-                .find(|entry| entry.subscription.is_none() && entry.server == server)
+                .find(|entry| {
+                    entry.subscription.is_none()
+                        && if by_options { entry.server.options() == server.options() } else { entry.server == server }
+                })
                 .map(|entry| entry.id);
             let id = known.unwrap_or_else(|| self.push(server, None));
             first = first.or(Some(id));

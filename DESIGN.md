@@ -10,7 +10,7 @@
 | Выбор | Quick и Pick для входа и выхода, страны, группировка по источнику, длинные имена, занятый узел | directory, groups, order | parity, journey, search, landscape-dpi |
 | Серверы и избранное | Пустой список, выбор, звезда, порядок, перетаскивание, поиск, сортировка, фильтры, сворачивание, личные серверы | directory, groups, widgets | drag, editing, folds, empty, scroll, motion, grouping |
 | Проверка связи | Узел, пара, группа, ход, отмена, итог | checks, directory | library, stress, editing |
-| Добавление | Import, видимость поля, профиль запроса, загрузка, ошибка, повтор, вставка, профиль маршрутизации | compact, edit, widgets | profile, profile-happ, profile-retry, empty |
+| Добавление | Import, защищённое поле, профиль запроса, вставка и перетаскивание WireGuard / AmneziaWG, загрузка, ошибка, повтор, профиль маршрутизации | compact, edit, config_import, widgets | profile, profile-wireguard, profile-conf-files, profile-happ, profile-retry, empty |
 | Сведения | Details, RenameManual для группы и узла, просмотр адреса, Delete, возврат к списку | compact, marquee, visual | profile-personal, profile-address-small, editing |
 | Подписка | Manage, ссылка, имя, профиль, обновление, квота, срок, порядок, DeleteGroup | compact, directory | library, profile, editing |
 | Нижние кнопки | Выбор TUN и прокси, включение и выключение Kill Switch, подтверждение, неизвестное состояние службы и отрисовка на малом экране | mode_picker, shell, pages | mode-picker, mode-live, mode-sizes, kill-picker, kill-live, kill-input, kill-sizes, profile-kill-unknown |

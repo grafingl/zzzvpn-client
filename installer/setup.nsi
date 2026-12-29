@@ -28,7 +28,7 @@ VIAddVersionKey "ProductVersion" "${DISPLAY_VERSION}"
 VIAddVersionKey "FileVersion" "${APP_VERSION}.0"
 VIAddVersionKey "FileDescription" "Обслуживание ${APP_NAME}"
 VIAddVersionKey "LegalCopyright" ""
-!define MUI_ICON "..\crates\app\assets\app.ico"
+!define MUI_ICON "..\crates\app\assets\client.ico"
 !define MUI_UNICON "..\crates\app\assets\app.ico"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Russian"

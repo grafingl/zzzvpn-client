@@ -171,7 +171,9 @@ pub fn parse_feed(body: &str, headers: &crate::http::Headers) -> Result<Feed, No
     {
         hours = Some(h.clone());
     }
-    let servers = if looks_structured(text) {
+    let servers = if crate::wireguard::looks_like(text) {
+        crate::wireguard::parse(text, None).map_err(|_| NoServers)?
+    } else if looks_structured(text) {
         let cleaned = text.lines().filter(|l| !l.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n");
         let documents =
             serde_json::Deserializer::from_str(cleaned.trim_start_matches('\u{feff}').trim()).into_iter::<Value>();
