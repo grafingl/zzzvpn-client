@@ -1,7 +1,7 @@
 //! One window column. The header and bottom controls have their own fixed
 //! layout slots. All pages, pickers and modal scroll areas use the same body.
 use crate::{
-    art::{CC, Canvas, Icon, LC},
+    art::{CC, Canvas, Icon},
     audio::Cue,
     controller::{Action, View},
     physics::Kind,
@@ -10,7 +10,7 @@ use crate::{
     window::{PAGES, Page, Popup, Window},
 };
 use eframe::egui::*;
-use zzzvpn_core::{config::Mode, ipc::Protection};
+use zzzvpn_core::config::Mode;
 
 pub const TOP: f32 = 56.;
 pub const BOTTOM: f32 = 139.;
@@ -208,44 +208,7 @@ impl Window {
         let extra = if wide { (viewport.width() / root.k - 448.).min(690.) } else { 0. };
         let d = &root.shift(-extra * 0.5, y);
         let c = d.c;
-        let protection = if v.applying {
-            "Проверка…"
-        } else {
-            match v.status.protection {
-                Protection::Off => "Выкл.",
-                Protection::Unknown => "Нет данных",
-                Protection::Guarded => "Вкл.",
-                Protection::Blocked => "Сеть закрыта",
-            }
-        };
-        let tint = match v.status.protection {
-            Protection::Blocked => c.warning,
-            Protection::Guarded if !c.light => LIME,
-            Protection::Guarded => rgb(0x397900),
-            _ => c.muted,
-        };
-        let net_w = self.mode_button(ui, d, v);
-        let full = format!("Kill Switch · {protection}");
-        let fs = 14. * d.font.min(1.14);
-        let width = (d.lettering(&full, Face::Control, fs, 260.).mesh_bounds.width() / d.k + 53.)
-            .clamp(191., (409. - net_w).min(270.));
-        let x = 436. + extra - width;
-        let t = self.hit(ui, d, "kill-switch", d.rect(x, 1., width, 41.), Kind::Nav, &full);
-        let tag = d.rect(x - 1.5, 2.8, width + 2.6, 34.8);
-        d.elastic(tag, t.pose, || d.tag(tag, if t.over() { c.raised } else { c.plate }, 1.6, 2.));
-        t.icon(d).icon(Icon::Shield, x + 28., 20., 20.2, if v.status.protection.enabled() { tint } else { c.text }, 0.);
-        let w = width - 55.;
-        let left = "Kill Switch";
-        let value = format!("· {protection}");
-        let a = d.lettering(left, Face::Heading, fs, 280.).mesh_bounds.width() / d.k;
-        let b = d.lettering(&value, Face::Control, fs, 280.).mesh_bounds.width() / d.k;
-        let fit = (w / (a + b + 5.)).min(1.);
-        t.content(d).word(x + 46., 20., left, fs * fit, a * fit + 1., c.text, LC, Face::Heading);
-        t.content(d).word(x + 46. + (a + 5.) * fit, 20., &value, fs * fit, b * fit + 1., tint, LC, Face::Control);
-        self.tooltip(&t, v.status.protection.label());
-        if t.clicked() {
-            self.open_protection();
-        }
+        self.status_buttons(ui, d, v, extra);
         let screen = ui.max_rect();
         let nav = Rect::from_min_max(pos2(screen.left(), d.xy(0., 45.5).y), screen.max);
         d.fill(nav, 0., if c.light { rgb(0xfffefd) } else { rgb(0x0d0d0e) });

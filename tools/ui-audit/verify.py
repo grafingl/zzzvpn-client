@@ -42,6 +42,102 @@ def verify(case, folder):
             assert not any(token in picture(name) for token in [b"example.invalid", b"fixture@"])
 
     stem = case.stem
+    if stem in {"kill-picker", "kill-live", "kill-input", "kill-sizes", "profile-kill-unknown"}:
+        from PIL import Image, ImageChops
+
+        def kill(key, status, opened=False, confirm=False, page="Главная"):
+            state(key, "page="+page, "kill_menu="+str(opened).lower(), "kill_confirm="+str(confirm).lower(),
+                  " protection="+status+" ", "applying=false")
+            current = labels(key)
+            badge = {"Off": "Выкл.", "Guarded": "Вкл.", "Blocked": "Сеть закрыта", "Unknown": "Нет данных"}[status]
+            requires(key, "Kill Switch · "+badge)
+            for option in ("Выбрать Вкл.", "Выбрать Выкл."):
+                assert (option in current) == (opened and not confirm and status!="Unknown"), (key,option)
+            if opened:
+                state(key, "mode_menu=false")
+                assert not any(n in current for n in ("Выбрать TUN","Выбрать Прокси"))
+            if confirm:
+                assert status=="Off" and opened
+                requires(key,"Отмена","Проверить в демо")
+            if not (opened and states[key].startswith("shot ")):
+                return
+            coords={item: (float(x),float(y)) for x,y,item in (s.split(" ",2) for s in controls(key))}
+            if status=="Unknown":
+                assert "Проверить в демо" not in current
+                return
+            a,b=[coords[n] for n in (("Отмена","Проверить в демо") if confirm else ("Выбрать Вкл.","Выбрать Выкл."))]
+            x,y=coords["Kill Switch · "+badge]
+            assert a[0]<b[0] and a[1]==b[1] and 33 < y-a[1]<85, (key,a,b,x,y)
+            if not confirm:
+                assert a[0]<x<b[0]
+            scale=float(re.search(r"ppp=([0-9.]+)",states[key])[1])
+            with Image.open(folder/(key+".png")) as im:
+                def yellow(p):
+                    x,y=map(lambda v:round(v*scale),p)
+                    dx,dy=round(30*scale),round(7*scale)
+                    assert 0<x-dx<x+dx<im.width and 0<y-dy<y+dy<im.height
+                    return sum(1 for u in range(x-dx,x+dx) for v in range(y-dy,y+dy)
+                               if im.getpixel((u,v))[0]>225 and im.getpixel((u,v))[1]>199 and im.getpixel((u,v))[2]<65)
+                active,inactive=(b,a) if status=="Off" else (a,b)
+                assert yellow(active)>125 and yellow(inactive)<10, (key,status)
+
+        if stem=="kill-picker":
+            for key in expected:
+                state(key,"state=Disconnected","modal=None","mode=Tun")
+                kill(key, "Blocked" if key in ("blocked","on","same-on","restored") else "Off",
+                     key in ("off","pulled","released","warning","on","double-press"), key in ("warning","double-press"))
+            assert controls("off")==controls("pulled")==controls("released")
+            with Image.open(folder/"off.png") as at_rest, Image.open(folder/"pulled.png") as pulled:
+                def edge(im):
+                    return min(range(174,186),key=lambda x:im.getpixel((x,747))[0])
+                assert 3<=edge(at_rest)-edge(pulled)<=7
+        elif stem=="kill-live":
+            for key in expected:
+                state(key,"modal=None","A=Some(10) B=Some(1) double=true"," mode=Proxy ")
+            for key in ("still-connecting","connected","same-off","switching","normal","stopped"):
+                kill(key,"Off")
+            kill("before-accept","Off",True,True)
+            kill("reconnect","Blocked")
+            for key in ("guarded","active","same-on","outside"):
+                kill(key,"Guarded",key=="active")
+            for key in ("connected","same-off","before-accept","guarded","active","same-on","outside","normal"):
+                state(key,"state=Connected","active_mode=Some(Proxy)")
+            for key in ("still-connecting","reconnect","switching"):
+                state(key,"state=Connecting")
+            state("stopped","state=Disconnected")
+        elif stem=="kill-input":
+            for key in ("left","left-again"):
+                state(key,"mode_menu=true","kill_menu=false","kill_confirm=false","protection=Off")
+                requires(key,"Выбрать TUN","Выбрать Прокси")
+            for key in ("right","fresh","reopened","fast"):
+                kill(key,"Off",True)
+            for key in ("warning","confirm-key"):
+                kill(key,"Off",True,True)
+            kill("default-safe","Off")
+            kill("accepted","Blocked")
+            kill("servers","Blocked",True,page="Серверы")
+            kill("server-off","Off",page="Серверы")
+            for key in ("list","picker"):
+                kill(key,"Off")
+                state(key,"modal=Some(Quick)")
+            for key in ("shortcut","settings","finished"):
+                kill(key,"Off",page="Настройки")
+            requires("settings","Отмена","Проверить в демо")
+            assert "Проверить в демо" not in labels("finished")
+        elif stem=="kill-sizes":
+            for key,dpi in (("small",1.),("small-confirm",1.),("tall125",1.25),("wide150",1.5),
+                            ("still200",2.),("confirm200",2.),("eco200",2.),("wide-confirm",2.)):
+                state(key,f"ppp={dpi:.2f}","state=Disconnected")
+                kill(key,"Blocked" if key=="wide150" else "Off",True,"confirm" in key)
+            for key in ("still200","confirm200","eco200"):
+                with Image.open(folder/(key+".png")) as im, Image.open(folder/(key+"-next.png")) as later:
+                    assert ImageChops.difference(im.convert("RGB"),later.convert("RGB")).getbbox() is None
+            for key in ("dismissed","done"):
+                kill(key,"Off")
+        else:
+            for key in ("unknown","untouched","closed"):
+                kill(key,"Unknown",key!="closed")
+                state(key,"state=Disconnected","modal=None")
     if stem in {"mode-picker", "mode-live", "mode-sizes"}:
         from PIL import Image, ImageChops
 
@@ -379,7 +475,9 @@ def verify(case, folder):
                 if line.split(" ", 2)[2] in headers[:active+1]:
                     assert line in controls(view), (view,line)
         if stem=="accordion":
-            for key in ("initial","connection","reenter","shortcut"):
+            state("shortcut","page=Настройки","section=None","modal=None","kill_menu=true","kill_confirm=false")
+            requires("shortcut","Выбрать Вкл.","Выбрать Выкл.")
+            for key in ("initial","connection","reenter"):
                 state(key,"section=Some(Connection)")
                 requires(key,"TUN","Прокси","Kill Switch")
             state("appearance","section=Some(Appearance)")

@@ -58,6 +58,7 @@ page 3
 mark reenter
 click Соединение
 click Kill Switch ·
+wait 330
 mark shortcut
 move 2 2
 wait 400

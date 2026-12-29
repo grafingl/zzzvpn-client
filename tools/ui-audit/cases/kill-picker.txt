@@ -1,0 +1,113 @@
+size 448 926
+background 0
+wait 470
+move 2 2
+shot initial
+move 410 806
+down
+swipe 443 745 150
+swipe 410 806 160
+up
+move 3 3
+wait 450
+mark badge-drag
+click Kill Switch ·
+move 2 2
+wait 390
+shot off
+move 191 746
+down
+swipe 132 713 160
+wait 130
+shot pulled
+swipe 191 746 175
+up
+move 2 2
+wait 450
+mark released
+click Выбрать Выкл.
+move 3 3
+wait 360
+mark same
+click Kill Switch ·
+wait 240
+move 224 264
+tap
+move 2 2
+wait 370
+mark outside
+click Kill Switch ·
+click Kill Switch ·
+move 1 1
+wait 360
+mark toggled
+click Kill Switch ·
+wait 280
+move 242 746
+tap 75
+tap
+move 3 3
+wait 420
+mark double-press
+esc
+wait 450
+click Kill Switch ·
+wait 230
+click Выбрать Вкл.
+move 2 2
+wait 450
+shot warning
+click Отмена
+move 1 1
+wait 460
+mark cancelled
+click Kill Switch ·
+wait 250
+click Выбрать Вкл.
+wait 320
+esc
+wait 480
+mark escaped
+click Kill Switch ·
+wait 270
+click Выбрать Вкл.
+wait 330
+blur
+wait 410
+mark blurred
+click Kill Switch ·
+wait 290
+click Выбрать Вкл.
+wait 310
+move 224 264
+tap
+move 3 3
+wait 410
+mark warning-outside
+click Kill Switch ·
+wait 300
+click Выбрать Вкл.
+wait 330
+click Проверить в демо
+move 2 2
+wait 520
+shot blocked
+click Kill Switch ·
+move 2 2
+wait 350
+shot on
+click Выбрать Вкл.
+move 3 3
+wait 430
+mark same-on
+restart
+size 448 926
+wait 550
+mark restored
+click Kill Switch ·
+wait 320
+click Выбрать Выкл.
+move 2 2
+wait 450
+shot back
+wait 350

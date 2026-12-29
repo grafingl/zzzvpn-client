@@ -55,6 +55,46 @@ up
 swipe 256 678 425
 wait 400
 mark tun
+fade kill-picker
+swipe 334 805 520
+down
+up
+swipe 196 741 380
+wait 255
+mark kill-off
+down
+swipe 155 704 185
+wait 145
+swipe 243 746 210
+up
+wait 210
+mark pull-kill
+fade kill-confirm
+down
+up
+swipe 405 700 370
+wait 1250
+mark kill-warning
+swipe 312 742 365
+down
+up
+swipe 168 691 360
+wait 560
+mark protected
+fade kill-active
+swipe 310 807 465
+down
+up
+swipe 294 679 355
+wait 470
+mark kill-on
+fade kill-release
+swipe 366 745 385
+down
+up
+swipe 309 675 350
+wait 540
+mark released
 fade pair
 swipe 334 474 410
 down

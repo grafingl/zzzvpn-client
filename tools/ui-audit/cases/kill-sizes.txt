@@ -1,0 +1,79 @@
+size 364 524
+scale 1.2
+light
+wait 540
+pair 10 1
+move 2 2
+wait 490
+click Kill Switch ·
+move 2 2
+wait 420
+shot small
+click Выбрать Вкл.
+move 2 2
+wait 450
+shot small-confirm
+click Отмена
+wait 490
+zoom 1.25
+wait 460
+size 448 926
+dark
+wait 560
+click Kill Switch ·
+move 2 2
+wait 400
+shot tall125
+click Выбрать Вкл.
+wait 360
+click Проверить в демо
+move 1 1
+wait 600
+zoom 1.5
+wait 520
+size 696 524
+wait 480
+click Kill Switch ·
+move 2 2
+wait 440
+shot wide150
+click Выбрать Выкл.
+wait 490
+zoom 2
+wait 560
+size 364 524
+wait 520
+reduced
+move 2 2
+click Kill Switch ·
+move 2 2
+shot still200
+wait 530
+shot still200-next
+click Выбрать Вкл.
+move 2 2
+shot confirm200
+wait 620
+shot confirm200-next
+click Отмена
+mark dismissed
+off
+eco
+size 754 558
+light
+wait 590
+click Kill Switch ·
+move 1 1
+wait 610
+shot eco200
+wait 570
+shot eco200-next
+click Выбрать Вкл.
+move 2 2
+wait 510
+shot wide-confirm
+click Отмена
+move 1 1
+wait 420
+mark done
+wait 410

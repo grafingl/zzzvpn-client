@@ -22,6 +22,10 @@ SECTIONS = {
     "mode": "Выбор режима",
     "proxy": "Переход на прокси",
     "tun": "Возврат к TUN",
+    "kill-picker": "Меню Kill Switch",
+    "kill-confirm": "Включение защиты",
+    "kill-active": "Защита включена",
+    "kill-release": "Выключение защиты",
     "pair": "Двойной VPN",
     "exchange": "Обмен серверов",
     "one": "Обычный режим",
@@ -84,6 +88,16 @@ def timeline(folder):
     for key in ("picker", "mode-held", "proxy", "tun"):
         assert "page=Главная modal=None state=Disconnected" in marks[key]
         assert (" mode=Proxy " if key == "proxy" else " mode=Tun ") in marks[key]
+    for key, state in {
+        "kill-off": "true kill_confirm=false protection=Off",
+        "pull-kill": "true kill_confirm=false protection=Off",
+        "kill-warning": "true kill_confirm=true protection=Off",
+        "protected": "false kill_confirm=false protection=Blocked",
+        "kill-on": "true kill_confirm=false protection=Blocked",
+        "released": "false kill_confirm=false protection=Off",
+    }.items():
+        assert "page=Главная modal=None state=Disconnected" in marks[key]
+        assert "kill_menu="+state in marks[key], (key,marks[key])
     gaps = [b - a for a, b in zip(times, times[1:])]
     assert min(gaps) > 0
     assert max(gaps) < 100_000, "Recording interrupted"

@@ -1,0 +1,58 @@
+size 448 926
+wait 440
+pair 10 1
+wait 510
+click Режим соединения
+wait 240
+click Выбрать Прокси
+wait 440
+click Подключить
+wait 260
+click Kill Switch ·
+wait 260
+esc
+wait 190
+mark still-connecting
+wait 2490
+mark connected
+click Kill Switch ·
+wait 260
+click Выбрать Выкл.
+wait 360
+mark same-off
+click Kill Switch ·
+wait 310
+click Выбрать Вкл.
+wait 360
+mark before-accept
+click Проверить в демо
+move 2 2
+wait 230
+mark reconnect
+wait 3050
+shot guarded
+click Kill Switch ·
+move 2 2
+wait 430
+shot active
+click Выбрать Вкл.
+wait 400
+mark same-on
+click Kill Switch ·
+wait 250
+move 222 238
+tap
+wait 450
+mark outside
+click Kill Switch ·
+wait 350
+click Выбрать Выкл.
+move 2 2
+wait 240
+mark switching
+wait 2970
+shot normal
+click Отключить
+wait 1330
+mark stopped
+wait 350

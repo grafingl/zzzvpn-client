@@ -94,7 +94,6 @@ pub struct Window {
     pub page: Page,
     pub target: Page,
     pub(crate) panels: crate::pages::Panels,
-    pub focus_kill: bool,
     #[cfg(feature = "ui-audit")]
     pub qa: crate::fixture::Fixture,
     pub input: String,
@@ -112,7 +111,6 @@ pub struct Window {
     pub attempted: bool,
     pub lost: bool,
     pub tip: Option<(Rect, String)>,
-    pub preview_age: f32,
     pub last_error: String,
     pub pending_import: Option<u64>,
     pub import_id: u64,
@@ -242,7 +240,6 @@ impl Window {
             page: Page::Home,
             target: Page::Home,
             panels: Default::default(),
-            focus_kill: false,
             #[cfg(feature = "ui-audit")]
             qa: crate::fixture::Fixture::start(),
             input: String::new(),
@@ -261,7 +258,6 @@ impl Window {
             attempted: false,
             lost: false,
             tip: None,
-            preview_age: 10.,
             last_error: String::new(),
             pending_import: None,
             import_id: 0,
@@ -301,7 +297,6 @@ impl Window {
         self.panels.confirm = None;
         self.settings.masked = true;
         self.mask.clear();
-        self.focus_kill = false;
     }
     pub fn navigate(&mut self, page: Page) {
         self.scene.mode_picker.dismiss();
@@ -557,7 +552,7 @@ impl Window {
             self.rotate_window(ui.ctx());
             return;
         }
-        if self.mode_keys(ui, v) {
+        if self.status_keys(ui, v) {
             return;
         }
         if self.sort_open.is_some() {
@@ -633,7 +628,6 @@ impl Window {
         self.elapsed += step;
         self.page_age += step;
         self.pop_age += step;
-        self.preview_age += step;
         self.phase_age += dt;
         if let Some(t) = &mut self.toast {
             t.age += dt;
@@ -703,7 +697,6 @@ impl Window {
             || self.page_age < 0.56
             || self.elapsed < 0.85
             || self.pop_age < 1.15
-            || self.preview_age < 1.2
             || self.toast.as_ref().is_some_and(|t| t.age < 0.4 || t.age > 4.26)
             || v.status.phase == Phase::Connecting
             || v.status.phase == Phase::Disconnecting

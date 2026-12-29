@@ -49,6 +49,47 @@ pub(crate) enum Confirm {
     Reset,
 }
 
+/// The status strip and the inline settings panel present the same warning.
+/// Measure the actual lines before expanding the popover at any font scale.
+pub(crate) struct ProtectionNotice {
+    rows: Vec<(std::sync::Arc<Galley>, Ink, f32)>,
+    pub height: f32,
+}
+impl ProtectionNotice {
+    pub const ACTION: &'static str =
+        if crate::OFFLINE { "Проверить в демо" } else { "Включить блокировку" };
+
+    pub fn new(d: &Canvas, width: f32) -> Self {
+        let mut height = 0.;
+        let mut rows = Vec::new();
+        for (text, size, color) in [
+            (
+                "Блокировка действует на весь компьютер даже после выхода и перезагрузки. Без подтверждённого VPN у программ не будет интернета и LAN. Соединение установится заново.",
+                14.,
+                d.c.text,
+            ),
+            ("Восстановление в PowerShell администратора", 13., d.c.muted),
+            (crate::compact::RECOVERY, 13., d.c.text),
+            ("Не включайте через удалённый рабочий стол.", 14., d.c.warning),
+        ] {
+            let g = d.p.layout(text.to_owned(), FontId::proportional(size * d.k * d.font), color, width * d.k);
+            let line = g.size().y / d.k + 12.;
+            rows.push((g, color, height));
+            height += line;
+        }
+        Self { rows, height }
+    }
+    pub fn paint(&self, d: &Canvas, available: f32) {
+        for (line, ink, y) in &self.rows {
+            // Reveal each complete paragraph only after it clears the button row.
+            let room = available - (*y + line.size().y / d.k);
+            if room > 0. {
+                d.fade(crate::scene::smooth(room / 10.)).p.galley(d.xy(0., *y), line.clone(), *ink);
+            }
+        }
+    }
+}
+
 /// At most one inline group is open. Dialogs leave this state untouched.
 pub(crate) struct Panels {
     pub(crate) expanded: Option<Section>,
@@ -144,11 +185,6 @@ impl Window {
             return true;
         }
         false
-    }
-    pub fn open_protection(&mut self) {
-        self.navigate(Page::Settings);
-        self.focus_kill = true;
-        self.preview_age = 0.;
     }
     pub fn preferences(&mut self, ui: &mut Ui, d: &Canvas, v: &View) {
         let viewport = ui.max_rect().height() / d.k;
@@ -312,9 +348,6 @@ impl Window {
             c.muted,
         );
         y += 16.;
-        if self.focus_kill && self.preview_age < 1.2 && !self.settings.reduced {
-            d.border(d.rect(-5., y - 23., width + 10., 46.), 12., 1.4, alpha(ORANGE, 1. - self.preview_age / 1.2));
-        }
         d.icon(Icon::Shield, 11., y, 19., c.text, 0.);
         if v.applying || v.status.protection == Protection::Unknown {
             d.label(31., y, "Kill Switch", 16., c.text, LC);
@@ -477,29 +510,10 @@ impl Window {
         let width = INNER_WIDTH;
         let action = match what {
             Confirm::Protection => {
-                crate::compact::wrap(
-                    d,
-                    &mut y,
-                    width,
-                    "Блокировка действует на весь компьютер даже после выхода и перезагрузки. Без подтверждённого VPN у программ не будет интернета и LAN. Соединение установится заново.",
-                    14.,
-                    c.text,
-                );
-                crate::compact::wrap(d, &mut y, width, "Восстановление в PowerShell администратора", 13., c.muted);
-                crate::compact::wrap(d, &mut y, width, crate::compact::RECOVERY, 13., c.text);
-                if crate::OFFLINE {
-                    "Проверить в демо"
-                } else {
-                    crate::compact::wrap(
-                        d,
-                        &mut y,
-                        width,
-                        "Не включайте через удалённый рабочий стол.",
-                        14.,
-                        c.warning,
-                    );
-                    "Включить блокировку"
-                }
+                let warning = ProtectionNotice::new(d, width);
+                warning.paint(&d.shift(0., y), warning.height);
+                y += warning.height;
+                ProtectionNotice::ACTION
             }
             Confirm::Reset => {
                 crate::compact::wrap(

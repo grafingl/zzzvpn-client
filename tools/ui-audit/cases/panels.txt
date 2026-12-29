@@ -34,7 +34,9 @@ wait 310
 shot about
 page 0
 click Kill Switch ·
-click Kill Switch
+wait 280
+click Выбрать Вкл.
 move 3 3
+wait 360
 shot protection
 wait 350

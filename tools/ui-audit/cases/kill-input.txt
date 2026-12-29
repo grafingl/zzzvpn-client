@@ -1,0 +1,88 @@
+size 448 926
+wait 470
+click Режим соединения
+wait 360
+mark left
+click Kill Switch ·
+move 3 3
+wait 370
+mark right
+key left
+keyup left
+key enter
+keyup enter
+wait 395
+mark warning
+click Режим соединения
+move 2 2
+wait 350
+mark left-again
+click Kill Switch ·
+wait 440
+mark fresh
+key left
+keyup left
+key space
+keyup space
+wait 450
+mark confirm-key
+key enter
+keyup enter
+wait 370
+mark default-safe
+key space
+keyup space
+wait 390
+mark reopened
+key left
+keyup left
+key enter
+keyup enter
+wait 350
+key tab
+keyup tab
+key enter
+keyup enter
+move 2 2
+wait 540
+mark accepted
+click Серверы
+wait 530
+click Kill Switch ·
+move 1 1
+wait 340
+shot servers
+click Выбрать Выкл.
+move 2 2
+wait 390
+mark server-off
+click Главная
+wait 430
+click Страна ·
+wait 370
+mark list
+click Kill Switch ·
+wait 320
+esc
+wait 410
+mark picker
+click Назад
+wait 350
+move 333 808
+tap 70
+tap 85
+tap 80
+move 2 2
+wait 390
+mark fast
+ctrl 4
+wait 530
+mark shortcut
+click Kill Switch
+wait 380
+mark settings
+click Отмена
+move 1 1
+wait 390
+mark finished
+wait 350

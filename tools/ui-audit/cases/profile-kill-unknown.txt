@@ -1,0 +1,15 @@
+size 448 926
+wait 540
+move 2 2
+click Kill Switch ·
+move 3 3
+wait 420
+shot unknown
+move 245 744
+tap
+wait 230
+mark untouched
+esc
+wait 380
+mark closed
+wait 340

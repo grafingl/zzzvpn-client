@@ -21,7 +21,9 @@ click Назад
 click Отключить
 wait 1300
 click Kill Switch ·
-click Kill Switch
+wait 290
+click Выбрать Выкл.
 move 3 3
+wait 390
 shot released
 wait 470

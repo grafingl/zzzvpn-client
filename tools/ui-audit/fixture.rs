@@ -209,10 +209,14 @@ impl Window {
             );
             writeln!(
                 log,
-                "{cmd} {state} mode_menu={} mode_epoch={} active_mode={:?}",
-                self.scene.mode_picker.open(),
+                "{cmd} {state} mode_menu={} mode_epoch={} active_mode={:?} kill_menu={} kill_confirm={} protection={:?} applying={}",
+                self.scene.mode_picker.is_open(crate::mode_picker::Menu::Mode),
                 v.mode_epoch,
-                v.status.active_mode
+                v.status.active_mode,
+                self.scene.mode_picker.is_open(crate::mode_picker::Menu::Protection),
+                self.scene.mode_picker.confirming(),
+                v.status.protection,
+                v.applying
             )
             .unwrap();
             let key = cmd.split_whitespace().nth(1).unwrap();
