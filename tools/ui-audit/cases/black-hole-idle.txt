@@ -1,0 +1,57 @@
+size 448 926
+wait 440
+move 2 2
+pair 10 1
+wait 550
+single
+background 0
+disc-still
+wait 700
+fade ambient
+shot at-rest
+background 1.80
+shot early
+background 2.02
+shot glint
+background 2.27
+shot late
+background 3.40
+shot after
+pair 10 1
+wait 730
+background 0
+shot double-rest
+background 2.02
+shot double-glint
+fade low-motion
+reduced
+wait 290
+move 125 449 60
+tap 25
+move 2 2 30
+shot snap
+wait 600
+background 1.83
+shot snap-still
+move 340 476 40
+tap 25
+move 2 2 30
+shot snap-pair
+background 2.19
+wait 590
+shot snap-pair-still
+off
+eco
+background 0
+wait 500
+fade eco
+move 121 448
+tap 26
+move 2 2
+wait 720
+shot saver
+background 2.08
+wait 550
+shot saver-still
+fade end
+wait 420

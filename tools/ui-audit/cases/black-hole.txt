@@ -1,0 +1,69 @@
+size 448 926
+wait 440
+move 2 2
+pair 10 1
+wait 630
+single
+background 0
+disc-still
+wait 720
+fade rest
+shot ordinary
+move 225 477
+tap
+move 2 2
+wait 460
+mark same
+fade forward
+move 226.7 477 60
+tap 25
+move 4 4 137
+shot crossing
+wait 400
+shot double
+move 226.7 449
+tap
+move 2 2
+wait 440
+mark same-pair
+fade reverse
+move 224.7 449 50
+tap 25
+move 6 6 137
+shot crossing-back
+wait 460
+shot single
+fade turn
+move 330 475 60
+tap 145
+move 125 452 27
+tap 18
+move 5 5 35
+wait 750
+mark back
+fade ready
+focus-power
+key tab
+keyup tab
+shot details
+key tab
+keyup tab
+shot first-radio
+key tab
+keyup tab
+shot second-radio
+key space
+keyup space
+wait 680
+shot key-pair
+focus-power
+key tab
+keyup tab
+key tab
+keyup tab
+key enter
+keyup enter
+wait 710
+shot key-single
+fade end
+wait 420

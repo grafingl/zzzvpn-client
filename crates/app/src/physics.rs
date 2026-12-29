@@ -62,6 +62,9 @@ impl Spring {
         }
         self.x
     }
+    pub(crate) fn velocity(self) -> f32 {
+        self.v
+    }
     pub fn moving(&self) -> bool {
         self.v != 0.
     }

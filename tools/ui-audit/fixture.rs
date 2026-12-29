@@ -12,6 +12,7 @@ struct FadeTrace {
     segment: String,
     motion: std::io::BufWriter<std::fs::File>,
     rotor: std::io::BufWriter<std::fs::File>,
+    selector: std::io::BufWriter<std::fs::File>,
 }
 pub struct Fixture {
     list: std::collections::VecDeque<String>,
@@ -80,7 +81,27 @@ impl Fixture {
             )
             .unwrap();
             fx.trace_dial(&mut trace.rotor, scene);
-            let (left, right, _) = scene.route.plate();
+            let (left, right, phase) = scene.route.plate();
+            let button = |label| self.targets.iter().find(|(name, _)| name == label).map(|(_, p)| *p);
+            if let (Some(a), Some(b)) = (button("Обычный"), button("Двойной VPN")) {
+                let k = (b.x - a.x) / 207.75;
+                writeln!(
+                    trace.selector,
+                    "{},{time},{},{},{},{:.6},{:.6},{:.6},{:.4},{:.4},{:.6},{:.4}",
+                    trace.frame,
+                    trace.segment,
+                    v.double,
+                    v.route_epoch,
+                    scene.route.flow.x,
+                    scene.route.flow.velocity(),
+                    phase,
+                    (a.x + b.x) * 0.5,
+                    a.y + k * 0.1,
+                    k,
+                    ctx.pixels_per_point()
+                )
+                .unwrap();
+            }
             writeln!(
                 trace.motion,
                 "{},{time},{},{:?},{},{:.5},{:.4},{:.4},{:.5},{:.3},{:.3},{},{:.3},{:.3},{}",
@@ -239,14 +260,14 @@ impl Window {
             );
             writeln!(
                 log,
-                "{cmd} {state} mode_menu={} mode_epoch={} active_mode={:?} kill_menu={} kill_confirm={} protection={:?} applying={} toggles={}",
+                "{cmd} {state} mode_menu={} mode_epoch={} active_mode={:?} kill_menu={} kill_confirm={} protection={:?} applying={} route_epoch={} toggles={}",
                 self.scene.mode_picker.is_open(crate::mode_picker::Menu::Mode),
                 v.mode_epoch,
                 v.status.active_mode,
                 self.scene.mode_picker.is_open(crate::mode_picker::Menu::Protection),
                 self.scene.mode_picker.confirming(),
                 v.status.protection,
-                v.applying,self.qa.toggle_commands
+                v.applying,v.route_epoch,self.qa.toggle_commands
             )
             .unwrap();
             let key = cmd.split_whitespace().nth(1).unwrap();
@@ -333,6 +354,7 @@ impl Window {
                         segment: String::new(),
                         motion: std::io::BufWriter::new(std::fs::File::create("motion.csv").unwrap()),
                         rotor: std::io::BufWriter::new(std::fs::File::create("rotor.csv").unwrap()),
+                        selector: std::io::BufWriter::new(std::fs::File::create("selector.csv").unwrap()),
                     });
                     trace.segment = name.to_owned();
                 }

@@ -1,0 +1,64 @@
+size 448 926
+wait 440
+move 2 2
+background 0
+disc-still
+wait 630
+shot plain
+pair 10 1
+wait 750
+shot chain
+light
+wait 560
+shot paper
+single
+wait 700
+shot paper-single
+dark
+size 364 524
+scale 1.2
+wait 780
+shot narrow
+move 185 291
+tap 27
+move 2 2 142
+shot narrow-crossing
+wait 480
+shot narrow-pair
+size 448 926
+scale 1.0
+wait 620
+zoom 2
+wait 530
+size 448 926
+wait 760
+shot double200
+single
+wait 760
+shot single200
+size 364 524
+scale 1.2
+wait 780
+shot narrow200
+move 185 291
+tap 27
+move 2 2 142
+shot narrow200-crossing
+wait 480
+shot narrow200-pair
+move 182 238
+tap 27
+move 2 2 142
+shot narrow200-return
+wait 465
+mark beside
+pair 10 1
+size 754 558
+scale 1.0
+wait 710
+shot wide-pair
+light
+single
+wait 720
+shot wide-light
+wait 400

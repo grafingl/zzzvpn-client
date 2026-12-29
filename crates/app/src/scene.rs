@@ -69,10 +69,9 @@ impl Fold {
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Route {
-    /// Each spring has a fixed physical end (left / right). The leading
-    /// edge changes on reversal, while both velocities remain continuous.
-    left: Spring,
-    right: Spring,
+    // The disk and both ends of the route strip share a single spring.
+    // The motion of the actual route cards remains independent.
+    pub(crate) flow: Spring,
     layout: Spring,
     exchange: Spring,
     flipped: bool,
@@ -92,24 +91,16 @@ impl Route {
         }
         self.last = Some(pair);
         let rate = stiffness(s);
-        let decay = 0.98 - 0.177 * s.bounce.min(1.6);
-        let (l, r) = if double { (16., 28.) } else { (28., 16.) };
-        self.left.follow(goal, dt, l * rate, decay);
-        self.right.follow(goal, dt, r * rate, decay);
+        self.flow.follow(goal, dt, 7.70 * rate, 0.9 - 0.18 * s.bounce.min(1.15));
         self.layout.follow(goal, dt, 17.1 * rate, 0.985 - 0.115 * s.bounce.min(1.6));
         self.exchange.follow(f32::from(self.flipped), dt, 15.8 * rate, 0.875);
         if double || self.layout.x == 0. {
             self.entry = a.filter(|_| double);
         }
-        [self.left, self.right, self.layout, self.exchange].iter().any(Spring::moving)
+        [self.flow, self.layout, self.exchange].iter().any(Spring::moving)
     }
     pub fn layout(self) -> f32 {
         self.layout.x.clamp(-0.02, 1.02)
-    }
-    pub fn plate(self) -> (f32, f32, f32) {
-        let x = self.left.x.clamp(-0.015, 1.015);
-        let y = self.right.x.clamp(-0.015, 1.015);
-        (20.7 + 199.3 * x, 231. + 199.3 * y, smooth((x + y) * 0.5))
     }
     /// Distance from each new position and signed lateral excursion. The
     /// same physical card stays in front if the user reverses mid-exchange.
@@ -273,10 +264,14 @@ mod tests {
             for _ in 0..hz / 10 {
                 r.step(true, None, Some(3), dt, &s);
             }
-            assert!(r.plate().1 - r.plate().0 > 240.);
+            let (left, right, phase) = r.plate();
+            assert!(left < 35. && right > 260. && (0.10..0.35).contains(&phase));
+            let flow = (r.flow.x, r.flow.velocity());
             let before = r.layout();
             r.step(false, None, Some(3), 0., &s);
             assert_eq!(before, r.layout());
+            assert_eq!(r.plate(), (left, right, phase));
+            assert_eq!(flow, (r.flow.x, r.flow.velocity()));
             r.step(false, None, Some(3), 0.002, &s);
             assert!(r.layout() > before && r.layout() - before < 0.02);
             for _ in 0..hz {

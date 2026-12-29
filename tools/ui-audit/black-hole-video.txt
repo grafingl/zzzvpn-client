@@ -1,0 +1,29 @@
+zoom 1.5
+wait 540
+size 448 926
+wait 520
+pair 10 1
+wait 530
+single
+move 392 401
+wait 1770
+mark ready
+fade start
+wait 670
+fade forward
+swipe 414 478 520
+down
+up
+swipe 399 400 296
+wait 455
+mark pair
+fade reverse
+swipe 41 400 560
+swipe 39 450 370
+down
+up
+swipe 51 401 330
+wait 1120
+mark final
+fade end
+wait 460

@@ -42,6 +42,9 @@ def verify(case, folder):
             assert not any(token in picture(name) for token in [b"example.invalid", b"fixture@"])
 
     stem = case.stem
+    if stem in {"black-hole", "black-hole-sizes", "black-hole-idle"}:
+        import verify_black_hole
+        verify_black_hole.verify(stem, folder, states, state, requires)
     if stem in {"kill-picker", "kill-live", "kill-input", "kill-sizes", "profile-kill-unknown"}:
         from PIL import Image, ImageChops
 
@@ -309,7 +312,11 @@ def verify(case, folder):
             early=[row for row in frames if row[2]=="base"]
             peak=max(float(row[5]) for row in early)
             assert 0.1<peak<0.97 and float(early[-1][5])==0.,peak
-            assert max(float(row[7])-float(row[6]) for row in early)>235.
+            # At rest the tip already extends beyond the centre. Both ends
+            # must actually move in the interrupted transition and return.
+            for k in (6, 7):
+                edge = [float(row[k]) for row in early]
+                assert max(edge) - min(edge) > 1.0 and abs(edge[-1]-edge[0]) < 0.02
             assert [int(early[-1][11]),int(frames[-1][11])]==[2,9]
             for a,b in zip(early,early[1:]):
                 delta=(int(b[1])-int(a[1]))/1e6

@@ -1,4 +1,6 @@
 //! One power surface and one route selection, including incomplete chains.
+mod black_hole;
+
 use crate::{
     art::{CC, Canvas, Icon},
     audio::Cue,
@@ -355,77 +357,6 @@ impl Window {
         }
     }
 
-    fn route_mode(&mut self, ui: &Ui, d: &Canvas, v: &View, y: f32) {
-        let track = d.rect(18., y, 415.5, 53.);
-        let echo = self.world.recoil(track);
-        let names = ["Обычный", "Двойной VPN"];
-        let hits = [0, 1].map(|i| {
-            let x = if i == 1 { 226. } else { 18. };
-            let t = self.hit(ui, d, ("mode-route", i), d.rect(x, y + 0.9, 207.5, 51.), Kind::Toggle, names[i]);
-            t.res.widget_info(|| {
-                WidgetInfo::selected(Role::RadioButton, t.res.enabled(), v.double == (i == 1), names[i])
-            });
-            t
-        });
-        let inactive = &hits[usize::from(!v.double)];
-        d.elastic(track, inactive.pose, || d.panel(track.translate(echo * d.k), 26.5, d.c.plate, 2.7, 1.35));
-        let (left, right, turn) = self.scene.route.plate();
-        let r = d.rect(left, y + 2.7, right - left, 44.9);
-        let active = &hits[usize::from(v.double)];
-        let plate = d.clip(track.expand(10. * d.k));
-        plate.elastic(r, active.pose, || {
-            plate.sliding_fin(r.translate(vec2(0., 2.05 * d.k)), turn, BLACK, 2.9, false);
-            plate.sliding_fin(r, turn, YELLOW, 2.6, true);
-            if self.settings.motion() && !self.settings.eco && (turn == 0. || turn == 1.) {
-                plate.cut_light(r, turn > 0.5, self.scene.idle, 13.7);
-            }
-        });
-        let center = y + 24.7;
-        for (index, t) in hits.iter().enumerate() {
-            let pair = index == 1;
-            let selected = pair == v.double;
-            let mark = if pair { 264. } else { 59.8 };
-            let idle = if t.over() { d.c.text } else { d.c.muted };
-            let (cx, size, width) = if pair { (347.9, 17.5, 132.) } else { (131.4, 19.78, 109.) };
-            let inside = |x: f32| (left + 10. ..=right - 10.).contains(&x);
-            let ink = if inside(mark) { BLACK } else { idle };
-            let icon = t.icon(d);
-            // The receiving slot takes the moving symbol. Its two lobes
-            // separate only once it has reached the leading yellow surface.
-            let glyph = if pair {
-                if inside(mark) { smooth((self.scene.route.layout() - 0.20) / 0.76) } else { 1. }
-            } else if inside(mark) {
-                smooth(self.scene.route.layout() / 0.68)
-            } else {
-                0.
-            };
-            icon.route_symbol(mark, center, glyph, ink);
-            let face = if inside(cx) { Face::Heading } else { Face::Control };
-            let label = t.content(d);
-            let l = left + turn * 10.;
-            let r = right - (1. - turn) * 10.;
-            // Split the ink at the moving cut rather than turning a whole
-            // word black while half of it is still on the dark track.
-            for (x1, x2, color) in [(0., l, idle), (l, r, BLACK), (r, 448., idle)] {
-                if x1 < cx + width * 0.55 && x2 > cx - width * 0.55 {
-                    label.clip(d.rect(x1, y, x2 - x1, 53.)).word(
-                        cx,
-                        center + 0.25,
-                        names[index],
-                        size * d.font,
-                        width,
-                        color,
-                        CC,
-                        face,
-                    );
-                }
-            }
-            if t.clicked() && !selected {
-                self.audio.play(Cue::Switch(pair));
-                self.route_action(v, if pair { v.double_action() } else { Action::Single });
-            }
-        }
-    }
     #[allow(clippy::too_many_arguments)]
     fn route_row(&mut self, ui: &Ui, d: &Canvas, v: &View, hop: Option<Hop>, y: f32, h: f32, shift: f32, visible: f32) {
         let (role, row, popup) = match hop {
@@ -556,30 +487,6 @@ impl Window {
         cap.k *= 1. - 0.082 * press;
         let displacement = (core.delta - p.delta) * 0.28 + p.icon * 0.53 + vec2(0., core.lag * 0.2 + press * 2.85);
         crate::dial::symbol(&cap, phase, ink, displacement, core.angle * 0.66, self.unlock.x);
-    }
-}
-
-impl Canvas {
-    fn route_symbol(&self, x: f32, y: f32, t: f32, color: Ink) {
-        if t < 0.001 {
-            self.icon(Icon::Single, x, y, 21.7, color, 0.);
-            return;
-        }
-        if t > 0.999 {
-            self.icon(Icon::Chain, x, y, 22.8, color, 0.);
-            return;
-        }
-        let s = 1. - smooth(t * 2.4);
-        self.ring(x, y, 8.25, 2.60, alpha(color, s));
-        let v = vec2(6.27, -4.10) * t;
-        let link = smooth((t - 0.36) / 0.64);
-        let c = v * (link * 0.47);
-        self.line((x - c.x, y - c.y), (x + c.x, y + c.y), 1.94, alpha(color, link));
-        for n in [-1., 1.] {
-            let p = vec2(x, y) + v * n;
-            self.dot(p.x, p.y, 3.8 * (1. - link), color);
-            self.ring(p.x, p.y, 3.99, 2.16, alpha(color, t));
-        }
     }
 }
 
