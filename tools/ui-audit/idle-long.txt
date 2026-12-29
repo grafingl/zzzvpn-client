@@ -1,0 +1,31 @@
+size 448 926
+wait 460
+move 378 321
+pair 10 1
+wait 590
+single
+background 0
+disc-still
+wait 710
+flow-live
+fade ordinary
+mark ordinary
+wait 34500
+fade to-pair
+pair 10 1
+wait 720
+fade double
+mark double
+wait 34500
+fade to-single
+single
+wait 820
+mark ordinary-again
+fade interrupt
+pair 10 1
+wait 50
+single
+wait 960
+mark reversed
+fade end
+wait 500

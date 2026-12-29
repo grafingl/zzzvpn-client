@@ -42,7 +42,10 @@ def verify(case, folder):
             assert not any(token in picture(name) for token in [b"example.invalid", b"fixture@"])
 
     stem = case.stem
-    if stem in {"black-hole", "black-hole-sizes", "black-hole-idle"}:
+    if stem in {"black-hole-idle", "black-hole-pause", "black-hole-dpi"}:
+        import verify_idle
+        verify_idle.verify(stem, folder, states, state)
+    if stem in {"black-hole", "black-hole-sizes"}:
         import verify_black_hole
         verify_black_hole.verify(stem, folder, states, state, requires)
     if stem in {"kill-picker", "kill-live", "kill-input", "kill-sizes", "profile-kill-unknown"}:

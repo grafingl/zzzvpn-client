@@ -1,0 +1,30 @@
+size 448 926
+wait 570
+move 372 338
+background 0
+disc-still
+flow-live
+wait 380
+fade before
+wait 810
+shot on
+fade minimized
+minimize 1790
+wait 690
+shot restored
+fade tray
+tray 1850
+wait 650
+shot shown
+fade away
+page 1
+wait 1700
+mark hidden
+page 0
+wait 680
+shot home
+fade settle
+wait 360
+shot last
+fade end
+wait 470

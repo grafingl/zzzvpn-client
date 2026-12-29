@@ -6,7 +6,7 @@ from math import ceil, floor, isfinite
 from statistics import median
 import re
 
-from PIL import Image, ImageChops
+from PIL import Image
 
 
 Frame = namedtuple("Frame", "index us chapter pair epoch position velocity phase x y scale dpi")
@@ -103,14 +103,15 @@ def still_frame(folder, key, info, pair):
                 for v in range(ceil(y+t*k), floor(y+b*k))]
 
     def gold(p):
-        return p[0] >= 212 and p[1] > 175 and p[2] < 70
+        # Both the warm body and the lemon crest are selected material.
+        # Neither the graphite feed nor white text has this chroma.
+        return p[0] >= 212 and p[1] > 175 and p[0]-p[2] > 85
 
     for side, (lo, hi) in enumerate(((-141, -57), (77, 179))):
         word = sample(lo, -10, hi, 7)
         active = side == int(pair)
-        dark = active or "light=true" in info
-        contrast = sum(max(p) < 115 if dark else min(p) > 133 for p in word)
-        assert contrast > len(word)*0.10, (key, side, "illegible title")
+        contrast = sum(max(p) < 100 if active else min(p) > 140 for p in word)
+        assert contrast > len(word)*0.24, (key, side, "illegible title")
         assert (sum(map(gold, word)) > 0.39*len(word)) == active, (key, side)
     # Both arcs and the white inner glint must survive at the smallest size.
     assert any(gold(p) for p in sample(-5, -21, 5, -16)), key
@@ -182,24 +183,3 @@ def verify(case, folder, states, state, requires):
             if "narrow" in key:
                 state(key, "viewport=[364.0 524.0]")
             still_frame(folder, key, states[key], pair)
-    else:
-        frames = trace(folder)
-        reduced = [r for r in frames if r.chapter == "low-motion"]
-        assert {f.pair for f in reduced} == {True, False}
-        assert all(f.phase == float(f.pair) and f.velocity == 0 for f in reduced)
-        for key in ("snap", "snap-pair", "saver"):
-            state(key, "double="+str(key == "snap-pair").lower())
-            with Image.open(folder/(key+".png")) as a, Image.open(folder/(key+"-still.png")) as b:
-                assert ImageChops.difference(a.convert("RGB"), b.convert("RGB")).getbbox() is None, key
-
-        def change(base, key):
-            x, y, k = coordinates(folder, base, 1.)
-            with Image.open(folder/(base+".png")) as a, Image.open(folder/(key+".png")) as b:
-                region = (round(x-48*k), round(y-15*k), round(x+48*k), round(y+15*k))
-                return ImageChops.difference(a.convert("RGB").crop(region), b.convert("RGB").crop(region)).getbbox()
-
-        points = [change("at-rest", key) for key in ("early", "glint", "late")]
-        assert all(points) and points[0][0] < points[1][0] < points[2][0], points
-        assert all(p[1] >= 15 and p[3] < 30 for p in points), points
-        assert change("at-rest", "after") is None
-        assert change("double-rest", "double-glint")

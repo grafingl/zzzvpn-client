@@ -1,0 +1,31 @@
+zoom 1.5
+wait 540
+size 448 926
+wait 540
+move 378 321
+pair 10 1
+wait 610
+single
+wait 890
+flow-live
+fade ordinary
+mark ordinary
+wait 10080
+fade to-pair
+pair 10 1
+wait 670
+fade double
+mark double
+wait 10080
+fade to-single
+single
+wait 750
+mark ordinary-again
+fade interrupt
+pair 10 1
+wait 50
+single
+wait 960
+mark reversed
+fade end
+wait 500

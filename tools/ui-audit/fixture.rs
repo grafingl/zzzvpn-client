@@ -13,6 +13,7 @@ struct FadeTrace {
     motion: std::io::BufWriter<std::fs::File>,
     rotor: std::io::BufWriter<std::fs::File>,
     selector: std::io::BufWriter<std::fs::File>,
+    stream: Option<std::io::BufWriter<std::fs::File>>,
 }
 pub struct Fixture {
     list: std::collections::VecDeque<String>,
@@ -30,6 +31,8 @@ pub struct Fixture {
     pub clicks: u64,
     pub toggle_commands: u64,
     pub still_dial: bool,
+    pub flow_live: bool,
+    pub flow_clear: bool,
     power_phase: Option<zzzvpn_core::ipc::Phase>,
     auto_retry: bool,
     sample: usize,
@@ -48,6 +51,20 @@ impl Fixture {
         copy.status.active_mode = (phase == Phase::Connected).then_some(v.mode);
         copy.status.message = (phase == Phase::Failed).then(|| "Связь с сервером прервалась.".to_string());
         std::sync::Arc::new(copy)
+    }
+    /// One row per drawn switch. Capture measurements in the same frame
+    /// order as the WGPU recorder, without collecting motion on other pages.
+    pub fn stream_sample(&mut self, time: f64, pose: [f32; 17], particles: impl Iterator<Item = [f32; 8]>) {
+        let Some(trace) = self.fade.as_mut() else {
+            return;
+        };
+        let out =
+            trace.stream.get_or_insert_with(|| std::io::BufWriter::new(std::fs::File::create("stream.csv").unwrap()));
+        write!(out, "{},{},{time:.8}", trace.frame, trace.segment).unwrap();
+        for v in pose.into_iter().chain(particles.flatten()) {
+            write!(out, ",{v:.6}").unwrap();
+        }
+        writeln!(out).unwrap();
     }
     pub fn schedule(&self, ctx: &Context) {
         ctx.request_repaint_after(self.next.saturating_duration_since(Instant::now()));
@@ -166,6 +183,8 @@ impl Fixture {
             clicks: 0,
             toggle_commands: 0,
             still_dial: false,
+            flow_live: false,
+            flow_clear: false,
             power_phase: script.lines().any(|s| s == "boot-online").then_some(zzzvpn_core::ipc::Phase::Connected),
             auto_retry: false,
             sample: 0,
@@ -355,6 +374,7 @@ impl Window {
                         motion: std::io::BufWriter::new(std::fs::File::create("motion.csv").unwrap()),
                         rotor: std::io::BufWriter::new(std::fs::File::create("rotor.csv").unwrap()),
                         selector: std::io::BufWriter::new(std::fs::File::create("selector.csv").unwrap()),
+                        stream: None,
                     });
                     trace.segment = name.to_owned();
                 }
@@ -368,6 +388,8 @@ impl Window {
             }
             "boot-online" => {}
             "disc-still" => self.qa.still_dial = true,
+            "flow-live" => self.qa.flow_live = true,
+            "flow-dust" => self.qa.flow_clear = args.next() == Some("off"),
             "test-phase" => {
                 use zzzvpn_core::ipc::Phase;
                 let label = args.next().unwrap();

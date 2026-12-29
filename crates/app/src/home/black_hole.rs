@@ -10,9 +10,11 @@ use crate::{
     visual::Face,
     window::Window,
 };
-use eframe::egui::{epaint::Mesh, *};
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use eframe::egui::*;
+use std::f32::consts::{PI, TAU};
 
+mod idle;
+mod surface;
 #[cfg(test)]
 mod tests;
 
@@ -60,6 +62,7 @@ struct Flow {
     p: f32,
     pull: f32,
     drift: f32,
+    pose: idle::Pose,
 }
 
 impl Flow {
@@ -85,23 +88,30 @@ impl Flow {
             let draw = pulse(1. - fraction, 0., 0.97) * (0.60 + 0.40 * kinetic);
             Arm { sign, open, join, end, draw }
         };
-        Self { arms: [arm(-1., 1. - p), arm(1., p)], p, pull, drift }
+        Self { arms: [arm(-1., 1. - p), arm(1., p)], p, pull, drift, pose: idle::Pose::default() }
     }
 
     /// The two cubics share a point and world-space slope at x=0 on
     /// either half. Their outer endpoints are used by the wing as well.
     fn ribbon(self, a: Arm, u: f32) -> Band {
         let tilt = 1. - 2. * self.p;
-        let x = u * a.join;
-        let top = 0.140 + 0.044 * self.pull;
-        let bottom = 0.244 + 0.097 * self.pull;
-        let dx = a.sign * a.join / 3.;
+        let edge = a.sign * a.join;
+        let x = self.pose.disk.x + (edge - self.pose.disk.x) * u;
+        let top = 0.140 + 0.044 * self.pull + self.pose.disk.y;
+        let bottom = 0.244 + 0.097 * self.pull + self.pose.disk.y + 0.017 * self.pose.boost;
+        let dx = (edge - self.pose.disk.x) / 3.;
+        let bend = a.sign * (self.pose.load[usize::from(a.sign > 0.)] * 0.072 + 0.023 * self.pose.boost);
         let end_top = -0.132 * a.open;
         let end_bottom = 0.5 * a.open;
-        let y = bezier(top, top + dx * (-0.040 * tilt - 0.084 * self.drift), 0.097 - 0.066 * a.open, end_top, u);
-        let z =
-            bezier(bottom, bottom + dx * (-0.226 * tilt - 0.116 * self.drift), 0.152 + 0.348 * a.open, end_bottom, u);
-        Band::new(a.sign * x, y, z)
+        let y = bezier(top, top + dx * (-0.040 * tilt - 0.084 * self.drift), 0.097 - 0.066 * a.open + bend, end_top, u);
+        let z = bezier(
+            bottom,
+            bottom + dx * (-0.226 * tilt - 0.116 * self.drift),
+            0.152 + 0.348 * a.open + bend,
+            end_bottom,
+            u,
+        );
+        Band::new(x, y, z)
     }
 
     /// The upper lip slides under the core. The far end waits until a
@@ -135,82 +145,51 @@ impl crate::scene::Route {
     }
 }
 
-/// A concave strip cannot be filled as a convex polygon. Two rails,
-/// including a single device-pixel antialias fringe, share every edge.
 fn fill(d: &Canvas, samples: impl Iterator<Item = Band>, ink: Ink) {
-    let n = samples.size_hint().0;
-    let mut m = Mesh::default();
-    m.vertices.reserve(4 * n);
-    m.indices.reserve(18 * n);
-    let half = 0.5 / (d.p.ctx().pixels_per_point() * d.k);
-    for b in samples {
-        let v = m.vertices.len() as u32;
-        let h = 0.5 * b.height().max(0.);
-        let inside = h.min(half);
-        let color = if h < half { ink.gamma_multiply(h / half) } else { ink };
-        for (y, c) in [
-            (b.top - half, Color32::TRANSPARENT),
-            (b.top + inside, color),
-            (b.bottom - inside, color),
-            (b.bottom + half, Color32::TRANSPARENT),
-        ] {
-            m.colored_vertex(d.xy(b.x, y), c);
-        }
-        if v > 0 {
-            for j in v..v + 3 {
-                m.add_triangle(j - 4, j - 3, j);
-                m.add_triangle(j, j - 3, j + 1);
-            }
-        }
-    }
-    d.p.add(Shape::mesh(m));
+    surface::shade::<1>(d, samples, |_, _| ink);
 }
 
-fn plate(d: &Canvas, s: Flow, a: Arm) {
-    if a.open < 0.0001 {
-        return;
-    }
-    let h = 0.5 * a.open;
-    let join = s.wing(a, 1.);
-    let wing = (0..=32).map(|i| s.wing(a, i as f32 / 32.));
-    let end = (0..=24).map(|i| {
-        let angle = i as f32 / 24. * FRAC_PI_2;
-        let x = a.sign * (a.end - h + h * angle.sin());
-        Band::new(x, join.top * angle.cos(), join.bottom * angle.cos())
-    });
-    fill(d, wing.chain(end), YELLOW);
-}
-
-fn crescent(d: &Canvas, a: Arm) {
+fn crescent(d: &Canvas, a: Arm, s: Flow) {
     // Dark cut behind the broad arc; the cusp disappears under the core
     // on the receiving side. No masked planet or separate orbital ring.
-    let width = 0.45 + 0.55 * a.open;
+    let pressure = s.pose.load[usize::from(a.sign > 0.)];
+    let width = 0.45 + 0.55 * a.open + 0.110 * pressure + 0.028 * s.pose.boost;
     let mut pts = Vec::with_capacity(38);
     pts.push(d.o);
     for i in 0..=36 {
         let t = i as f32 / 36.;
         let x = bezier(0.074, 0.734, 1.30, 0.64, t) * width;
         let y = bezier(-0.499, -0.433, -0.086, 0.139, t);
-        pts.push(d.xy(a.sign * x, y));
+        pts.push(d.xy(a.sign * x + s.pose.disk.x, y + s.pose.disk.y + pressure * a.sign * (t * PI).sin() * 0.045));
     }
     d.p.add(Shape::convex_polygon(pts, INK, Stroke::NONE));
 }
 
-fn rear(d: &Canvas, s: Flow) {
+fn limb(s: Flow, unit: Vec2, coverage: f32) -> Vec2 {
+    let side = usize::from(unit.x > 0.);
+    let a = s.arms[side];
+    let thickness = (0.151 * a.open + 0.041 * a.draw + 0.077 * s.pose.load[side] + 0.016 * s.pose.boost)
+        * (1. - smooth((unit.y + 0.16) / 0.99));
+    vec2(
+        unit.x * (0.5 + thickness * unit.x.abs()),
+        unit.y * (0.502 - 0.022 * unit.y + coverage * unit.y.max(0.).powi(3)),
+    )
+}
+
+fn rear(d: &Canvas, s: Flow, idle: &idle::Frame) {
     for a in s.arms {
-        crescent(d, a);
+        crescent(d, a, s);
     }
     // Keep a bright sample of the lower limb at the minimum window
     // size without fattening the high-density silhouette or the core.
-    let limb = (1.72 / (d.k * d.p.ctx().pixels_per_point()) - (0.48 - CORE)).clamp(0., 0.04);
+    let coverage = (1.72 / (d.k * d.p.ctx().pixels_per_point()) - (0.48 - CORE)).clamp(0., 0.04);
     let mut path = Vec::with_capacity(96);
     for i in 0..96 {
-        let t = i as f32 / 96. * TAU;
-        let (y, x) = t.sin_cos();
-        let a = s.arms[usize::from(x > 0.)];
-        let thickness = (0.151 * a.open + 0.041 * a.draw) * (1. - smooth((y + 0.16) / 0.99));
-        path.push(d.xy(x * (0.5 + thickness * x.abs()), y * (0.502 - 0.022 * y + limb * y.max(0.).powi(3))));
+        let dir = Vec2::angled(i as f32 / 96. * TAU);
+        let at = s.pose.disk + limb(s, dir, coverage);
+        path.push(d.xy(at.x, at.y));
     }
+    surface::glow(d, s, &path);
     // A lower sliver of the returning arc peeks out below the ribbon.
     for a in s.arms {
         if a.open > 0.02 {
@@ -218,8 +197,8 @@ fn rear(d: &Canvas, s: Flow) {
                 d,
                 (0..=24).map(|i| {
                     let t = i as f32 / 24.;
-                    let x = a.sign * (0.14 + 0.493 * t) * a.open;
-                    let top = bezier(0.505, 0.435, 0.36, 0.431, t) * a.open;
+                    let x = s.pose.disk.x + a.sign * (0.14 + 0.493 * t) * a.open;
+                    let top = s.pose.disk.y + bezier(0.505, 0.435, 0.36, 0.431, t) * a.open;
                     Band::new(x, top, top + 0.078 * (t * PI).sin().max(0.) * a.open)
                 }),
                 YELLOW,
@@ -248,27 +227,43 @@ fn rear(d: &Canvas, s: Flow) {
             rgb(0xfffec3),
         );
     }
-    d.dot(0., 0., CORE, INK);
-    // Short, tapered lemon-white highlight inside the upper edge.
+    surface::dust(d, s, idle, surface::Layer::Upper);
+    surface::impact(d, s, idle, 0);
+    // Keep a subpixel orbit continuous even on a renderer that snaps
+    // circle primitives to integral pixel centres.
+    let center = s.pose.core;
+    let edge = (0..84)
+        .map(|i| {
+            let p = center + Vec2::angled(i as f32 / 84. * TAU) * CORE;
+            d.xy(p.x, p.y)
+        })
+        .collect();
+    d.p.add(Shape::convex_polygon(edge, INK, Stroke::NONE));
+    // The upper glint follows the left crest before disappearing
+    // behind the opaque disk.
+    let lift = idle.currents[0].incoming();
+    let highlight = if s.pose.live { (PI * lift).sin().max(0.) } else { 0. };
     fill(
         d,
         (0..=40).map(|i| {
             let t = i as f32 / 40.;
             let x = -0.310 + 0.718 * t;
             let y = -(0.415 * 0.415 - x * x).max(0.).sqrt();
-            let h = 0.055 * (t * PI).sin().max(0.);
-            Band::new(x, y, y + h)
+            let shoulder = highlight * (1. - smooth((t - lift).abs() / 0.37));
+            let h = (0.048 + 0.021 * shoulder + 0.007 * s.pose.boost) * (t * PI).sin().max(0.);
+            Band::new(center.x + x, center.y + y, center.y + y + h)
         }),
         rgb(0xfffbdc),
     );
 }
 
 fn stream(s: Flow, x: f32) -> Band {
-    let a = s.arms[usize::from(x > 0.)];
-    s.ribbon(a, (x.abs() / a.join).min(1.))
+    let a = s.arms[usize::from(x > s.pose.disk.x)];
+    let t = (x - s.pose.disk.x) / (a.sign * a.join - s.pose.disk.x);
+    s.ribbon(a, t.clamp(0., 1.))
 }
 
-fn front(d: &Canvas, s: Flow, idle: Option<f32>) {
+fn front(d: &Canvas, s: Flow, idle: &idle::Frame) {
     // At 70% of H from the centre the nominal tip is only 0.032 H
     // thick. Offset the penultimate Bézier controls on low-DPI surfaces.
     // The endpoints and the tangent through the central join stay fixed.
@@ -311,7 +306,7 @@ fn front(d: &Canvas, s: Flow, idle: Option<f32>) {
             );
         }
     }
-    fill(d, (-52..=52).map(rail), YELLOW);
+    surface::ribbon(d, s, idle, (-52..=52).map(rail));
     let streak = |at: f32, extent: f32, depth: f32, ink: Ink| {
         if depth < 0.001 {
             return;
@@ -331,11 +326,11 @@ fn front(d: &Canvas, s: Flow, idle: Option<f32>) {
     streak((s.p - 0.5) * 0.45, 0.74, 0.028, rgb(0xfffeae));
     let transit = pulse(s.p, 0.24, 0.52);
     streak((s.p - 0.5) * 2.1, 0.46, 0.038 * transit, PURE);
-    if let Some(time) = idle {
-        let t = ((time.rem_euclid(5.8) - 1.4) / 1.20).clamp(0., 1.);
+    if s.pose.live {
+        let t = idle.currents[1].incoming();
         let energy = (PI * t).sin().max(0.) * (1. - s.pull).max(0.);
-        let x = (1. - 2. * s.p) * (-1.04 + 1.67 * smooth(t));
-        streak(x, 0.44, 0.040 * energy, rgb(0xffffea));
+        let x = 0.94 - 0.77 * t;
+        streak(x, 0.33, 0.038 * energy, rgb(0xffffea));
     }
 }
 
@@ -349,8 +344,8 @@ impl Arm {
 }
 fn halftone(d: &Canvas, s: Flow) {
     for a in s.arms {
-        let gray = if d.c.light { rgb(0xd0cdd0) } else { rgb(0x474549) };
-        let mark = if d.c.light { rgb(0x49484d) } else { rgb(0xd5d3d5) };
+        let gray = if d.c.light { rgb(0x646269) } else { rgb(0x474549) };
+        let mark = rgb(0xd5d3d7);
         let sign = a.sign;
         for j in -5i32..=5 {
             let y = j as f32 * 0.096;
@@ -367,10 +362,14 @@ fn halftone(d: &Canvas, s: Flow) {
         }
         let x: f32 = if sign < 0. { -1.235 } else { 4.13 };
         for n in [-1., 1.] {
-            let cx = x + n * 0.106;
+            let force = s.pose.load[usize::from(sign > 0.)];
+            let cx = x + n * 0.106 - sign * force * (if sign < 0. { 0.067 } else { 0.156 });
+            let skew = sign * force * 0.077;
             let col = if cx.abs() < a.limit(0.32) { INK } else { mark };
             d.p.add(Shape::convex_polygon(
-                [(-0.15, 0.42), (0.019, 0.229), (0.15, 0.229), (-0.019, 0.42)].map(|(dx, y)| d.xy(cx + dx, y)).to_vec(),
+                [(-0.15, 0.42), (0.019, 0.229), (0.15, 0.229), (-0.019, 0.42)]
+                    .map(|(dx, y)| d.xy(cx + dx - skew * (y - 0.31) * 3.2, y))
+                    .to_vec(),
                 col,
                 Stroke::NONE,
             ));
@@ -387,9 +386,9 @@ fn legend(d: &Canvas, side: usize, a: Arm, over: bool) {
     let galley = d.lettering(NAMES[side], Face::Heading, size * d.font, width);
     let at = d.xy(cx, if side == 0 { -1.30 } else { -2.15 }) - galley.mesh_bounds.center().to_vec2();
     let inactive = if over {
-        d.c.text
+        PURE
     } else if d.c.light {
-        d.c.muted
+        rgb(0xf2eff6)
     } else {
         rgb(0xdad8db)
     };
@@ -455,22 +454,36 @@ impl Window {
             hit
         });
         let s = Flow::sample(self.scene.route.flow);
-        let idle = (self.settings.motion() && !self.settings.eco).then_some(self.scene.idle);
         let layout = canvas.shift(0., y + 26.5);
         let track = layout.rect(X, -HEIGHT * 0.5 - 1.6, WIDTH, HEIGHT + 3.2);
+        let visible = canvas.p.clip_rect().intersects(track)
+            && ui.is_rect_visible(track)
+            && self.page == crate::window::Page::Home
+            && self.target == self.page
+            && self.popup.is_none()
+            && self.sort_open.is_none();
+        let moving = self.settings.motion() && !self.settings.eco;
+        #[cfg(feature = "ui-audit")]
+        let visible = visible && (self.qa.background_time.is_none() || self.qa.flow_live);
+        let idle = idle::Frame::read(ui.ctx(), visible, moving, self.settings.speed, s.pull);
+        #[cfg(feature = "ui-audit")]
+        let idle = idle.with_dust(!self.qa.flow_clear);
+        let s = idle.compose(s);
+        #[cfg(feature = "ui-audit")]
+        idle.observe(&mut self.qa, s, visible);
         layout.fill(track, HEIGHT * 0.5 + 1.6, crate::theme::BLACK);
-        layout.fill(
-            track.shrink(1.6 * layout.k),
-            HEIGHT * 0.5,
-            if canvas.c.light { canvas.c.plate } else { rgb(0x19181a) },
-        );
         let mut d = layout.shift(JOIN, 0.);
         d.k *= HEIGHT;
-        for a in s.arms {
-            plate(&d, s, a);
+        for (i, a) in s.arms.into_iter().enumerate() {
+            surface::plate(&d, s, a, idle.currents[i]);
         }
-        rear(&d, s);
-        front(&d, s, idle);
+        surface::inlet(&d, s, &idle, 0);
+        surface::inlet(&d, s, &idle, 1);
+        surface::dust(&d, s, &idle, surface::Layer::Back);
+        rear(&d, s, &idle);
+        front(&d, s, &idle);
+        surface::dust(&d, s, &idle, surface::Layer::Front);
+        surface::impact(&d, s, &idle, 1);
         halftone(&d, s);
         for (i, t) in hits.iter().enumerate() {
             legend(&layout, i, s.arms[i], t.over());

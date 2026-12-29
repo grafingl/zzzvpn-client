@@ -1,0 +1,59 @@
+size 448 926
+wait 480
+move 378 321
+pair 10 1
+wait 520
+single
+background 0
+disc-still
+wait 690
+flow-live
+fade normal
+shot first100
+wait 490
+shot next100
+wait 555
+shot third100
+fade enter
+pair 10 1
+wait 680
+shot pair100
+fade sizes
+zoom 2
+wait 535
+size 448 926
+wait 670
+fade high
+shot first200
+wait 410
+shot next200
+wait 450
+shot third200
+fade back
+single
+wait 740
+shot single200
+light
+wait 480
+shot light200
+size 364 524
+scale 1.2
+wait 740
+shot narrow200
+wait 550
+shot narrow-again
+pair 10 1
+wait 660
+shot narrow-pair
+dark
+size 754 558
+scale 1.0
+wait 750
+shot wide-pair
+wait 490
+shot wide-later
+single
+wait 720
+shot wide
+fade end
+wait 380
