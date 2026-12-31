@@ -791,7 +791,7 @@ def verify(case, folder):
         requires("hit","FI Хельсинки")
         requires("favorite-open","🇩🇪 Frankfurt")
         assert "compact_collapsed" not in json.loads((folder/"profile"/"ZZZvpn"/"demo.json").read_text(encoding="utf-8"))
-    if stem in {"profile-wireguard", "profile-conf-files"}:
+    if stem in {"profile-wireguard", "profile-conf-files", "profile-keepalive"}:
         # Only the disposable profile may be persisted. Neither UI labels
         # nor errors or the encrypted store may echo any of the test keys.
         storage = (folder/"profile"/"ZZZvpn"/"servers.dat").read_bytes()
@@ -804,7 +804,15 @@ def verify(case, folder):
         for value in (b"ERERERERER", b"IyMjIyMjIy", b"MDAwMDAwMD", b"QEBAQEBAQE", b"not-a-real-key",
                       b"192.0.2.7", b"de.example.invalid"):
             assert all(value not in data for data in output)
-        if stem == "profile-wireguard":
+        if stem == "profile-keepalive":
+            state("rejected", "rows=0", "modal=Some(Import)")
+            requires("rejected", "Выбрать другой файл")
+            for key in ("added", "restored", "duplicate"):
+                state(key, "rows=1", "modal=None", "content_chars=0")
+                requires(key, "amneziawg-v3 ·", "Свернуть · Мои серверы")
+            state("paste", "rows=1", "modal=Some(Import)")
+            requires("paste", "Показать конфигурацию", "Добавить")
+        elif stem == "profile-wireguard":
             for key in ("open", "light"):
                 requires(key, "Из файла", "Из буфера", "Добавить", "Happ для Windows")
             for key in ("pasted", "local"):

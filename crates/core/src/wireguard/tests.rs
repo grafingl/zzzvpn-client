@@ -183,3 +183,75 @@ fn optional_empty_fields_and_explicit_v3_parameters() {
     assert!(parse(&conf.replace("S4 = 22", "S4 = 8"), None).is_err());
     assert!(parse(&conf.replace("115-127", "129-127"), None).is_err());
 }
+
+const RANGED: &str = include_str!("../../tests/fixtures/amneziawg-v3.conf");
+
+#[test]
+fn keepalive_range_survives_import_and_only_resolves_for_the_engine() {
+    let rows = parse(RANGED, Some("Мой узел")).unwrap();
+    let pasted = import::recognize(&RANGED.replace("25-35", "025 - 035")).unwrap();
+    assert_eq!(pasted.servers, subscription::parse(&STANDARD.encode(RANGED)).unwrap());
+    assert_eq!(pasted.servers[0].options(), rows[0].options());
+    let mut profile = Profile::default();
+    profile.add_servers(rows);
+    profile.add_servers(pasted.servers);
+    let restored: Profile = serde_json::from_slice(&serde_json::to_vec(&profile).unwrap()).unwrap();
+    assert_eq!(restored.entries().len(), 1);
+    let server = &restored.selected().unwrap().server;
+    assert_eq!(server.name(), "Мой узел");
+    let opts = server.options();
+    assert_eq!(opts["persistent-keepalive"], "25-35");
+    assert_eq!(opts["amnezia-wg-option"]["version"], 3);
+    assert_eq!(opts["amnezia-wg-option"]["keepalive-timeout"], "10-12");
+    let second = WG.replace("192.0.2.7", "192.0.2.8").replace("Keepalive = 25", "Keepalive = 1-2");
+    let route = crate::server::Route::double(server.clone(), parse(&second, None).unwrap().remove(0)).unwrap();
+    let endpoints = Endpoints { proxy_port: 2544, control_port: 2545, secret: "temporary".into() };
+    for mode in [Mode::Tun, Mode::Proxy] {
+        let single = config::build(server, mode, &endpoints);
+        let double = config::build_route(&route, mode, &endpoints, false);
+        for cfg in [single, double] {
+            let first = &cfg["proxies"][0];
+            assert!((25..=35).contains(&first["persistent-keepalive"].as_u64().unwrap()));
+            assert_eq!(first["amnezia-wg-option"], opts["amnezia-wg-option"]);
+            assert_eq!(first["peers"], opts["peers"]);
+            if let Some(second) = cfg["proxies"].get(1) {
+                assert!((1..=2).contains(&second["persistent-keepalive"].as_u64().unwrap()));
+            }
+        }
+    }
+    assert_eq!(server.options()["persistent-keepalive"], "25-35");
+}
+
+#[test]
+fn keepalive_accepts_fixed_values_and_bounded_ranges() {
+    for (value, expected) in [
+        ("oFf", json!(0)),
+        ("0", json!(0)),
+        ("0-0", json!(0)),
+        ("25", json!(25)),
+        ("25-25", json!(25)),
+        ("1-65535", json!("1-65535")),
+        ("65535", json!(65535)),
+        ("65534 - 65535 ; comment", json!("65534-65535")),
+    ] {
+        let rows = parse(&RANGED.replace("25-35", value), None).unwrap();
+        assert_eq!(rows[0].options()["persistent-keepalive"], expected);
+    }
+    let absent = parse(RANGED.split("PersistentKeepalive").next().unwrap(), None).unwrap();
+    assert!(!absent[0].options().contains_key("persistent-keepalive"));
+}
+
+#[test]
+fn keepalive_errors_are_local_and_redacted() {
+    for invalid in ["35-25", "0-25", "-1", "25-", "25--35", "1-2-3", "25.5", "65536", "1-65536", "1-SECRET"] {
+        let bad = RANGED.replace("25-35", invalid);
+        let err = parse(&bad, None).unwrap_err();
+        assert!(matches!(err, Error::Line(28, _)));
+        assert!(err.to_string().contains("PersistentKeepalive"));
+        assert!(!err.to_string().contains("SECRET"));
+        assert!(import::recognize(&bad).is_err());
+        assert!(subscription::parse(&bad).is_err());
+    }
+    let duplicate = format!("{RANGED}PersistentKeepalive=off\n");
+    assert!(matches!(parse(&duplicate, None), Err(Error::Line(29, _))));
+}

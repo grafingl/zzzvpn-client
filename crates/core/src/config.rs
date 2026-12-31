@@ -50,16 +50,21 @@ pub fn build(server: &Server, mode: Mode, endpoints: &Endpoints) -> Value {
 pub fn build_with_lan(server: &Server, mode: Mode, endpoints: &Endpoints, lan: bool) -> Value {
     build_route(&Route::single(server.clone()), mode, endpoints, lan)
 }
+
+fn proxy(server: &Server, name: &str) -> serde_json::Map<String, Value> {
+    let mut options = server.options().clone();
+    crate::wireguard::resolve_keepalive(&mut options);
+    options.insert("name".into(), name.into());
+    options
+}
+
 pub fn build_route(route: &Route, mode: Mode, endpoints: &Endpoints, lan: bool) -> Value {
     const INBOUND: &str = "vpn-entry";
     let mut proxies = Vec::with_capacity(2);
     let mut dns = dns(lan);
-    let mut outbound = route.exit().options().clone();
-    outbound.insert("name".into(), OUTBOUND.into());
+    let mut outbound = proxy(route.exit(), OUTBOUND);
     if let Some(first) = route.via() {
-        let mut a = first.options().clone();
-        a.insert("name".into(), INBOUND.into());
-        proxies.push(a);
+        proxies.push(proxy(first, INBOUND));
         outbound.insert("dialer-proxy".into(), INBOUND.into());
         let host = route.exit().endpoint().0;
         if host.parse::<std::net::IpAddr>().is_err() && host != first.endpoint().0 {

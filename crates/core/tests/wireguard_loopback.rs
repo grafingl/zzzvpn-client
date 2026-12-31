@@ -117,6 +117,9 @@ fn imported_outbounds_initiate_on_loopback() {
     let awg = include_str!("fixtures/amneziawg.conf");
     probe(exe, wg, "WireGuard", 1..=1);
     probe(exe, awg, "AmneziaWG", 101001..=101099);
+    let ranged =
+        awg.replace("[Peer]", "Version=3\n[Peer]").replace("PersistentKeepalive = 15", "PersistentKeepalive = 25-35");
+    probe(exe, &ranged, "AmneziaWG", 101001..=101099);
     let v1 =
         wg.replace("[Peer]", "Jc=3\nJmin=35\nJmax=80\nS1=37\nS2=61\nH1=12345\nH2=23456\nH3=34567\nH4=45678\n[Peer]");
     probe(exe, &v1, "AmneziaWG", 12345..=12345);

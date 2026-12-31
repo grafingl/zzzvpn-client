@@ -1,0 +1,34 @@
+size 448 830
+wait 540
+page 1
+move 2 2
+wait 420
+click Добавить подписку
+move 2 2
+wait 440
+config-drop invalid-keepalive
+wait 610
+shot rejected
+config-drop amneziawg-v3
+move 2 2
+wait 760
+shot added
+restart
+size 448 830
+wait 540
+page 1
+move 2 2
+wait 540
+shot restored
+click Добавить подписку
+move 2 2
+wait 440
+config-paste amneziawg-v3
+wait 420
+shot paste
+ctrlenter
+ctrlenterup
+move 2 2
+wait 720
+shot duplicate
+wait 380

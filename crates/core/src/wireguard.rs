@@ -83,15 +83,39 @@ fn prefix(raw: &str, error: &'static str) -> Result<(IpAddr, u8)> {
     Ok((ip, bits))
 }
 
-fn interval(value: &str) -> Result<Value> {
-    const BAD: &str = "Проверьте диапазон AmneziaWG.";
+fn bounds<T: std::str::FromStr + Ord>(value: &str) -> Option<(T, T)> {
     let (a, b) = value.split_once('-').unwrap_or((value, value));
-    let lo = a.trim().parse::<u32>().map_err(|_| BAD)?;
-    let hi = b.trim().parse::<u32>().map_err(|_| BAD)?;
-    if lo > hi {
-        return Err(BAD);
-    }
+    let lo = a.trim().parse::<T>().ok()?;
+    let hi = b.trim().parse::<T>().ok()?;
+    (lo <= hi).then_some((lo, hi))
+}
+
+fn interval(value: &str) -> Result<Value> {
+    let (lo, hi) = bounds::<u32>(value).ok_or("Проверьте диапазон AmneziaWG.")?;
     Ok(Value::String(if lo == hi { lo.to_string() } else { format!("{lo}-{hi}") }))
+}
+
+fn keepalive(value: &str) -> Result<(u16, u16)> {
+    if value.eq_ignore_ascii_case("off") {
+        return Ok((0, 0));
+    }
+    // Zero disables keepalives. A live interval must never randomly switch them off.
+    bounds::<u16>(value)
+        .filter(|&(lo, hi)| lo != 0 || hi == 0)
+        .ok_or("Для PersistentKeepalive укажите 0, off, 1–65535 секунд или диапазон вроде 25-35.")
+}
+
+/// The pinned mihomo adapter takes a single integer. Resolve only the copy
+/// for this connection so stored settings and duplicate detection stay stable.
+pub(crate) fn resolve_keepalive(options: &mut Fields) {
+    if options.get("type").and_then(Value::as_str) != Some("wireguard") {
+        return;
+    }
+    let Some(value) = options.get_mut("persistent-keepalive") else { return };
+    let Some((lo, hi)) = value.as_str().and_then(|s| keepalive(s).ok()) else { return };
+    let width = u64::from(hi - lo) + 1;
+    let offset = if lo == hi { 0 } else { getrandom::u64().unwrap_or_default() % width };
+    *value = Value::from(u64::from(lo) + offset);
 }
 
 fn reserved(raw: &str) -> Result<Value> {
@@ -257,7 +281,7 @@ struct Peer {
     title: Option<String>,
     fields: Fields,
     allowed: Vec<String>,
-    keepalive: Option<u16>,
+    keepalive: Option<(u16, u16)>,
 }
 
 impl Peer {
@@ -272,12 +296,7 @@ impl Peer {
             "publickey" => set(&mut self.fields, "public-key", key(value, "Проверьте PublicKey в [Peer].")?)?,
             "presharedkey" => set(&mut self.fields, "pre-shared-key", key(value, "Проверьте PresharedKey.")?)?,
             "persistentkeepalive" => {
-                let n = if value.eq_ignore_ascii_case("off") {
-                    0
-                } else {
-                    value.parse::<u16>().map_err(|_| "Проверьте PersistentKeepalive.")?
-                };
-                if self.keepalive.replace(n).is_some() {
+                if self.keepalive.replace(keepalive(value)?).is_some() {
                     return Err("PersistentKeepalive указан дважды.");
                 }
             }
@@ -303,8 +322,9 @@ impl Peer {
         if self.allowed.is_empty() {
             return Err("В [Peer] отсутствует AllowedIPs.");
         }
-        if let Some(interval) = self.keepalive {
-            set(&mut opts, "persistent-keepalive", interval)?;
+        if let Some((lo, hi)) = self.keepalive {
+            let value = if lo == hi { Value::from(lo) } else { Value::String(format!("{lo}-{hi}")) };
+            set(&mut opts, "persistent-keepalive", value)?;
         }
         if let Some(r) = opts.remove("reserved") {
             set(&mut self.fields, "reserved", r)?;
