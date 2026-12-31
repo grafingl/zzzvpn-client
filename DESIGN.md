@@ -5,7 +5,7 @@
 | Экран | Варианты | Реализовано | Визуальная проверка |
 | --- | --- | --- | --- |
 | Главная | Обычный режим, пусто, выбранный узел, отключено, подключение, включено, отключение, отказ, блокировка | home, dial, visual | power-size, reference, overview, journey, power, protection |
-| Диск и таймер | Время сеанса, независимые пары меток, две темы, грани и свечение купола, растяжение обеих сторон | session, power_fx, home/black_hole | session-timer, session-marks, session-light, session-grip, black-hole-idle |
+| Диск и таймер | Время сеанса, независимые пары меток, две темы, грани и свечение купола, растяжение обеих сторон | session, power_fx, home/black_hole | session-timer, session-marks, session-light, session-grip, session-shake, session-shake-wide, black-hole-idle |
 | Двойной VPN | Пустая и неполная пара, выбор в обоих порядках, обмен, несовместимость, замена при соединении | home, directory, power_fx | compatibility, profile-chain, live-edit, landscape |
 | Оболочка | Логотип и метка теста, размер, перенос, свернуть, развернуть, трей, две плашки состояния, четыре активные вкладки | shell, layout, window, art | overview, keys, landscape, restore-view, legacy-wide, dimming |
 | Выбор | Quick и Pick для входа и выхода, страны, группировка по источнику, длинные имена, занятый узел | directory, groups, order | parity, journey, search, landscape-dpi |

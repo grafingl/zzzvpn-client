@@ -42,6 +42,9 @@ def verify(case, folder):
             assert not any(token in picture(name) for token in [b"example.invalid", b"fixture@"])
 
     stem = case.stem
+    if stem in {"session-shake", "session-shake-wide"}:
+        import verify_session
+        verify_session.shake(folder, state, controls)
     if stem == "session-light":
         import verify_session
         verify_session.light(folder,states,labels)

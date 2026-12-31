@@ -155,9 +155,9 @@ impl Window {
         let diameter = Geometry::wide_diameter(height);
         let top = ((height - diameter - 55.) * 0.46).max(8.);
         let geo = Geometry { diameter, top, status: top + diameter + 39., ..Geometry::new(height, v.double, d.font) };
-        self.power_surface(ui, d, v, geo);
+        let sway = self.power_surface(ui, d, v, geo);
         if self.power_phase(v) == Phase::Connected {
-            self.session_badge(ui, d, geo.status + 44., d.font.clamp(0.94, 1.12));
+            self.session_badge(ui, d, geo.status + 44., d.font.clamp(0.94, 1.12), sway);
         }
     }
     pub fn home(&mut self, ui: &mut Ui, d: &Canvas, v: &View, landscape: bool) {
@@ -172,11 +172,11 @@ impl Window {
         ScrollArea::vertical().id_salt(("home", landscape)).auto_shrink(false).show(ui, |ui| {
             let p = Canvas { o: ui.max_rect().min, p: d.p.with_clip_rect(ui.clip_rect()), ..d.clone() };
             if !landscape {
-                self.power_surface(ui, &p, v, geo);
+                let sway = self.power_surface(ui, &p, v, geo);
                 if phase == Phase::Connected {
                     let room = geo.segment - geo.status + 5.9;
                     let scale = d.font.clamp(0.93, 1.09).min((room / 65.).clamp(0.85, 1.09));
-                    self.session_badge(ui, &p, geo.status + (room + 15.) * 0.5, scale);
+                    self.session_badge(ui, &p, geo.status + (room + 15.) * 0.5, scale, sway);
                 }
             }
             self.route_mode(ui, &p, v, geo.segment);
@@ -282,7 +282,8 @@ impl Window {
             idle: (self.settings.motion() && !self.settings.eco).then_some(self.scene.idle),
         }
     }
-    fn power_surface(&mut self, ui: &Ui, d: &Canvas, v: &View, geo: Geometry) {
+    /// The status and duration share the same inertial displacement.
+    fn power_surface(&mut self, ui: &Ui, d: &Canvas, v: &View, geo: Geometry) -> Vec2 {
         let c = d.c;
         let phase = self.power_phase(v);
         let ink = match phase {
@@ -382,6 +383,7 @@ impl Window {
         if hit.clicked() {
             if error { self.open(Popup::Fault) } else { self.show_section(crate::pages::Section::Diagnostics) }
         }
+        hit.pose.delta
     }
 
     #[allow(clippy::too_many_arguments)]

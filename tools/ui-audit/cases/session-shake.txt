@@ -1,0 +1,59 @@
+size 448 810
+background 0
+disc-still
+move 2 2
+wait 800
+fade calm
+shot single
+fade move
+window-shake 2100 104 59
+wait 90
+shot s1
+shot s2
+shot s3
+shot s4
+shot s5
+shot s6
+wait 1180
+shot single-rest
+pair 10 1
+test-phase online 540
+session-ms 8750
+light
+wait 830
+fade live
+shot double
+fade both
+window-shake 2100 97 64
+wait 110
+shot d1
+shot d2
+shot d3
+shot d4
+shot d5
+shot d6
+wait 1200
+shot double-rest
+fade combined
+move 122 420
+down
+window-shake 1080 74 33
+swipe 75 360 245
+wait 100
+shot both-held
+swipe 122 420 270
+up
+move 2 2
+wait 1040
+shot both-rest
+reduced
+wait 520
+fade quiet
+shot still
+window-shake 820 98 50
+wait 180
+shot still-moving
+wait 790
+shot still-end
+fade end
+wait 370

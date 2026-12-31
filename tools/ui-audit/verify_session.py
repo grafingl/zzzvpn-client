@@ -132,3 +132,77 @@ def light(folder, states, labels):
                 assert (timer_plate>130 if bright else timer_plate<127),(key,"time surface",timer_plate)
                 assert "Время подключения · 00:12:34" in labels(key)
     assert "double=true" in states["grip"]
+
+
+def shake(folder, state, controls):
+    """Match actual WGPU pixels to their resting position, not to the hit boxes."""
+    import csv
+    from math import hypot
+    from PIL import ImageChops, ImageStat
+
+    with (folder/"window.csv").open(encoding="utf-8") as file:
+        trajectory = list(csv.reader(file))
+    for segment in ("move", "both", "quiet"):
+        path = [(float(r[3]), float(r[4])) for r in trajectory if r[2] == segment]
+        assert path and all(max(axis)-min(axis)>50 for axis in zip(*path)), segment
+
+    def position(key, label):
+        return next((float(x), float(y)) for x, y, name in
+                    (row.split(" ", 2) for row in controls(key)) if name.startswith(label))
+
+    def locate(reference, frame, point, half_width, half_height):
+        x,y = map(round, point)
+        box = (x-half_width, y-half_height, x+half_width, y+half_height)
+        pattern = reference.crop(box)
+
+        def score(dx,dy):
+            crop = frame.crop((box[0]+dx,box[1]+dy,box[2]+dx,box[3]+dy))
+            return ImageStat.Stat(ImageChops.difference(pattern,crop)).mean[0]
+
+        grid = range(-15,16,3)
+        _,ix,iy = min((score(x,y),x,y) for x in grid for y in grid)
+        _,ix,iy = min((score(x,y),x,y) for x in range(ix-2,ix+3) for y in range(iy-2,iy+3))
+        return ix,iy
+
+    for rest,prefix,paired in [("single","s",False),("double","d",True)]:
+        with Image.open(folder/(rest+".png")) as opened:
+            reference = opened.convert("L")
+        left = position(rest,"Обычный")
+        right = position(rest,"Двойной VPN")
+        core = ((left[0]+right[0])/2,left[1])
+        moves=[]
+        for key in [prefix+str(i) for i in range(1,7)]+[rest+"-rest"]:
+            state(key, "double="+str(paired).lower(), "toggles=0")
+            assert controls(rest)==controls(key), (key, "interaction target shifted")
+            with Image.open(folder/(key+".png")) as opened:
+                frame=opened.convert("L")
+            a=locate(reference,frame,left,70,23)
+            b=locate(reference,frame,right,77,23)
+            c=locate(reference,frame,core,24,24)
+            card=locate(reference,frame,position(rest,"Вход ·" if paired else "Страна ·"),65,28)
+            assert all(max(abs(u-v) for u,v in zip(item,c))<=1 for item in (a,b)), (key,a,c,b)
+            if paired:
+                timer=locate(reference,frame,position(rest,"Время подключения"),76,15)
+                status=locate(reference,frame,position(rest,"Сведения о подключении"),95,13)
+                assert all(abs(u-v)<=1 for u,v in zip(timer,status)), (key,timer,status)
+            if key.endswith("-rest"):
+                assert a==b==c==card==(0,0), (key,"not settled")
+            else:
+                moves.append((a,card))
+        assert max(hypot(*p) for _,p in moves)>3, (rest,"no reference motion")
+        assert 3<max(hypot(*p) for p,_ in moves)<=13, (rest,"strip is stuck",moves)
+        for axis in (0,1):
+            values=[p[axis] for p,_ in moves]
+            assert min(values)<0<max(values), (rest,"no reversal",values)
+    for key in ("both-held","both-rest"):
+        state(key,"double=true","state=Connected","toggles=0")
+        assert controls(key)==controls("double"), key
+    with Image.open(folder/"double.png") as original, Image.open(folder/"both-rest.png") as returned:
+        ref=original.convert("L")
+        end=returned.convert("L")
+        for label in ("Обычный","Двойной VPN","Время подключения"):
+            assert locate(ref,end,position("double",label),58,15)==(0,0), label
+    for key in ("still-moving","still-end"):
+        state(key,"double=true","toggles=0")
+        with Image.open(folder/"still.png") as at_rest, Image.open(folder/(key+".png")) as current:
+            assert ImageChops.difference(at_rest.convert("RGB"),current.convert("RGB")).getbbox() is None, key

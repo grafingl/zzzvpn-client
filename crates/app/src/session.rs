@@ -49,7 +49,7 @@ impl Window {
         }
     }
 
-    pub(crate) fn session_badge(&mut self, ui: &Ui, canvas: &Canvas, y: f32, scale: f32) {
+    pub(crate) fn session_badge(&mut self, ui: &Ui, canvas: &Canvas, y: f32, scale: f32, sway: Vec2) {
         let Some(elapsed) = self.session.elapsed(uptime_ms()) else { return };
         #[cfg(feature = "ui-audit")]
         let elapsed = self.qa.session_sample.unwrap_or(elapsed);
@@ -82,7 +82,8 @@ impl Window {
         }
         let pop = (PI * opening).sin();
         let mut d = canvas.fade(smooth(opening * 2.7));
-        d.o = center + vec2(-13. * (1. - opening), -6. * (1. - opening) + 1.4 * pop) * canvas.k;
+        let entry = vec2(-13. * (1. - opening), -6. * (1. - opening) + 1.4 * pop);
+        d.o = center + (entry + sway) * canvas.k;
         d.k *= scale * (0.89 + 0.11 * opening + 0.06 * pop);
         let d = d.clip(d.rect(-106., -22., 213. * smooth(opening * 1.35), 44.));
         let pulse = (PI * tick).sin().max(0.);

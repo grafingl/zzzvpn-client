@@ -430,7 +430,10 @@ impl Window {
             hit
         });
         let s = Flow::sample(self.scene.route.flow);
-        let layout = canvas.shift(0., y + 26.5);
+        // Window motion is shared by the continuous strip; a pointer pull
+        // bends just one face. Keep the two radio hit boxes in layout space.
+        let sway = (hits[0].pose.delta + hits[1].pose.delta) * 0.5;
+        let layout = canvas.shift(sway.x, y + 26.5 + sway.y);
         let track = layout.rect(X, -HEIGHT * 0.5 - 1.6, WIDTH, HEIGHT + 3.2);
         let visible = canvas.p.clip_rect().intersects(track)
             && ui.is_rect_visible(track)
@@ -457,7 +460,8 @@ impl Window {
             // Both targets share one continuous lip. Leave the inlet, core and
             // particles above it and independent of the pointer.
             let [left, right] = hits.each_ref().map(|t| t.pose.glint);
-            let light = if right.strength > left.strength { right } else { left };
+            let mut light = if right.strength > left.strength { right } else { left };
+            light.pos += sway * layout.k;
             layout.rim(track.shrink(0.8 * layout.k), HEIGHT * 0.5 + 0.8, light);
             surface::inlet(&d, s, &idle, 0);
             surface::inlet(&d, s, &idle, 1);

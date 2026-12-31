@@ -27,11 +27,33 @@ struct FadeTrace {
     selector: std::io::BufWriter<std::fs::File>,
     stream: Option<std::io::BufWriter<std::fs::File>>,
 }
+// Move only this isolated, input-transparent test window. The production
+// motion sampler still reads its real HWND bounds and drives the springs.
+struct Shake {
+    origin: Pos2,
+    start: Instant,
+    length: Duration,
+    amplitude: Vec2,
+}
+impl Shake {
+    fn sample(&self, now: Instant) -> Option<Pos2> {
+        let age = now.saturating_duration_since(self.start);
+        if age >= self.length {
+            return None;
+        }
+        let angle = age.as_secs_f32() * std::f32::consts::TAU;
+        let envelope = crate::scene::smooth((self.length - age).as_secs_f32() / 0.14);
+        Some(self.origin + vec2((angle * 2.35).sin(), (angle * 2.92).sin()) * self.amplitude * envelope)
+    }
+}
+
 pub struct Fixture {
     list: std::collections::VecDeque<String>,
     next: Instant,
     point: Pos2,
     travel: Option<(Pos2, Pos2, Instant, Duration)>,
+    shake: Option<Shake>,
+    window_trace: Option<std::io::BufWriter<std::fs::File>>,
     pub frames: usize,
     pub targets: Vec<(String, Pos2)>,
     draws: std::sync::Arc<std::sync::atomic::AtomicUsize>,
@@ -95,6 +117,11 @@ impl Fixture {
     ) {
         if let Some(trace) = &mut self.fade {
             let time = now.duration_since(trace.start).as_micros();
+            if let Some(output) = &mut self.window_trace
+                && let Some(r) = ctx.input(|i| i.viewport().outer_rect)
+            {
+                writeln!(output, "{},{time},{},{:.2},{:.2}", trace.frame, trace.segment, r.left(), r.top()).unwrap();
+            }
             writeln!(
                 trace.log,
                 "{},{time},{},{:.6},{:.6}",
@@ -185,6 +212,11 @@ impl Fixture {
             next: Instant::now() + Duration::from_secs(1),
             point: pos2(4., 4.),
             travel: None,
+            shake: None,
+            window_trace: script
+                .lines()
+                .any(|line| line.starts_with("window-shake "))
+                .then(|| std::io::BufWriter::new(std::fs::File::create("window.csv").unwrap())),
             frames: 0,
             draws: Default::default(),
             targets: Vec::new(),
@@ -233,6 +265,14 @@ impl Window {
             self.qa.next = now + Duration::from_millis(150);
             ctx.request_repaint_after(Duration::from_millis(250));
             return;
+        }
+        if let Some(shake) = &self.qa.shake {
+            let at = shake.sample(now);
+            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(at.unwrap_or(shake.origin)));
+            if at.is_none() {
+                self.qa.shake = None;
+            }
+            ctx.request_repaint();
         }
         if self.qa.sample > 0 {
             input.events.push(Event::PointerMoved(pos2(146., 436.)));
@@ -764,6 +804,14 @@ impl Window {
                 self.settings = crate::settings::Settings::default();
                 self.settings.mute = true;
                 self.settings.stars.extend([1, 3]);
+            }
+            "window-shake" => {
+                let origin = input.viewports[&ViewportId::ROOT].outer_rect.expect("window position").min;
+                let length = Duration::from_millis(args.next().unwrap().parse::<u64>().unwrap());
+                let amplitude = vec2(args.next().unwrap().parse().unwrap(), args.next().unwrap().parse().unwrap());
+                assert!(self.qa.shake.is_none() && amplitude.abs().max_elem() <= 140.);
+                self.qa.shake = Some(Shake { origin, start: now, length, amplitude });
+                ms = 0;
             }
             "size" => ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(
                 args.next().unwrap().parse().unwrap(),
