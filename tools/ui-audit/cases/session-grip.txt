@@ -1,0 +1,63 @@
+size 448 926
+wait 500
+background 0
+disc-still
+pair 10 1
+move 2 2
+wait 900
+shot pair
+move 332 450
+wait 370
+shot hover
+down
+swipe 380 531 340
+wait 240
+shot right-pulled
+up
+move 2 2
+wait 640
+shot restored
+move 116 450
+wait 280
+down
+swipe 72 373 350
+wait 240
+shot left-pulled
+up
+move 4 4
+wait 650
+shot held-mode
+move 110 453
+down
+swipe 344 447 310
+swipe 110 453 230
+up
+move 3 3
+wait 670
+mark returned
+click Обычный
+wait 720
+move 3 3
+shot single
+move 107 478
+down
+swipe 62 554 330
+wait 280
+shot yellow-left
+up
+move 2 2
+wait 680
+shot single-back
+move 338 475
+down
+swipe 396 390 315
+wait 270
+shot gray-right
+up
+move 2 2
+wait 680
+mark final
+click Двойной VPN
+wait 720
+mark click
+wait 420

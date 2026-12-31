@@ -43,7 +43,7 @@ def coordinates(folder, key, dpi):
 def moving_center(im, target, key):
     # The target list is sampled before egui presents the requested frame.
     # Measure the actual vertical position of the moving track on that frame,
-    # independently of the black core. Its horizontal join is fixed.
+    # independently of the illuminated core. Its horizontal join is fixed.
     x, y, k = target
     pixels = im.load()
     centers = []
@@ -58,12 +58,18 @@ def moving_center(im, target, key):
     return x, median(centers), k
 
 
-def black_core(im, center, key):
+def cavity(im, center, key):
     x, y, k = center
-    # Position is relative to the pair of actual radio buttons, even as the
-    # route cards unfold vertically. Verify the opaque black negative space.
-    area = im.crop((ceil(x-7*k), ceil(y-5*k), floor(x+7*k), floor(y+2*k)))
-    assert all(hi == 0 for lo, hi in area.getextrema()), (key, area.getextrema())
+    # Deep blue facets and the cool horizon must remain distinct from the
+    # luminous rim at all scales, across themes and throughout a switch.
+    samples=[im.getpixel((u,v)) for u in range(ceil(x-10*k),floor(x+10*k))
+             for v in range(ceil(y-10*k),floor(y+3*k))]
+    assert sum(b>r+28 and b>g+5 for r,g,b in samples)>len(samples)*0.46,(key,"missing blue interior")
+    assert max(g for r,g,b in samples)-min(g for r,g,b in samples)>32,(key,"flat horizon")
+    shell=[im.getpixel((u,v)) for u in range(ceil(x-22*k),floor(x+22*k))
+             for v in range(ceil(y-25*k),floor(y+2*k))]
+    assert sum(b>132 and r>150 and g<r-22 for r,g,b in shell)>3*k*k,(key,"pink rim")
+    assert sum(b>169 and g>141 and r<g-30 for r,g,b in shell)>3*k*k,(key,"cyan rim")
 
 
 def bridge(im, center, left, right, key):
@@ -72,8 +78,10 @@ def bridge(im, center, left, right, key):
     start, stop = round(x0+left*k), round(x0+right*k)
     top, bottom = round(y0-2*k), round(y0+17*k)
     pixels = im.load()
+    # Separate the warm ribbon from the white face behind the lower return.
     lit = {(x, y) for x in range(start, stop+1) for y in range(top, bottom)
-           if pixels[x, y][0] > 170 and pixels[x, y][1] > 145}
+           if pixels[x, y][0] > 170 and pixels[x, y][1] > 145
+           and pixels[x,y][0]-pixels[x,y][2] > 20}
     stack = [p for p in lit if p[0] == start]
     seen = set(stack)
     while stack:
@@ -94,7 +102,7 @@ def still_frame(folder, key, info, pair):
     x, y, k = center
     with Image.open(folder/(key+".png")) as opened:
         im = opened.convert("RGB")
-    black_core(im, center, key)
+    cavity(im, center, key)
     bridge(im, center, -26 if pair else -51, 42 if pair else 26, key)
     pixels = im.load()
 
@@ -110,13 +118,16 @@ def still_frame(folder, key, info, pair):
     for side, (lo, hi) in enumerate(((-141, -57), (77, 179))):
         word = sample(lo, -10, hi, 7)
         active = side == int(pair)
-        contrast = sum(max(p) < 100 if active else min(p) > 140 for p in word)
+        paper = "light=true" in info
+        contrast = sum(max(p)<100 if active else max(p)<130 if paper else min(p)>140 for p in word)
+        if paper and not active:
+            assert sum(min(p)>185 for p in word) > 0.35*len(word), (key,side,"dark material on light theme")
         assert contrast > len(word)*0.24, (key, side, "illegible title")
         assert (sum(map(gold, word)) > 0.39*len(word)) == active, (key, side)
-    # Both arcs and the white inner glint must survive at the smallest size.
-    assert any(gold(p) for p in sample(-5, -21, 5, -16)), key
+    # The upper crown is now a luminous spectrum. The warm lower return
+    # should stay visible underneath the cavity and the front ribbon.
+    assert any(min(p)>122 for p in sample(-8,-23,8,-14)), key
     assert any(gold(p) for p in sample(-5, 16, 5, 21)), key
-    assert any(min(p) > 146 for p in sample(-8, -17, 8, -12)), key
     # Air between the tapered point and the nearest word or icon.
     gap = sample(-50, -3, -39, 3) if pair else sample(39, -3, 44, 3)
     assert gap and not any(map(gold, gap)), (key, "tip touches content")
@@ -145,7 +156,7 @@ def verify(case, folder, states, state, requires):
             with Image.open(folder/(key+".png")) as opened:
                 im = opened.convert("RGB")
             center = moving_center(im, center, key)
-            black_core(im, center, key)
+            cavity(im, center, key)
             bridge(im, center, -43, 41, key)
         frames = trace(folder)
         assert [x for x, _ in groupby(f.epoch for f in frames)] == list(range(2, 9))
@@ -174,7 +185,7 @@ def verify(case, folder, states, state, requires):
                 with Image.open(folder/(key+".png")) as opened:
                     im = opened.convert("RGB")
                 center = moving_center(im, center, key)
-                black_core(im, center, key)
+                cavity(im, center, key)
                 bridge(im, center, -43, 41, key)
                 continue
             pair = key in ("chain", "paper", "narrow-pair", "double200", "narrow200-pair", "wide-pair")

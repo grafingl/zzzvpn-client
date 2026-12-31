@@ -13,7 +13,9 @@ use crate::{
 use eframe::egui::*;
 use std::f32::consts::{PI, TAU};
 
+mod cavity;
 mod idle;
+mod stretch;
 mod surface;
 #[cfg(test)]
 mod tests;
@@ -229,32 +231,7 @@ fn rear(d: &Canvas, s: Flow, idle: &idle::Frame) {
     }
     surface::dust(d, s, idle, surface::Layer::Upper);
     surface::impact(d, s, idle, 0);
-    // Keep a subpixel orbit continuous even on a renderer that snaps
-    // circle primitives to integral pixel centres.
-    let center = s.pose.core;
-    let edge = (0..84)
-        .map(|i| {
-            let p = center + Vec2::angled(i as f32 / 84. * TAU) * CORE;
-            d.xy(p.x, p.y)
-        })
-        .collect();
-    d.p.add(Shape::convex_polygon(edge, INK, Stroke::NONE));
-    // The upper glint follows the left crest before disappearing
-    // behind the opaque disk.
-    let lift = idle.currents[0].incoming();
-    let highlight = if s.pose.live { (PI * lift).sin().max(0.) } else { 0. };
-    fill(
-        d,
-        (0..=40).map(|i| {
-            let t = i as f32 / 40.;
-            let x = -0.310 + 0.718 * t;
-            let y = -(0.415 * 0.415 - x * x).max(0.).sqrt();
-            let shoulder = highlight * (1. - smooth((t - lift).abs() / 0.37));
-            let h = (0.048 + 0.021 * shoulder + 0.007 * s.pose.boost) * (t * PI).sin().max(0.);
-            Band::new(center.x + x, center.y + y, center.y + y + h)
-        }),
-        rgb(0xfffbdc),
-    );
+    cavity::draw(d, s, idle);
 }
 
 fn stream(s: Flow, x: f32) -> Band {
@@ -344,8 +321,8 @@ impl Arm {
 }
 fn halftone(d: &Canvas, s: Flow) {
     for a in s.arms {
-        let gray = if d.c.light { rgb(0x646269) } else { rgb(0x474549) };
-        let mark = rgb(0xd5d3d7);
+        let gray = if d.c.light { rgb(0x98939f) } else { rgb(0x474549) };
+        let mark = if d.c.light { rgb(0x45424a) } else { rgb(0xd5d3d7) };
         let sign = a.sign;
         for j in -5i32..=5 {
             let y = j as f32 * 0.096;
@@ -385,12 +362,11 @@ fn legend(d: &Canvas, side: usize, a: Arm, over: bool) {
     };
     let galley = d.lettering(NAMES[side], Face::Heading, size * d.font, width);
     let at = d.xy(cx, if side == 0 { -1.30 } else { -2.15 }) - galley.mesh_bounds.center().to_vec2();
-    let inactive = if over {
-        PURE
-    } else if d.c.light {
-        rgb(0xf2eff6)
-    } else {
-        rgb(0xdad8db)
+    let inactive = match (d.c.light, over) {
+        (true, true) => INK,
+        (true, false) => rgb(0x4c4853),
+        (false, true) => PURE,
+        (false, false) => rgb(0xdad8db),
     };
     // At rest each slot has one ink, with no row clipping or repeated
     // glyphs. The narrow tip never reaches the content area.
@@ -471,27 +447,29 @@ impl Window {
         let s = idle.compose(s);
         #[cfg(feature = "ui-audit")]
         idle.observe(&mut self.qa, s, visible);
-        layout.fill(track, HEIGHT * 0.5 + 1.6, crate::theme::BLACK);
-        let mut d = layout.shift(JOIN, 0.);
-        d.k *= HEIGHT;
-        for (i, a) in s.arms.into_iter().enumerate() {
-            surface::plate(&d, s, a, idle.currents[i]);
-        }
-        // Both targets share one continuous lip. Leave the inlet, core and
-        // particles above it and independent of the pointer.
-        let [left, right] = hits.each_ref().map(|t| t.pose.glint);
-        let light = if right.strength > left.strength { right } else { left };
-        layout.rim(track.shrink(0.8 * layout.k), HEIGHT * 0.5 + 0.8, light);
-        surface::inlet(&d, s, &idle, 0);
-        surface::inlet(&d, s, &idle, 1);
-        surface::dust(&d, s, &idle, surface::Layer::Back);
-        rear(&d, s, &idle);
-        front(&d, s, &idle);
-        surface::dust(&d, s, &idle, surface::Layer::Front);
-        surface::impact(&d, s, &idle, 1);
-        halftone(&d, s);
+        let pull = stretch::Stretch::from_poses(hits.each_ref().map(|t| t.pose));
+        pull.paint(&layout, track, || {
+            let mut d = layout.shift(JOIN, 0.);
+            d.k *= HEIGHT;
+            for (i, a) in s.arms.into_iter().enumerate() {
+                surface::plate(&d, s, a, idle.currents[i]);
+            }
+            // Both targets share one continuous lip. Leave the inlet, core and
+            // particles above it and independent of the pointer.
+            let [left, right] = hits.each_ref().map(|t| t.pose.glint);
+            let light = if right.strength > left.strength { right } else { left };
+            layout.rim(track.shrink(0.8 * layout.k), HEIGHT * 0.5 + 0.8, light);
+            surface::inlet(&d, s, &idle, 0);
+            surface::inlet(&d, s, &idle, 1);
+            surface::dust(&d, s, &idle, surface::Layer::Back);
+            rear(&d, s, &idle);
+            front(&d, s, &idle);
+            surface::dust(&d, s, &idle, surface::Layer::Front);
+            surface::impact(&d, s, &idle, 1);
+            halftone(&d, s);
+        });
         for (i, t) in hits.iter().enumerate() {
-            legend(&layout, i, s.arms[i], t.over());
+            legend(&pull.label(&layout, i), i, s.arms[i], t.over());
             let pair = i == 1;
             if t.clicked() && pair != v.double {
                 self.audio.play(Cue::Switch(pair));

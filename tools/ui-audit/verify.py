@@ -42,6 +42,18 @@ def verify(case, folder):
             assert not any(token in picture(name) for token in [b"example.invalid", b"fixture@"])
 
     stem = case.stem
+    if stem == "session-light":
+        import verify_session
+        verify_session.light(folder,states,labels)
+    if stem == "session-marks":
+        import verify_session
+        verify_session.marks(folder,labels)
+    if stem in {"session-grip", "session-timer"}:
+        import verify_session
+        if stem == "session-grip":
+            verify_session.grip(folder, state, controls)
+        else:
+            verify_session.timer(state, labels)
     if stem in {"profile-hover", "hover-controls"}:
         import verify_hover
         verify_hover.verify(stem, folder, state, controls)
@@ -355,7 +367,7 @@ def verify(case, folder):
 
         def emitters(frame):
             return {(x, y) for x in range(83, 293) for y in range(111, 321)
-                    if 88**2 < (x-187.5)**2 + (y-216.)**2 < 101**2 and min(frame.getpixel((x, y))) > 250}
+                    if 92**2 < (x-187.5)**2 + (y-216.)**2 < 100**2 and max(frame.getpixel((x, y))) < 100}
 
         for key in expected:
             state(key, "light=true", "viewport=[754.0 558.0]", "state=Disconnected")
@@ -366,7 +378,10 @@ def verify(case, folder):
         with Image.open(folder/"initial.png") as original:
             first = original.convert("RGB")
             mask = emitters(first)
-            assert len(mask) > 1600
+            # Dark recessed arcs on a light machined disc. The former
+            # white-lamp mask also picked up the new enamel outside the arcs.
+            assert 2750 < len(mask) < 3890
+            assert min(first.getpixel((122, 216))) > 140
             for key in ("half", "pair", "back"):
                 with Image.open(folder/(key + ".png")) as current:
                     frame = current.convert("RGB")

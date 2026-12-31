@@ -505,6 +505,7 @@ pub fn start(
                                 v.selected().filter(|r| !r.country.is_empty()).map_or("GB", |r| r.country).to_string();
                             v.status = Status {
                                 phase: Phase::Connected,
+                                connected_since_ms: Some(zzzvpn_core::ipc::uptime_ms()),
                                 active_mode: Some(v.mode),
                                 active_routing: v.routing.effective().map(|s| s.stamp()),
                                 active_double: v.double,

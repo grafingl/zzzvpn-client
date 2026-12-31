@@ -43,6 +43,7 @@ pub struct Fixture {
     pub clicks: u64,
     pub toggle_commands: u64,
     pub still_dial: bool,
+    pub session_sample: Option<u64>,
     pub flow_live: bool,
     pub flow_clear: bool,
     power_phase: Option<zzzvpn_core::ipc::Phase>,
@@ -197,6 +198,7 @@ impl Fixture {
             still_dial: false,
             flow_live: false,
             flow_clear: false,
+            session_sample: None,
             power_phase: script.lines().any(|s| s == "boot-online").then_some(zzzvpn_core::ipc::Phase::Connected),
             auto_retry: false,
             sample: 0,
@@ -400,6 +402,7 @@ impl Window {
             }
             "boot-online" => {}
             "disc-still" => self.qa.still_dial = true,
+            "session-ms" => self.qa.session_sample = args.next().map(|n| n.parse::<u64>().unwrap()),
             "flow-live" => self.qa.flow_live = true,
             "flow-dust" => self.qa.flow_clear = args.next() == Some("off"),
             "test-phase" => {

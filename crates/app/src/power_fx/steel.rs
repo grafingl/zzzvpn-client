@@ -10,7 +10,7 @@ use eframe::egui::{self, Rect, Vec2, vec2};
 use egui_wgpu::{Callback, CallbackResources, CallbackTrait, ScreenDescriptor, wgpu as gpu};
 use zzzvpn_core::ipc::Phase;
 
-const HEADER: usize = 15;
+const HEADER: usize = 16;
 const DUST: usize = HEADER + 8;
 const FLAKES: usize = 24;
 const SIZE: usize = DUST + 2 * (COUNT + 1 + FLAKES);
@@ -199,6 +199,7 @@ impl PowerFx {
         u[12] = [rig.shock_age * 455., rig.shock(), rig.success(), rig.closure()];
         u[13] = [ink.r() as f32 / 255., ink.g() as f32 / 255., ink.b() as f32 / 255., f32::from(format.is_srgb())];
         u[14] = [if rig.moving && rig.seal { l.impact } else { 0. }, rig.escaping(), rig.aim.x, rig.aim.y];
+        u[15] = rig.rim_ticks();
         for i in 0..8 {
             let end = if i == 7 { 360. } else { BREAKS[i + 1] };
             let closure = 1. - rig.closure();

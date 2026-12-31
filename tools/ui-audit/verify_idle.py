@@ -5,7 +5,7 @@ from math import hypot, isfinite
 from statistics import median
 
 from PIL import Image, ImageChops
-from verify_black_hole import black_core, coordinates, still_frame
+from verify_black_hole import cavity, coordinates, still_frame
 
 Sample = namedtuple("Sample", """
     index chapter time cx cy disk_x disk_y left right boost top front
@@ -121,7 +121,7 @@ def default_case(folder, frames, states, state):
     x, y, k = coordinates(folder, "snap", 1.)
     with Image.open(folder/"snap.png") as im:
         rgb = im.convert("RGB")
-        black_core(rgb, (x, y, k), "snap")
+        cavity(rgb, (x, y, k), "snap")
         rim = [rgb.getpixel((round(x), round(y-h))) for h in (21, 22)]
         assert any(r > b+7 and r > 20 for r, g, b in rim), rim
 

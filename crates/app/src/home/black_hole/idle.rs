@@ -94,7 +94,7 @@ impl Current {
         if gold {
             YELLOW.lerp_to_gamma(rgb(0xffff91), amount)
         } else if light {
-            rgb(0x28272c).lerp_to_gamma(rgb(0x5d5a62), amount)
+            rgb(0xfcfbfc).lerp_to_gamma(rgb(0xd0ced8), amount)
         } else {
             rgb(0x19181b).lerp_to_gamma(rgb(0x4c4952), amount)
         }
@@ -299,15 +299,7 @@ impl Simulation {
         } else {
             Pose::default()
         };
-        Frame {
-            pose,
-            currents,
-            grains: self.grains,
-            hits: self.hits,
-            #[cfg(feature = "ui-audit")]
-            time,
-            dust: moving,
-        }
+        Frame { pose, currents, grains: self.grains, hits: self.hits, time, dust: moving }
     }
 }
 
@@ -316,7 +308,6 @@ pub(super) struct Frame {
     pub currents: [Current; 2],
     pub grains: [Grain; N],
     pub hits: [Impact; 4],
-    #[cfg(feature = "ui-audit")]
     pub time: f64,
     pub dust: bool,
 }

@@ -40,15 +40,25 @@ fn lathe(d: &Canvas, profile: &[(f32, Ink)]) {
 
 #[cfg(any(feature = "installer", feature = "uninstaller"))]
 pub(crate) fn draw(d: &Canvas, ink: Ink, phase: Phase, spin: f32, age: f32, hover: f32, press: f32) {
-    surface(d, ink, phase, spin, age, hover, press, None);
+    surface(d, ink, phase, spin, age, hover, press, None, [0.; 4]);
 }
 
-pub(crate) fn client(d: &Canvas, ink: Ink, signal: Signal, hover: f32, press: f32) {
-    surface(d, ink, signal.phase, 0., signal.age, hover, press, Some(signal));
+pub(crate) fn client(d: &Canvas, ink: Ink, signal: Signal, hover: f32, press: f32, pins: [f32; 4]) {
+    surface(d, ink, signal.phase, 0., signal.age, hover, press, Some(signal), pins);
 }
 
 #[allow(clippy::too_many_arguments)]
-fn surface(d: &Canvas, ink: Ink, phase: Phase, spin: f32, age: f32, hover: f32, press: f32, live: Option<Signal>) {
+fn surface(
+    d: &Canvas,
+    ink: Ink,
+    phase: Phase,
+    spin: f32,
+    age: f32,
+    hover: f32,
+    press: f32,
+    live: Option<Signal>,
+    pins: [f32; 4],
+) {
     let online = phase == Phase::Connected;
     let active = matches!(phase, Phase::Connecting | Phase::Disconnecting);
     let broken = phase == Phase::Failed;
@@ -56,27 +66,44 @@ fn surface(d: &Canvas, ink: Ink, phase: Phase, spin: f32, age: f32, hover: f32, 
     for (ofs, r, t) in [(6., 120., 0.20), (4., 119.9, 0.44), (2.6, 119., 0.88)] {
         d.dot(0., ofs - press * 2., r, alpha(BLACK, shade * t));
     }
-    lathe(
-        d,
-        &[
-            (0., rgb(0x121213)),
-            (38., rgb(0x131314)),
-            (54., rgb(0x141416)),
-            (60., rgb(0x141416)),
-            (65., rgb(0x070709)),
-            (66., rgb(0x1d1c1e)),
-            (85., rgb(0x161618)),
-            (93., rgb(0x151517)),
-            (101., rgb(0x1a191c)),
-            (103., rgb(0x0d0d0e)),
-            (107., rgb(0x171719)),
-            (112., rgb(0x151517)),
-            (115., rgb(0x080809)),
-            (117., rgb(0x19191b)),
-            (118., rgb(0x040404)),
-            (119., rgb(0x020203)),
-        ],
-    );
+    let porcelain = d.c.light && live.is_some();
+    const PORCELAIN: &[(f32, Ink)] = &[
+        (0., rgb(0xfffeff)),
+        (39., rgb(0xf7f6fb)),
+        (53., rgb(0xf2f1f5)),
+        (56., rgb(0xc9c9d1)),
+        (58., rgb(0xfffeff)),
+        (60., rgb(0x60606a)),
+        (62., rgb(0xb9b8c2)),
+        (65., rgb(0xd0cfd6)),
+        (85., rgb(0xe4e3e8)),
+        (93., rgb(0xf9f8fb)),
+        (101., rgb(0xf4f3f6)),
+        (103., rgb(0x9898a5)),
+        (107., rgb(0xe5e4ec)),
+        (115., rgb(0xc0bfc9)),
+        (117., PURE),
+        (119., BLACK),
+    ];
+    const GRAPHITE: &[(f32, Ink)] = &[
+        (0., rgb(0x121213)),
+        (38., rgb(0x131314)),
+        (54., rgb(0x141416)),
+        (60., rgb(0x141416)),
+        (65., rgb(0x070709)),
+        (66., rgb(0x1d1c1e)),
+        (85., rgb(0x161618)),
+        (93., rgb(0x151517)),
+        (101., rgb(0x1a191c)),
+        (103., rgb(0x0d0d0e)),
+        (107., rgb(0x171719)),
+        (112., rgb(0x151517)),
+        (115., rgb(0x080809)),
+        (117., rgb(0x19191b)),
+        (118., rgb(0x040404)),
+        (119., rgb(0x020203)),
+    ];
+    lathe(d, if porcelain { PORCELAIN } else { GRAPHITE });
     d.ring(0., 0., 118.8, 1.45, rgb(0x020202));
     for (r, w, amt) in
         [(114.5, 0.73, 0.25), (113., 0.6, 0.4), (108., 0.7, 0.3), (103.3, 1., 0.52), (94., 0.9, 0.48), (66., 0.8, 0.6)]
@@ -94,7 +121,9 @@ fn surface(d: &Canvas, ink: Ink, phase: Phase, spin: f32, age: f32, hover: f32, 
         let v = Vec2::angled(TAU * i as f32 / 48.);
         let major = i % 4 == 0;
         let (inner, outer, w) = if major { (94., 101., 2.55) } else { (95.8, 100.1, 0.96) };
-        let paint = if major && online {
+        let paint = if porcelain {
+            if major { BLACK } else { rgb(0x53525c) }
+        } else if major && online {
             ink
         } else if major {
             rgb(0xa6a5a8)
@@ -175,6 +204,8 @@ fn surface(d: &Canvas, ink: Ink, phase: Phase, spin: f32, age: f32, hover: f32, 
         } else if active {
             let t = (age * 1.1 - sign * index as f32 / 8.).rem_euclid(1.);
             if t < 0.58 { ink.lerp_to_gamma(rgb(0x614529), t * 1.5) } else { rgb(0x533822) }
+        } else if porcelain && phase == Phase::Disconnected {
+            rgb(0x24232a)
         } else if broken && (index == 2 || index == 6) {
             rgb(0x5c2226)
         } else {
@@ -208,10 +239,16 @@ fn surface(d: &Canvas, ink: Ink, phase: Phase, spin: f32, age: f32, hover: f32, 
     if seal > 0.945 {
         rim.ring(0., 0., 110.15, 5.80, alpha(ink, smooth((seal - 0.945) / 0.055)));
     }
-    for degree in [35.55, 39.7] {
-        let a = degree * TAU / 360. - FRAC_PI_2;
+    for (i, degree) in [35.55, 39.7].into_iter().enumerate() {
+        let drift = if live.is_some() { pins[i] * 0.045 } else { 0. };
+        let a = degree * TAU / 360. - FRAC_PI_2 + drift;
         let v = Vec2::angled(a);
-        d.line((v.x * 105.3, v.y * 105.3), (v.x * 113.7, v.y * 113.7), 3.7, if broken { RED } else { YELLOW });
+        d.line(
+            (v.x * 105.3, v.y * 105.3),
+            (v.x * 113.7, v.y * 113.7),
+            3.7,
+            if broken { RED } else { alpha(YELLOW, 1. - smooth((seal - 0.4) / 0.56)) },
+        );
     }
 }
 pub(crate) fn symbol(d: &Canvas, phase: Phase, ink: Ink, offset: Vec2, angle: f32, push: f32) {
@@ -244,5 +281,15 @@ pub(crate) fn symbol(d: &Canvas, phase: Phase, ink: Ink, offset: Vec2, angle: f3
     if phase == Phase::Connected {
         path(0., 17.65, ink);
     }
-    path(0., 14.7, if white { PURE } else { ink });
+    path(
+        0.,
+        14.7,
+        if white && d.c.light {
+            rgb(0x17171c)
+        } else if white {
+            PURE
+        } else {
+            ink
+        },
+    );
 }

@@ -39,7 +39,7 @@ def runs(frames, predicate):
 
 def check_ring(folder, key, kind, cy=265.735):
     # Sample the centreline at half-degree intervals. A real seal has no
-    # gaps, including the two fixed yellow indices in the upper-right gap.
+    # gaps, including the two moving yellow indices in the upper-right gap.
     with Image.open(folder / (key + ".png")) as im:
         rgb = im.convert("RGB")
         samples = [rgb.getpixel((int(222.8 + 98.7*sin(i*pi/360)), int(cy - 98.7*cos(i*pi/360)))) for i in range(720)]

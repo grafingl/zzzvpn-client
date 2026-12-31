@@ -103,6 +103,8 @@ pub(super) struct Rig {
     previous_report: Option<Phase>,
     pub age: f32,
     pub time: f64,
+    hand_turns: f64,
+    hand_hz: f64,
     pub breath: Breath,
     pub light: Light,
     pub hover: Spring,
@@ -139,8 +141,9 @@ pub(super) struct Rig {
 
 impl Rig {
     pub fn sleep(&mut self) {
-        let resting = (self.breath, self.time, self.light);
-        *self = Self { breath: resting.0, time: resting.1, light: resting.2, ..Default::default() };
+        let resting = (self.breath, self.time, self.light, self.hand_turns);
+        *self =
+            Self { breath: resting.0, time: resting.1, light: resting.2, hand_turns: resting.3, ..Default::default() };
     }
 
     pub fn lit(&self) -> bool {
@@ -204,6 +207,45 @@ impl Rig {
     pub fn wave(&self) -> f32 {
         if self.seal && self.moving { self.age } else { 10. }
     }
+    /// Independent, bounded waves. A phase offset makes the second cut
+    /// follow the leading one, without a kick or a reset at a digit carry.
+    fn twin(turns: f64) -> [f32; 4] {
+        let a = (turns.rem_euclid(1.) * std::f64::consts::TAU) as f32;
+        let (lead, lit) = (a + 0.235).sin_cos();
+        let (tail, dim) = (a - 0.235).sin_cos();
+        [tail, lead, 0.5 + 0.5 * dim, 0.5 + 0.5 * lit]
+    }
+
+    pub fn timer_ticks(&self) -> [f32; 4] {
+        if self.quiet {
+            return [0.; 4];
+        }
+        Self::twin(self.time / 1.76 + 0.14)
+    }
+
+    pub fn rim_ticks(&self) -> [f32; 4] {
+        if self.quiet || !self.enabled {
+            return [0.; 4];
+        }
+        Self::twin(self.hand_turns)
+    }
+
+    fn advance_ticks(&mut self, phase: Phase, delta: f64) {
+        let goal = match phase {
+            Phase::Connecting => 1.36,
+            Phase::Disconnecting => 0.89,
+            Phase::Connected => 0.56,
+            Phase::Disconnected => 0.40,
+            Phase::Failed => 0.27,
+        };
+        // Integrate a first-order drive so a phase change adjusts speed,
+        // never the position. It yields the same travel at 30 and 144 Hz.
+        let error = self.hand_hz - goal;
+        let remaining = (-delta * 8.).exp();
+        self.hand_hz = goal + error * remaining;
+        self.hand_turns = (self.hand_turns + goal * delta + error * (1. - remaining) / 8.).rem_euclid(1.);
+    }
+
     pub fn drift(&self, period: f32, offset: f32) -> f32 {
         (self.time * std::f64::consts::TAU / period as f64 + offset as f64).sin() as f32
     }
@@ -291,6 +333,9 @@ impl Rig {
         self.after_cancel = (self.after_cancel - delta).max(0.);
         if !self.quiet {
             self.time += delta as f64;
+            if self.enabled {
+                self.advance_ticks(phase, delta as f64);
+            }
             if self.lit() {
                 self.breath.advance(delta);
             }
@@ -499,5 +544,45 @@ mod tests {
                 *prior = v;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::*;
+    #[test]
+    fn paired_marks_do_not_collide_or_enter_the_lamps() {
+        let mut motor = Rig { enabled: true, ..Default::default() };
+        for i in 0..1200 {
+            motor.hand_turns = i as f64 / 1200.;
+            motor.time = 1.76 * motor.hand_turns;
+            let [a, b, _, _] = motor.rim_ticks();
+            let left = 0.678 + 0.051 * a;
+            let right = 0.756 + 0.051 * b;
+            assert!(left.to_degrees() > 34. && right.to_degrees() < 48.);
+            assert!((right - left) * 110. > 5.5);
+            let [a, b, _, _] = motor.timer_ticks();
+            assert!(61. + 3.45 * a - 6.6 > 50.);
+            assert!(8.1 + 3.45 * (b - a) > 6.4);
+        }
+        motor.quiet = true;
+        assert_eq!(motor.rim_ticks(), [0.; 4]);
+        assert_eq!(motor.timer_ticks(), [0.; 4]);
+    }
+    #[test]
+    fn switching_speeds_preserves_position_at_different_frame_rates() {
+        let sample = |fps| {
+            let mut motor = Rig::default();
+            for state in [Phase::Disconnected, Phase::Connecting, Phase::Connected, Phase::Disconnecting] {
+                for _ in 0..fps {
+                    motor.advance_ticks(state, 1. / fps as f64);
+                }
+                let before = motor.hand_turns;
+                motor.advance_ticks(Phase::Connected, 0.);
+                assert!((motor.hand_turns - before).abs() < 0.000001);
+            }
+            motor.hand_turns
+        };
+        assert!((sample(30) - sample(144)).abs() < 0.00001);
     }
 }

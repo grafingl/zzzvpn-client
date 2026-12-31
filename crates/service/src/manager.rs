@@ -1182,6 +1182,7 @@ impl Manager {
             }
             *status = Status {
                 phase: Phase::Connected,
+                connected_since_ms: Some(zzzvpn_core::ipc::uptime_ms()),
                 active_auto_zone: Some(target.auto_zone),
                 active_direct: target
                     .routing

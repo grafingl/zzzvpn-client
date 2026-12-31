@@ -1,0 +1,35 @@
+size 448 926
+background 0
+light
+wait 670
+move 2 2
+shot paper
+pair 10 1
+wait 810
+shot pair
+test-phase starting 610
+shot working
+test-phase online 820
+session-ms 754750
+wait 140
+shot live
+move 333 465
+down
+swipe 394 548 330
+wait 230
+shot grip
+up
+move 2 2
+wait 670
+zoom 1.5
+size 754 558
+wait 810
+shot wide
+dark
+wait 670
+shot dark
+light
+wait 710
+test-phase failed 460
+shot failure
+wait 360

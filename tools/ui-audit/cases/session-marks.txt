@@ -1,0 +1,40 @@
+size 448 926
+boot-online
+background 0
+session-ms 8750
+move 2 2
+wait 1150
+shot start
+wait 195
+shot drift1
+wait 245
+shot drift2
+wait 270
+shot drift3
+wait 230
+shot drift4
+wait 245
+shot drift5
+wait 205
+shot drift6
+session-ms 3599750
+wait 120
+shot before-hour
+session-ms 3600048
+wait 140
+shot rolling
+session-ms 3600750
+wait 150
+shot hour
+session-ms 360000600
+wait 190
+shot hundred
+reduced
+wait 650
+session-ms 3589750
+wait 180
+shot quiet
+session-ms 3590100
+wait 330
+shot quiet-next
+wait 510

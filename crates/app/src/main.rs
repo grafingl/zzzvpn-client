@@ -66,6 +66,8 @@ mod routing_ui;
 #[cfg(windows)]
 mod scene;
 #[cfg(windows)]
+mod session;
+#[cfg(windows)]
 mod settings;
 #[cfg(windows)]
 mod shell;

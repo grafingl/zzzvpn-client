@@ -103,6 +103,7 @@ pub struct Window {
     pub toast: Option<Toast>,
     pub elapsed: f32,
     pub phase_age: f32,
+    pub(crate) session: crate::session::SessionClock,
     pub page_age: f32,
     pub time: f32,
     pub(crate) power_fx: crate::power_fx::PowerFx,
@@ -252,6 +253,7 @@ impl Window {
             toast: None,
             elapsed: 0.,
             phase_age: 10.,
+            session: Default::default(),
             page_age: 0.,
             time: 0.,
             power_fx: crate::power_fx::PowerFx::new(cc),
@@ -429,6 +431,7 @@ impl Window {
             self.pending_mode = None;
         }
         let phase = v.status.phase;
+        self.session.observe(phase, v.status.connected_since_ms, zzzvpn_core::ipc::uptime_ms());
         let old = self.phase;
         #[cfg(feature = "demo-only")]
         if let Some(row) = v.rows.iter().find(|r| r.is_selected) {

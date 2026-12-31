@@ -114,6 +114,15 @@ impl Geometry {
         let rows = segment + 53. + after;
         Self { top, diameter, status, segment, rows, row_height, gap, end: rows + rows_height + 9. }
     }
+    fn with_time(mut self, height: f32, reveal: f32) -> Self {
+        let room = (height - self.end).max(0.);
+        let extra = (61. - (self.segment - self.status)).clamp(0., room) * reveal;
+        self.segment += extra;
+        self.rows += extra;
+        self.end += extra;
+        self
+    }
+
     fn frame(height: f32, landscape: bool, font: f32, t: f32) -> Self {
         let fit = |pair| {
             let mut geo = Self::new(height, pair, font);
@@ -147,16 +156,28 @@ impl Window {
         let top = ((height - diameter - 55.) * 0.46).max(8.);
         let geo = Geometry { diameter, top, status: top + diameter + 39., ..Geometry::new(height, v.double, d.font) };
         self.power_surface(ui, d, v, geo);
+        if self.power_phase(v) == Phase::Connected {
+            self.session_badge(ui, d, geo.status + 44., d.font.clamp(0.94, 1.12));
+        }
     }
     pub fn home(&mut self, ui: &mut Ui, d: &Canvas, v: &View, landscape: bool) {
         let available = ui.max_rect().height() / d.k;
         let motion = self.scene.route;
         let progress = motion.layout();
-        let geo = Geometry::frame(available, landscape, d.font, progress);
+        let mut geo = Geometry::frame(available, landscape, d.font, progress);
+        let phase = self.power_phase(v);
+        if !landscape {
+            geo = geo.with_time(available, self.session_reveal(phase));
+        }
         ScrollArea::vertical().id_salt(("home", landscape)).auto_shrink(false).show(ui, |ui| {
             let p = Canvas { o: ui.max_rect().min, p: d.p.with_clip_rect(ui.clip_rect()), ..d.clone() };
             if !landscape {
                 self.power_surface(ui, &p, v, geo);
+                if phase == Phase::Connected {
+                    let room = geo.segment - geo.status + 5.9;
+                    let scale = d.font.clamp(0.93, 1.09).min((room / 65.).clamp(0.85, 1.09));
+                    self.session_badge(ui, &p, geo.status + (room + 15.) * 0.5, scale);
+                }
             }
             self.route_mode(ui, &p, v, geo.segment);
             let one = geo.row_height;
@@ -480,7 +501,7 @@ impl Window {
         // responds faster than the massive machined rim.
         let skin = Pose { delta: Vec2::ZERO, ..p };
         d.elastic(d.rect(-119., -119., 238., 238.), skin, || {
-            crate::dial::client(d, ink, signal, p.hover, p.press);
+            crate::dial::client(d, ink, signal, p.hover, p.press, self.power_fx.rim_ticks());
         });
         if signal.moving
             && (matches!(phase, Phase::Connecting | Phase::Disconnecting)
@@ -535,4 +556,19 @@ fn the_dial_names_the_failure_not_the_remedy() {
     assert_eq!(fault_label("VPN используется другим сеансом.", false), "VPN в другом сеансе");
     assert_eq!(fault_label("Не удалось применить правила защиты. Откройте диагностику.", false), "Ошибка защиты");
     assert_eq!(fault_label("Связь с сервером прервалась.", true), "Связь прервалась");
+}
+
+#[test]
+fn timer_does_not_shrink_the_dial_or_push_the_last_route_off_screen() {
+    for pair in [false, true] {
+        for font in [0.85, 1., 1.2] {
+            for h in (455..1250).step_by(7) {
+                let base = Geometry::new(h as f32, pair, font);
+                let live = base.with_time(h as f32, 1.);
+                assert_eq!((live.top, live.diameter, live.status), (base.top, base.diameter, base.status));
+                assert!(live.end <= h as f32 + 0.001);
+                assert!(live.segment + 5.9 - live.status >= 57.);
+            }
+        }
+    }
 }

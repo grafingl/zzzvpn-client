@@ -147,7 +147,7 @@ pub(super) enum Layer {
     Front,
 }
 
-fn grain_ink(d: &Canvas, s: Flow, g: Grain, p: Vec2) -> Ink {
+fn grain_ink(light: bool, s: Flow, g: Grain, p: Vec2) -> Ink {
     let a = s.arms[g.side];
     let x = p.x.abs();
     let on_plate = smooth((a.limit(p.y) - x + 0.039) / 0.078);
@@ -166,9 +166,21 @@ fn grain_ink(d: &Canvas, s: Flow, g: Grain, p: Vec2) -> Ink {
         let fade = smooth((x - 0.65) / 0.42);
         inner + (on_plate - inner) * fade
     };
-    let graphite = if d.c.light { rgb(0xfffef9) } else { rgb(0xe4e1eb) };
+    let graphite = if light { rgb(0x5d576a) } else { rgb(0xe4e1eb) };
     let chosen = if g.spark { rgb(0xffffef) } else { rgb(0x30200c) };
-    graphite.lerp_to_gamma(chosen, gold)
+    let body = graphite.lerp_to_gamma(chosen, gold);
+    if g.side == 1 && x < 1.38 {
+        // A foreground shard can fully occlude the narrowest part. Let it
+        // catch the strip's amber light on approach, including its short tail.
+        let band = stream(s, p.x);
+        let margin = (p.y - band.top).min(band.bottom - p.y);
+        let shoulder = 1. - smooth((x - 1.0) / 0.38);
+        let narrow = 1. - smooth((band.height() - 0.14) / 0.15);
+        let reflection = if g.spark { rgb(0xfff699) } else { rgb(0xffcd39) };
+        body.lerp_to_gamma(reflection, shoulder * narrow * smooth((margin + 0.085) / 0.075))
+    } else {
+        body
+    }
 }
 
 pub(super) fn dust(d: &Canvas, s: Flow, idle: &Frame, layer: Layer) {
@@ -198,7 +210,7 @@ pub(super) fn dust(d: &Canvas, s: Flow, idle: &Frame, layer: Layer) {
         let old = g.point(s, (g.progress - 0.032 * speed).max(0.));
         let delta = p - old;
         let shift = (delta.normalized() * delta.length().min(0.119)) * (0.035 + 0.965 * near);
-        let col = grain_ink(d, s, g, p);
+        let col = grain_ink(d.c.light, s, g, p);
         if g.spark && near > 0.01 {
             bloom(d, p, size * 2.35, near * opacity * 0.46);
         }
@@ -248,4 +260,25 @@ pub(super) fn ribbon(d: &Canvas, s: Flow, frame: &Frame, rows: impl Iterator<Ite
         let col = frame.currents[side].paint(x.abs(), y, true, d.c.light);
         YELLOW.lerp_to_gamma(col, smooth((x.abs() - 0.05) / 0.71))
     });
+}
+
+#[test]
+fn foreground_grains_cannot_break_the_tapered_ribbon() {
+    let mut grain = Grain::default();
+    grain.side = 1;
+    grain.depth = 0.84;
+    for light in [false, true] {
+        for step in 0..=50 {
+            let flow = Flow::at(step as f32 / 50., 1.35);
+            for i in 36..=95 {
+                let x = i as f32 * 0.01;
+                let b = stream(flow, x);
+                if b.height() > 0.13 {
+                    continue;
+                }
+                let color = grain_ink(light, flow, grain, eframe::egui::vec2(x, b.top + 0.58 * b.height()));
+                assert!(color.r() > 190 && color.g() > 160 && color.b() < 180, "x={x} color={color:?}");
+            }
+        }
+    }
 }

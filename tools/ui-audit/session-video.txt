@@ -1,0 +1,76 @@
+zoom 1.5
+wait 520
+size 448 926
+wait 620
+pair 10 1
+wait 580
+single
+move 399 363
+wait 740
+fade cavity
+wait 1820
+swipe 342 477 480
+wait 300
+fade elastic
+down
+swipe 395 562 410
+wait 390
+swipe 351 486 270
+swipe 403 540 115
+up
+move 378 538
+wait 600
+mark spring-right
+swipe 107 478 570
+down
+swipe 57 405 380
+wait 390
+up
+wait 450
+mark spring-left
+fade pair
+swipe 347 478 470
+tap 84
+swipe 400 380 280
+wait 1050
+mark paired
+fade dial
+swipe 288 168 545
+wait 870
+swipe 219 235 380
+wait 360
+tap 93
+swipe 397 320 580
+mark joining
+wait 2490
+mark online
+fade timer
+wait 5180
+mark time
+fade bend
+swipe 348 465 615
+down
+swipe 386 554 480
+wait 320
+up
+swipe 398 387 540
+wait 1060
+mark running
+fade paper
+light
+wait 2550
+swipe 305 184 480
+wait 570
+swipe 397 345 530
+wait 790
+mark day
+fade finish
+dark
+wait 480
+swipe 220 234 560
+tap 90
+swipe 393 333 520
+wait 1380
+mark off
+fade end
+wait 400

@@ -14,6 +14,12 @@ pub const MAX_MESSAGE: usize = 16 << 20;
 /// свои копии канала. С обычным набором прав Windows откажет в доступе.
 pub const PIPE_ACCESS: u32 = 0x0012_019B;
 
+#[cfg(windows)]
+pub fn uptime_ms() -> u64 {
+    // SAFETY: this read-only Windows call takes no arguments or handles.
+    unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }
+}
+
 pub fn pipe_path() -> String {
     format!(r"\\.\pipe\{APP_NAME}")
 }
@@ -241,6 +247,10 @@ pub struct RecoveredRoute {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
+    /// Monotonic time on this boot. The service stamps a verified connection
+    /// once, so status polls, clock corrections and reconnects cannot add time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connected_since_ms: Option<u64>,
     #[serde(default)]
     pub active_auto_zone: Option<bool>,
     #[serde(default)]
@@ -326,4 +336,16 @@ fn direct_only_is_never_an_active_vpn_and_legacy_requests_stay_strict() {
     assert_eq!(Protection::Blocked.mode(), Some(KillSwitch::Strict));
     assert_eq!(Protection::Guarded.mode(), Some(KillSwitch::Strict));
     assert_eq!(Protection::Unknown.mode(), None);
+}
+
+#[test]
+fn connected_session_stamp_survives_ipc_without_a_wall_clock() {
+    let old = Status { phase: Phase::Connected, ..Default::default() };
+    let mut reply = serde_json::to_value(&old).unwrap();
+    // An older service has no stamp. A new one sends boot-relative milliseconds.
+    reply.as_object_mut().unwrap().remove("connected_since_ms");
+    assert_eq!(serde_json::from_value::<Status>(reply.clone()).unwrap(), old);
+    reply["connected_since_ms"] = serde_json::json!(12_345_678_u64);
+    let status: Status = serde_json::from_value(reply).unwrap();
+    assert_eq!(serde_json::to_value(&status).unwrap()["connected_since_ms"], 12_345_678_u64);
 }

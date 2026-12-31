@@ -1,0 +1,57 @@
+size 448 926
+background 0
+disc-still
+move 2 2
+wait 510
+mark off
+click Подключить
+wait 540
+mark pending
+wait 2790
+move 3 3
+shot connected
+wait 1650
+shot later
+page 3
+wait 1350
+mark settings
+page 0
+wait 710
+shot home
+tray 1850
+wait 590
+shot wake
+size 754 558
+wait 740
+shot wide
+page 3
+wait 760
+shot wide-settings
+page 0
+wait 720
+click Отключить
+wait 240
+mark stopping
+wait 1230
+shot stopped
+size 448 926
+pair 10 1
+wait 650
+click Подключить
+move 4 4
+wait 3430
+shot double
+size 364 524
+scale 1.2
+light
+wait 760
+shot small
+reduced
+wait 1230
+shot reduced
+wait 1370
+shot reduced-again
+fault
+wait 560
+mark failed
+wait 360

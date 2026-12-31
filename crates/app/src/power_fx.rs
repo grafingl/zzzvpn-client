@@ -209,6 +209,12 @@ impl PowerFx {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         Self { format: cc.wgpu_render_state.as_ref().map(|state| state.target_format), units: 1., ..Default::default() }
     }
+    pub(crate) fn timer_ticks(&self) -> [f32; 4] {
+        self.rig.timer_ticks()
+    }
+    pub(crate) fn rim_ticks(&self) -> [f32; 4] {
+        self.rig.rim_ticks()
+    }
     pub fn was_drawn(&self) -> bool {
         self.frame.drawn && !self.asleep
     }

@@ -296,7 +296,7 @@ fn no_window_write_when_position_is_unchanged() {
     assert!(changed_bounds(&a, &b, false) && changed_bounds(&a, &b, true));
 }
 
-fn limit(v: Vec2, m: f32) -> Vec2 {
+pub(crate) fn limit(v: Vec2, m: f32) -> Vec2 {
     v * (m / v.length().max(m))
 }
 pub(crate) fn handle(frame: &eframe::Frame) -> Option<HWND> {

@@ -17,6 +17,7 @@ struct Material {
     wave: vec4f,       // pressure radius, intensity, seal flash, closure
     tint: vec4f,       // user-visible phase colour, sRGB surface
     action: vec4f,     // impulse, release, pointer bearing
+    pins: vec4f,       // paired sweep along the recess and reflections
     arcs: array<vec4f,8>,
     grains: array<vec4f,178>,
 }
@@ -193,6 +194,17 @@ fn vinyl(p:vec2f,r:f32,n:vec2f,shine:f32,shock:f32)->vec3f {
     // Fine engraved index pattern just below the dial scale.
     let notch=0.5+0.5*cos(120.*angle(p+u.tilt.xy*0.7));
     c+=vec3f(0.025)*bell(r-90.6,1.14)*notch*notch;
+    if u.flags.x>0.5 {
+        // Pearl aluminium keeps the same grooves, reflection lobes and
+        // contact response. Tight dark cuts remain visible on a light face.
+        let brush=0.821+0.060*ridge-0.049*line+0.012*grains;
+        let lobe=0.049*(-n.y-0.35*n.x)+0.19*reflected*envelope+0.27*work;
+        let finish=brush+lobe*zone-0.15*bell(r-61.,4.)-0.075*bell(r-90.6,1.17)*notch*notch;
+        let tracing=vec3f(finish,finish+0.004,finish+0.027);
+        let rim=vec3f(0.935-0.078*n.y)+vec3f(0.,0.,0.018);
+        c=mix(tracing,rim,smoothstep(90.5,93.8,r));
+        c+=phase_glow()*zone*(0.073*wake+0.155*shock+0.10*shine);
+    }
     let extraction=bell(r-mix(103.,59.,release_clock()),3.9);
     if u.state.x==3. && u.state.w>0. {
         c+=phase_glow()*extraction*(0.21+0.38*ridge)*sin(release_clock()*PI);
@@ -216,6 +228,13 @@ fn carrier(base:vec3f,p:vec2f,r:f32,n:vec2f,a:f32,index:u32,shine:f32,shock:f32)
         c=mix(c,vec3f(0.026),smoothstep(100.,102.3,r));
         c+=vec3f(0.028*bell(r-101.6,0.42));
         c+=vec3f(ridge)*smoothstep(102.,105.,r)*(1.-smoothstep(113.8,117.7,r));
+        if u.flags.x>0.5 {
+            let rim=0.74+0.20*spec+0.016*grain(floor(p));
+            let polished=vec3f(rim,rim+0.003,rim+0.020)+PETROL*(0.12+0.2*shine)*bell(r-115.9,1.4);
+            let grooves=0.44*bell(r-102.35,0.82)+0.19*bell(r-114.6,0.71);
+            c=mix(base,polished,smoothstep(100.,102.9,r))*(1.-grooves);
+            c=mix(c,vec3f(0.049,0.045,0.059),smoothstep(116.7,118.35,r));
+        }
     }
 
     let face_angle=a+0.0025*u.tilt.x;
@@ -240,8 +259,14 @@ fn carrier(base:vec3f,p:vec2f,r:f32,n:vec2f,a:f32,index:u32,shine:f32,shock:f32)
     if phase==1. || phase==3. {
         metal_color=mix(metal_color,lamp,0.30+0.53*u.arcs[index].w);
     }
+    if u.flags.x>0.5 {
+        let etch=select(0.31,0.082,major);
+        metal_color=vec3f(etch,etch,etch+0.019)+0.13*reflected;
+        if phase==2. && major {metal_color=vec3f(0.145,0.33,0.012);}
+    }
     c+=lamp*bell(r-96.,5.)*(0.058*reflected+0.21*success);
-    c=mix(c,vec3f(0.009),0.72*cover(rect_dist(q-vec2f(0.4,-0.36),half+0.31,0.12)));
+    let index_shadow=select(0.72,0.18,u.flags.x>0.5);
+    c=mix(c,vec3f(0.009),index_shadow*cover(rect_dist(q-vec2f(0.4,-0.36),half+0.31,0.12)));
     c=mix(c,metal_color,cover(ds));
 
     if r>100. {
@@ -272,20 +297,33 @@ fn carrier(base:vec3f,p:vec2f,r:f32,n:vec2f,a:f32,index:u32,shine:f32,shock:f32)
         let bleed=exp(-max(0.,sd)*0.59)*(1.-gap*0.48);
         c+=light*(glow*bleed+0.010*bell(sd,5.5));
         c+=light*bell(sd-0.54,0.85)*(0.085+0.111*power);
+        if u.flags.x>0.5 {
+            // Dark inset channels make the changing state visible on white.
+            let wall=cover(sd-1.11);
+            c=mix(c,vec3f(0.07,0.064,0.082),wall);
+            if phase==0. {
+                light=vec3f(0.12,0.11,0.141)+PETROL*(0.053*spec+0.42*shine+0.29*shock+0.064*power);
+            }
+        }
         c=mix(c,light*relight,filament);
         if sealed>0. {
             let beam=cover(abs(r-109.55)-thickness);
             c=mix(c,light,beam*smoothstep(0.55,0.99,sealed));
         }
 
-        // The two fixed yellow pins sit in a black recess in the upper
-        // gap. The sealing filament briefly covers the entire recess.
-        let bars=min(abs(a-0.644),abs(a-0.722))*r;
-        let pin=rect_dist(vec2f(bars,r-110.5),vec2f(1.78,4.76),0.35);
-        let pin_color=select(vec3f(1.,0.91,0.012),u.tint.rgb,phase==4.);
-        let visible=1.-smoothstep(0.40,0.96,sealed);
-        c=mix(c,vec3f(0.018),cover(pin-0.94)*visible);
-        c=mix(c,pin_color*(0.93+0.07*power)+vec3f(0.,0.,0.12*shine),cover(pin)*visible);
+        // The small pair rides along the arc. Work in angular coordinates
+        // so the pins follow tilt and pressure without detaching from the rim.
+        if a>0.54 && a<0.90 {
+            let angles=vec2f(0.678,0.756)+0.051*u.pins.xy;
+            let dx=abs(a-angles)*r;
+            let shimmer=select(u.pins.z,u.pins.w,dx.y<dx.x);
+            let pin=rect_dist(vec2f(min(dx.x,dx.y),r-110.2),vec2f(1.78,4.42+0.61*shimmer),0.38);
+            let pin_color=select(vec3f(1.,0.89+0.074*shimmer,0.015+0.10*shimmer),u.tint.rgb,phase==4.);
+            let visible=1.-smoothstep(0.40,0.96,sealed);
+            c=mix(c,vec3f(0.018),cover(pin-0.94)*visible);
+            c+=pin_color*bell(max(pin,0.),2.1)*shimmer*visible*0.15;
+            c=mix(c,pin_color*(0.93+0.07*power)+vec3f(0.,0.,0.12*shine),cover(pin)*visible);
+        }
         c+=PETROL*bell(r-117.75,0.58)*(0.046+0.13*silver+0.52*shine);
         c+=lamp*bell(r-118.36,0.61)*power*0.17;
         c+=lamp*bell(r-104.9,1.5)*max(0.,u.action.x)*0.25;
@@ -318,11 +356,15 @@ fn glyph(base:vec3f,p:vec2f)->vec3f {
     let white=vec3f(0.939,0.939,0.937)+vec3f(tex-0.00072*p.y);
     var face=select(white,u.tint.rgb,phase==1. || phase==3.);
     face+=vec3f(0.025*u.tilt.z+0.020*u.lamp.x);
+    if u.flags.x>0.5 && (phase==0. || phase==2.) {
+        let graphite=0.087+tex-0.00076*p.y+0.030*u.tilt.z+0.010*u.lamp.x;
+        face=vec3f(graphite,graphite,graphite+0.015);
+    }
     let z=soft(u.tilt.w/u.glyph.w);
     let blade_shadow=bar_distance(stem-vec2f(0.2,2.70-1.42*z-0.34*u.glyph.x));
     let bow_shadow=bow_distance(bow-vec2f(0.24,3.45-1.82*z-0.34*u.glyph.y));
     let ao=soft(0.72*cover(blade_shadow)+0.82*cover(bow_shadow)+0.35*bell(min(blade_shadow,bow_shadow),2.9));
-    var c=base*(1.-ao);
+    var c=base*(1.-ao*select(1.,0.51,u.flags.x>0.5));
     let warm_rim=bell(sd-1.,1.65)*(0.010+0.103*u.lamp.x+0.033*u.tilt.z);
     c+=phase_glow()*warm_rim;
     if phase==2. {
@@ -367,6 +409,16 @@ fn plunger(v:vec2f,base:vec3f,shine:f32,shock:f32)->vec3f {
     cap+=PETROL*(0.025+0.27*sky+0.14*under+0.21*shine)*bell(d+1.79,1.28);
     cap+=PETROL*(0.014+0.13*sky+0.035*shine)*bell(d+3.6,3.8);
     cap+=color*(0.025*generator+0.023*shock+0.08*u.wave.z)*bell(d+5.,8.);
+    if u.flags.x>0.5 {
+        let enamel=0.962-0.056*at.y/skirt-0.029*at.x/skirt+0.008*grain(floor(q*1.53));
+        let bevel=0.29*smoothstep(0.86,1.,face_height);
+        let edge=0.22*bell(d+2.7,1.4)*(0.35+0.65*sky);
+        cap=vec3f(enamel-bevel+edge)+vec3f(0.,0.,0.012);
+        cap+=PETROL*(shine*0.14+sky*0.05)*bell(d+6.,9.);
+        cap+=color*(0.07*shock+0.09*u.wave.z)*bell(d+5.,8.);
+        let shadow=0.42*bell(d-1.7,3.8)*soft(0.48+0.54*n.y);
+        out*=1.-shadow;
+    }
     cap*=1.-0.18*soft(z)*bell(r,47.);
     out=mix(out,cap,cover(d+1.06));
     if u.state.x!=4. && r<55. {out=glyph(out,q);}
