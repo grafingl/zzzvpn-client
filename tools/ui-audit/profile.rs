@@ -39,6 +39,8 @@ pub fn start(repaint: impl Fn() + Send + 'static) -> (Sender<Action>, SharedView
                 | Action::MoveGroup(..)
                 | Action::RemoveServer(..)
                 | Action::RemoveSubscription(..) => (),
+                // Exercise real encrypted storage, never enable a route or change the service.
+                Action::Routing(_, next) if next.effective().is_none() => (),
                 Action::Downloaded(info) => {
                     assert!(info.result.is_err());
                     let body = match (info.url.as_str(), info.client) {

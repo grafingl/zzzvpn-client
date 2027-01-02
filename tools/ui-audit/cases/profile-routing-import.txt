@@ -1,0 +1,38 @@
+size 448 926
+wait 550
+page 1
+move 2 2
+wait 390
+click Добавить подписку
+move 3 3
+wait 430
+config-paste routing-export
+wait 370
+shot incoming
+ctrlenter
+ctrlenterup
+move 3 3
+wait 670
+shot input
+click Проверить и посмотреть
+move 2 2
+wait 950
+shot parsed
+move 181 619
+scroll -1370
+wait 880
+move 3 3
+shot actions
+click Установить
+move 3 3
+wait 870
+shot saved
+restart
+size 448 926
+wait 480
+page 3
+click Маршрутизация
+move 3 3
+wait 570
+shot restored
+wait 330

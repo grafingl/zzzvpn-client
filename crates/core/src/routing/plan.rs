@@ -195,18 +195,27 @@ impl Plan {
             });
         }
         let mut addresses = m.dns_hosts.clone();
+        let mut standard_cloudflare = false;
         for local in [true, false] {
             if let Some((url, addr)) = m.resolver(local)? {
                 let url = super::public_url(&url)?;
                 if let Some(url::Host::Domain(domain)) = url.host() {
                     let value = addr.to_string();
+                    // The client uses this name for its own DNS bootstrap.
+                    // Permit only the built-in address of the selected DoH service.
+                    if url.as_str() == super::CLOUDFLARE_DOH && value == super::CLOUDFLARE_IP {
+                        standard_cloudflare = true;
+                    }
                     if addresses.insert(domain.to_owned(), value.clone()).is_some_and(|s| s != value) {
                         return Err("Адрес DNS противоречит DnsHosts.".into());
                     }
                 }
             }
         }
-        if addresses.keys().any(|name| RESERVED.iter().any(|r| r.eq_ignore_ascii_case(name))) {
+        if addresses.keys().any(|name| {
+            RESERVED.iter().any(|r| r.eq_ignore_ascii_case(name))
+                && !(standard_cloudflare && name == "cloudflare-dns.com")
+        }) {
             return Err("DnsHosts не может изменять служебный адрес ZZZvpn.".into());
         }
         let fallback = if m.global_proxy { Decision::Vpn } else { Decision::Direct };

@@ -779,6 +779,9 @@ impl Window {
                 for fixture in args {
                     const V3: &str = include_str!("../../crates/core/tests/fixtures/amneziawg-v3.conf");
                     let text = match fixture {
+                        "routing-export" if op == "config-paste" => {
+                            include_str!("../../crates/core/tests/fixtures/routing-export.json")
+                        }
                         "wireguard" => include_str!("../../crates/core/tests/fixtures/wireguard.conf"),
                         "amneziawg" => include_str!("../../crates/core/tests/fixtures/amneziawg.conf"),
                         "amneziawg-v3" => V3,

@@ -159,6 +159,16 @@ fn source_name(it: &Installation) -> String {
         it.origin()
     }
 }
+fn profile_heading(it: &Installation, preview: bool) -> (String, &str) {
+    let b = &it.bundle;
+    if it.source.is_none() && b.format == Format::Compatible {
+        (b.model.name.clone(), "Happ / INCY")
+    } else if preview {
+        (format!("{}   /   {}", b.format.label(), b.variant), &b.model.name)
+    } else {
+        (b.label(), &b.variant)
+    }
+}
 fn safe_rule(s: &str) -> String {
     if s.contains("://") || s.contains('@') || s.contains("token=") || s.contains("password=") {
         "Закрытая запись".into()
@@ -214,7 +224,13 @@ impl Panel {
         let (tx, rx) = mpsc::channel();
         self.receiver = Some(rx);
         self.error = None;
-        let transport = controller::subscription_port(&v.status);
+        let transport = controller::subscription_port(&v.status).map_err(|reason| {
+            if v.status.phase == Phase::Disconnected && v.status.protection.enabled() {
+                "Для загрузки профиля или баз при включённом Kill Switch подключите VPN и повторите проверку."
+            } else {
+                reason
+            }
+        });
         std::thread::spawn(move || {
             let fetch = || -> ResponseData {
                 if card.is_none() && routing::repository(&input).is_some() {
@@ -407,7 +423,7 @@ impl Panel {
             let mut a = d.shift(12., y);
             a.font = a.font.min(1.05);
             let width = width - 24.;
-            let name = format!("{} · {}", item.bundle.format.label(), item.bundle.model.name);
+            let (name, variant) = profile_heading(item, false);
             w.marquee(ui, &a, ("routing-item", item.id), (1., 21., width), &name, 16.3, d.c.text, true, false);
             let note = if active {
                 "Действует"
@@ -418,7 +434,7 @@ impl Panel {
             } else {
                 "Установлен"
             };
-            let summary = format!("{}  ·  {}  ·  {note}", source_name(item), item.bundle.variant);
+            let summary = format!("{}  ·  {variant}  ·  {note}", source_name(item));
             w.marquee(
                 ui,
                 &a,
@@ -638,11 +654,11 @@ impl Panel {
         let m = &it.bundle.model;
         let mut y = 5.;
         let c = d.c;
-        let header = format!("{}   /   {}", it.bundle.format.label(), it.bundle.variant);
+        let (header, detail) = profile_heading(&it, true);
         w.marquee(ui, d, "profile-title", (0., y + 11., width), &header, 19., c.text, true, false);
         y += 32.;
         let date = m.last_updated.parse().ok().map_or_else(|| "без даты".into(), |t| crate::groups::local(t, true));
-        paragraph(d, &mut y, width, format!("{}  ·  {}  ·  {date}", m.name, source_name(&it)), 14., c.muted);
+        paragraph(d, &mut y, width, format!("{detail}  ·  {}  ·  {date}", source_name(&it)), 14., c.muted);
         let size = width + 10.;
         let height = 39.;
         for (i, (caption, n)) in ["Напрямую", "Через VPN", "Блокировать"].into_iter().zip(self.counts).enumerate()

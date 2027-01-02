@@ -3,6 +3,7 @@
 //! No external JSON is merged into a core configuration.
 mod applications;
 mod database;
+mod import;
 pub use applications::{Application, Executable, RoutingSelection, Selection};
 mod download;
 mod plan;
@@ -23,6 +24,8 @@ pub type Result<T> = std::result::Result<T, String>;
 pub const MAX_DOCUMENT: usize = 256 * 1024;
 pub const MAX_DATABASE: usize = 4 * 1024 * 1024;
 const MAX_RECORDS: usize = 125_000;
+const CLOUDFLARE_DOH: &str = "https://cloudflare-dns.com/dns-query";
+const CLOUDFLARE_IP: &str = "1.1.1.1";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Format {
@@ -108,6 +111,7 @@ fn timestamp<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<String, D::
     match serde_json::Value::deserialize(d)? {
         serde_json::Value::String(s) if s.is_empty() || s.parse::<u64>().is_ok() => Ok(s),
         serde_json::Value::Number(n) if n.is_u64() => Ok(n.to_string()),
+        serde_json::Value::Null => Ok(String::new()),
         _ => Err(serde::de::Error::custom("LastUpdated")),
     }
 }
@@ -161,10 +165,7 @@ pub fn decode(input: &str, hint: Format) -> Result<(Format, Model)> {
             .ok_or("Повреждённые данные Base64.")?;
         (source, bytes)
     };
-    let model: Model = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("Строка {}. Проверьте JSON, типы и поддерживаемые поля Happ / INCY.", e.line()))?;
-    model.validate()?;
-    Ok((format, model))
+    Ok((format, import::profile(&bytes)?))
 }
 
 pub fn safe_text(s: &str) -> bool {

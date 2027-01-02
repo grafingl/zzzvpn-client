@@ -405,3 +405,138 @@ fn routed_kill_switch_keeps_only_explicit_direct_and_fails_closed() {
         }
     }
 }
+
+const EXPORTED: &str = include_str!("fixtures/routing-export.json");
+
+#[test]
+fn exported_profile_preserves_rules_and_doh_without_importing_app_state() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/routing-export.json");
+    let body = from_file(&path).unwrap();
+    assert!(looks_like(&body));
+    let it = load_with(&body, None, |_, _| panic!("metadata must never cause a fetch")).unwrap();
+    assert!(it.source.is_none());
+    let m = &it.bundle.model;
+    assert_eq!(m.name, "Локальный профиль");
+    assert!(m.last_updated.is_empty());
+    assert_eq!(
+        m.resolver(false).unwrap().unwrap(),
+        ("https://cloudflare-dns.com/dns-query".into(), "1.1.1.1".parse().unwrap())
+    );
+    assert_eq!(
+        m.resolver(true).unwrap().unwrap(),
+        ("https://common.dot.dns.yandex.net/dns-query".into(), "77.88.8.8".parse().unwrap())
+    );
+    for prefix in ["happ", "incy"] {
+        let link = format!("{prefix}://routing/onadd/{}", STANDARD.encode(EXPORTED));
+        assert_eq!(decode(&link, Format::Compatible).unwrap().1, *m);
+    }
+    let plan = Plan::compile(&it.bundle, POLICY).unwrap();
+    assert_eq!(plan.counts(), [2, 2, 1]);
+    assert_eq!(plan.decision("direct.example", None), Decision::Direct);
+    assert_eq!(plan.decision("blocked.example", None), Decision::Reject);
+    assert_eq!(plan.decision("tunnel.example", None), Decision::Vpn);
+    assert_eq!(plan.decision("unlisted.example", None), Decision::Vpn);
+    assert_eq!(plan.decision("cloudflare-dns.com", None), Decision::Vpn);
+    assert!(Plan::compile(&it.bundle, Policy { kill_switch: true, ..POLICY }).is_err());
+    let mut lib = Library::default();
+    let id = lib.install(it.clone(), None).unwrap();
+    let text = serde_json::to_string(&lib).unwrap();
+    for token in [
+        "synthetic-private-reference",
+        "metadata.invalid",
+        "sample-local-profile",
+        "remoteDnsAddresses",
+        "bypassPrivateIPs",
+    ] {
+        assert!(!text.contains(token));
+    }
+    let mut copy: Library = serde_json::from_str(&text).unwrap();
+    assert_eq!(copy.install(it.clone(), None).unwrap(), id);
+    assert_eq!(copy.get(id).unwrap().bundle, it.bundle);
+    // Only the import path accepts external metadata, never the service's persisted model.
+    assert!(serde_json::from_str::<Model>(EXPORTED).is_err());
+}
+
+#[test]
+fn exported_dns_accepts_selected_doh_only_and_checks_the_address() {
+    let mut v: serde_json::Value = serde_json::from_str(EXPORTED).unwrap();
+    v["RemoteDNSDomain"] = json!("");
+    v["RemoteDns"] = json!("");
+    v["remoteDnsAddresses"]["DoH"] = json!("https://resolver.example/dns-query");
+    v["DnsHosts"] = json!({"resolver.example":"9.9.9.9"});
+    let (_, m) = decode(&v.to_string(), Format::Compatible).unwrap();
+    assert_eq!(
+        m.resolver(false).unwrap().unwrap(),
+        ("https://resolver.example/dns-query".into(), "9.9.9.9".parse().unwrap())
+    );
+    v["DnsHosts"] = json!({});
+    assert!(decode(&v.to_string(), Format::Compatible).is_err());
+    v["remoteDnsAddresses"]["DoH"] = json!("https://9.9.9.9/dns-query");
+    let (_, m) = decode(&v.to_string(), Format::Compatible).unwrap();
+    assert_eq!(m.resolver(false).unwrap().unwrap().1.to_string(), "9.9.9.9");
+}
+
+#[test]
+fn exported_profile_cannot_override_service_dns_or_smuggle_unknown_fields() {
+    let check = |raw: &str| {
+        load_with(raw, None, |_, _| panic!("unexpected dependency")).and_then(|it| Plan::compile(&it.bundle, POLICY))
+    };
+    for raw in [
+        EXPORTED.replacen('{', "{\n  \"dialer-proxy\":\"unused-secret\",", 1),
+        EXPORTED.replacen('{', "{\n  \"GlobalProxy\":false,", 1),
+        EXPORTED.replacen("\"DoT\":", "\"unsafe\":\"unused-secret\", \"DoT\":", 1),
+        EXPORTED.replacen("\"DoH\":", "\"DoH\":\"https://unused-secret.example/\", \"DoH\":", 1),
+        EXPORTED.replace("\"RemoteDNSType\": \"DoH\"", "\"RemoteDNSType\": \"DoT\""),
+        EXPORTED.replacen("https://cloudflare-dns.com/dns-query", "https://unused-secret.example/dns-query", 1),
+        EXPORTED.replace("1.1.1.1", "9.9.9.9"),
+        EXPORTED.replace("1.1.1.1", "127.0.0.1"),
+        EXPORTED.replace("\"dns.google\":", "\"ipwho.is\":"),
+        EXPORTED.replace("\"dns.google\":", "\"Cloudflare-DNS.com\":"),
+        EXPORTED.replace("\"LastUpdated\": null", "\"LastUpdated\": false"),
+    ] {
+        let error = check(&raw).unwrap_err();
+        assert!(!error.contains("unused-secret"));
+    }
+}
+
+#[test]
+fn export_cannot_rebind_protected_hosts_or_add_permissions() {
+    let parse =
+        |v: &serde_json::Value| load_with(&v.to_string(), None, |_, _| panic!("local metadata attempted a fetch"));
+    let mut v: serde_json::Value = serde_json::from_str(EXPORTED).unwrap();
+    let mut item = parse(&v).unwrap();
+    let mut changed = item.bundle.clone();
+    changed.model.remote_domain = "https://9.9.9.9/dns-query".into();
+    changed.model.remote_dns = changed.model.remote_domain.clone();
+    changed.model.remote_ip = "9.9.9.9".into();
+    assert!(Plan::compile(&changed, POLICY).is_err(), "an unused service host must stay protected");
+    item.bundle.model.remote_ip = "9.9.9.9".into();
+    item.bundle.model.dns_hosts.insert("cloudflare-dns.com".into(), "9.9.9.9".into());
+    assert!(Plan::compile(&item.bundle, POLICY).is_err());
+    for name in ["RemoteDNSType", "RemoteDNSDomain", "RemoteDNSIP", "RemoteDns"] {
+        v.as_object_mut().unwrap().remove(name);
+    }
+    assert!(parse(&v).is_err(), "do not silently discard a DoH address with no selected protocol");
+}
+
+#[test]
+fn exported_profile_preserves_routed_kill_switch_dns_in_both_modes() {
+    let it = load_with(EXPORTED, None, |_, _| panic!("unexpected dependency")).unwrap();
+    let plan = Plan::compile(&it.bundle, POLICY).unwrap();
+    let endpoints = Endpoints { proxy_port: 2544, control_port: 2545, secret: "temporary".into() };
+    for mode in [Mode::Tun, Mode::Proxy] {
+        let r = route(true);
+        let mut cfg = config::build_route(&r, mode, &endpoints, true);
+        plan.apply_routed(&mut cfg, &r, false).unwrap();
+        assert_eq!(cfg["dns"]["nameserver"][0], "https://cloudflare-dns.com/dns-query#vpn");
+        assert_eq!(cfg["dns"]["direct-nameserver"][0], "https://common.dot.dns.yandex.net/dns-query#vpn");
+        assert_eq!(cfg["hosts"]["common.dot.dns.yandex.net"], "77.88.8.8");
+        assert_eq!(cfg["hosts"]["cloudflare-dns.com"], "1.1.1.1");
+        assert_eq!(cfg["rules"].as_array().unwrap().last().unwrap(), "MATCH,REJECT");
+        let guard = plan.direct_only(mode, &endpoints).unwrap();
+        assert_eq!(guard["dns"]["nameserver"][0], "rcode://name_error");
+        assert_eq!(guard["dns"]["direct-nameserver"][0], "https://common.dot.dns.yandex.net/dns-query#DIRECT");
+        assert_eq!(guard["rules"].as_array().unwrap().last().unwrap(), "MATCH,REJECT");
+    }
+}

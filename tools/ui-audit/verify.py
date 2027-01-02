@@ -791,6 +791,21 @@ def verify(case, folder):
         requires("hit","FI Хельсинки")
         requires("favorite-open","🇩🇪 Frankfurt")
         assert "compact_collapsed" not in json.loads((folder/"profile"/"ZZZvpn"/"demo.json").read_text(encoding="utf-8"))
+    if stem == "profile-routing-import":
+        state("incoming", "page=Серверы", "modal=Some(Import)", "masked=true")
+        requires("incoming", "Маршрутизация")
+        for key in ("input", "parsed", "actions", "saved", "restored"):
+            state(key, "page=Настройки", "section=Some(Routing)", "modal=None")
+        requires("input", "Из файла", "Проверить и посмотреть")
+        requires("parsed", "Показать правила и DNS")
+        requires("actions", "Установить", "Установить и включить")
+        for key in ("saved", "restored"):
+            requires(key, "Правила", "Заменить", "Включить", "Удалить")
+            assert labels(key).count("Правила") == 1
+        data = (folder/"profile"/"ZZZvpn"/"servers.dat").read_bytes()
+        assert data
+        for output in (data, (folder/"check.log").read_bytes(), *(folder.joinpath(f"{key}.targets").read_bytes() for key in expected)):
+            assert all(value not in output for value in (b"synthetic-private-reference", b"metadata.invalid", b"direct.example"))
     if stem in {"profile-wireguard", "profile-conf-files", "profile-keepalive"}:
         # Only the disposable profile may be persisted. Neither UI labels
         # nor errors or the encrypted store may echo any of the test keys.
